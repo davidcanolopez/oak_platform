@@ -1,0 +1,221 @@
+# Evidencia reproducible de comandos — P1-010
+# Ejecutar desde la raiz del worktree sobre la rama feat/p1-010-requirements-matrix tras la ultima edicion.
+
+## 1. Instalacion reproducible y limpieza previa en worktree aislado
+# Nota: retirado docs/agentic/packets/P1-011.md no seguido en este worktree antes de crear rama feat/p1-010-requirements-matrix.
+git checkout -b feat/p1-010-requirements-matrix 195596b76c9ce1d7bfa2dc91b83865f1d3093607
+corepack pnpm install --frozen-lockfile
+
+## 2. Formato Prettier en entregables P1-010 (con --ignore-path .gitignore) y baseline format:check
+corepack pnpm exec prettier --write --ignore-path .gitignore docs/qa/REQUIREMENTS_TO_TESTS_MATRIX.md docs/qa/requirements-traceability.v1.json docs/agentic/packets/P1-010.md docs/evidence/W02/P1-010/summary.md docs/evidence/W02/P1-010/approvals.md
+corepack pnpm exec prettier --check --ignore-path .gitignore docs/qa/REQUIREMENTS_TO_TESTS_MATRIX.md docs/qa/requirements-traceability.v1.json docs/agentic/packets/P1-010.md docs/evidence/W02/P1-010/summary.md docs/evidence/W02/P1-010/approvals.md
+corepack pnpm run format:check
+
+## 3. Verificador read-only Node/TSX completo de P1-010 (ejecutado tras ultima edicion)
+@'
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+import assert from 'node:assert/strict';
+import { assertNoBannedMockData } from './data/fixtures/schema.ts';
+
+const DELIVERABLES = [
+  'docs/qa/REQUIREMENTS_TO_TESTS_MATRIX.md',
+  'docs/qa/requirements-traceability.v1.json',
+  'docs/agentic/packets/P1-010.md',
+  'docs/evidence/W02/P1-010/summary.md',
+  'docs/evidence/W02/P1-010/commands.txt',
+  'docs/evidence/W02/P1-010/approvals.md'
+];
+
+const readRaw = (p) => fs.readFileSync(p);
+const readUtf8 = (p) => fs.readFileSync(p, 'utf8');
+
+const pkg = JSON.parse(readUtf8('package.json'));
+const api = JSON.parse(readUtf8('docs/architecture/contracts/oak-api.v1.json'));
+const events = JSON.parse(readUtf8('docs/architecture/contracts/oak-events.v1.json'));
+const matrix = JSON.parse(readUtf8('docs/qa/requirements-traceability.v1.json'));
+const matrixMd = readUtf8('docs/qa/REQUIREMENTS_TO_TESTS_MATRIX.md');
+
+// 1. Exact collection counts & ID continuity
+assert.equal(matrix.acceptanceCriteria.length, 44, 'AC count must be 44');
+assert.equal(matrix.nonFunctionalRequirements.length, 10, 'NFR count must be 10');
+assert.equal(matrix.securityNegativeTests.length, 17, 'NT count must be 17');
+assert.equal(matrix.edgeCases.length, 28, 'CL count must be 28');
+assert.equal(matrix.domainInvariants.length, 12, 'INV count must be 12');
+
+for (let i = 1; i <= 10; i++) {
+  const id = 'NFR-' + String(i).padStart(2, '0');
+  assert(matrix.nonFunctionalRequirements.some((x) => x.id === id), `Missing ${id} in JSON`);
+  assert(matrixMd.includes(id), `Missing ${id} in MD`);
+}
+for (let i = 1; i <= 9; i++) {
+  const b = 'Baseline NFR-' + String(i).padStart(2, '0');
+  assert(matrix.nonFunctionalRequirements.some((x) => x.baselineNfrRefs.includes(b)), `Missing ${b}`);
+}
+for (let i = 1; i <= 17; i++) {
+  const id = 'NT-' + String(i).padStart(2, '0');
+  assert(matrix.securityNegativeTests.some((x) => x.id === id), `Missing ${id} in JSON`);
+  assert(matrixMd.includes(id), `Missing ${id} in MD`);
+}
+for (let i = 1; i <= 28; i++) {
+  const id = 'CL-' + String(i).padStart(2, '0');
+  assert(matrix.edgeCases.some((x) => x.id === id), `Missing ${id} in JSON`);
+  assert(matrixMd.includes(id), `Missing ${id} in MD`);
+}
+for (let i = 1; i <= 12; i++) {
+  const id = 'INV-' + String(i).padStart(2, '0');
+  assert(matrix.domainInvariants.some((x) => x.id === id), `Missing ${id} in JSON`);
+  assert(matrixMd.includes(id), `Missing ${id} in MD`);
+}
+for (const ac of matrix.acceptanceCriteria) {
+  assert(matrixMd.includes(ac.id), `Missing ${ac.id} in MD`);
+}
+
+// 2. 56/56 API operationId + 13/13 events parity
+const apiOpIds = [];
+for (const item of Object.values(api.paths)) {
+  for (const m of ['get', 'post', 'put', 'patch', 'delete']) {
+    if (item[m]) apiOpIds.push(item[m].operationId);
+  }
+}
+assert.equal(apiOpIds.length, 56, 'API operations in oak-api.v1.json must be 56');
+assert.equal(matrix.apiOperations.length, 56, 'API operations in matrix JSON must be 56');
+for (const opId of apiOpIds) {
+  assert(matrix.apiOperations.some((x) => x.operationId === opId), `Missing operationId ${opId} in JSON`);
+  assert(matrixMd.includes(opId), `Missing operationId ${opId} in MD`);
+}
+
+const catEvents = events['x-oak-event-catalog'].map((e) => e.eventId);
+assert.equal(catEvents.length, 13, 'Events in oak-events.v1.json must be 13');
+assert.equal(matrix.domainEventsAndCommands.length, 13, 'Events in matrix JSON must be 13');
+for (const evId of catEvents) {
+  assert(matrix.domainEventsAndCommands.some((x) => x.eventId === evId), `Missing eventId ${evId} in JSON`);
+  assert(matrixMd.includes(evId), `Missing eventId ${evId} in MD`);
+}
+
+// 3. Canonical commands exist literally in package.json & zero unresolved template placeholders
+const tcIds = new Set(matrix.testCases.map((t) => t.testId));
+const cmdKeys = Object.keys(matrix.canonicalCommands);
+assert.equal(cmdKeys.length, 30, 'All 30 canonical tokens must be resolved');
+for (const c of Object.values(matrix.canonicalCommands)) {
+  if (c.packageScript !== null) {
+    assert(pkg.scripts[c.packageScript], `Script ${c.packageScript} missing in package.json`);
+    assert.equal(c.command, `corepack pnpm run ${c.packageScript}`);
+  } else {
+    assert.equal(c.command, 'corepack pnpm install --frozen-lockfile');
+  }
+}
+
+const allSectionsWithTests = [
+  ...matrix.acceptanceCriteria,
+  ...matrix.nonFunctionalRequirements,
+  ...matrix.securityNegativeTests,
+  ...matrix.edgeCases,
+  ...matrix.domainInvariants,
+  ...matrix.apiOperations,
+  ...matrix.domainEventsAndCommands,
+  ...matrix.specialAuditRegressions
+];
+for (const item of allSectionsWithTests) {
+  assert.equal(item.status, 'DISENADO', `Expected DISENADO, got ${item.status}`);
+  for (const tid of item.testCaseIds) assert(tcIds.has(tid), `Dangling testId ${tid}`);
+  if (item.canonicalCommands) {
+    for (const c of item.canonicalCommands) {
+      const m = /^corepack pnpm run ([A-Za-z0-9:_-]+)$/.exec(c);
+      if (m) assert(pkg.scripts[m[1]], `Unmatched script in matrix command: ${c}`);
+      else assert.equal(c, 'corepack pnpm install --frozen-lockfile');
+    }
+  }
+}
+for (const tc of matrix.testCases) assert.equal(tc.status, 'DISENADO', `False state on ${tc.testId}`);
+
+// 4. Zero unresolved placeholders, zero PENDIENTE base tag, zero D0 product tests, D1 PENDING_USER_VALIDATION
+const bannedTokenRegex = /<(?:INSTALL_LOCKED|FORMAT_CHECK|LINT|TYPECHECK|UNIT_TEST|COVERAGE|INTEGRATION_TEST|CONTRACT_TEST|DB_MIGRATE_FRESH|DB_MIGRATE_FROM_PREVIOUS|SEED_IDEMPOTENCY_CHECK|BUILD|E2E_CRITICAL|E2E_FULL|E2E_FLAKE_CHECK|A11Y_AUTOMATED|A11Y_MANUAL|SAST|SCA|SECRET_SCAN|DAST|SBOM|PERFORMANCE|LOAD_TEST|DEPLOY_PREVIEW|DEPLOY_STAGING|SMOKE_TEST|OBSERVABILITY_CHECK|BACKUP_RESTORE_DRILL|ROLLBACK_DRILL|Wxx|task-id|SHA|nombre|axe-core)>/g;
+const templateTag = ['PENDIENTE', 'P1-010'].join('_');
+assert.equal(matrixMd.match(bannedTokenRegex), null, 'Unresolved command/template placeholder in MD');
+assert.equal(readUtf8('docs/qa/requirements-traceability.v1.json').match(bannedTokenRegex), null, 'Unresolved command/template placeholder in JSON');
+assert(!matrixMd.includes(templateTag), 'Found leftover template marker in MD');
+assert(!readUtf8('docs/qa/requirements-traceability.v1.json').includes(templateTag), 'Found leftover template marker in JSON');
+
+assert.equal(matrix.summaryCounts.plannedD0OutOfScopeFeatureTests, 0);
+assert.equal(matrix.d0OutOfScopeVerification.length, 15);
+for (const d0 of matrix.d0OutOfScopeVerification) assert.equal(d0.plannedFeatureTestsCount, 0);
+assert.equal(matrix.d1PendingValidations.length, 14);
+for (const d1 of matrix.d1PendingValidations) assert.equal(d1.status, 'PENDING_USER_VALIDATION');
+
+// 5. Required audit scenarios present
+assert(matrix.testCases.some((t) => t.testId === 'TC-UNIT-RET-01' && t.fixtures.includes('"/"')), 'Missing exact "/" fixture in TC-UNIT-RET-01');
+assert.equal(matrixMd.split('\n').filter((l) => /\|\s*`PASS`\s*\|\s*$/.test(l)).length, 0, 'False PASS row in MD');
+const requiredSnippets = [
+  'returnTo', 'LATE_SETTLEMENT_CONFLICT', 'REFUND_PENDING', 'AL-04', 'reconciled_from_payment_id',
+  'club_or_team', 'OakErrorEnvelope', 'Retry-After', 'h1Count === 1', 'comunicaciones', 'analitica',
+  'blocked_by_D1_09', 'POLICY_LOCKED_BY_D1_09', 'ORG_VIEWER', '/soporte', '320x568', '1440x900',
+  'Chromium', 'Firefox', 'WebKit', 'retries: 0'
+];
+const rawJsonTxt = readUtf8('docs/qa/requirements-traceability.v1.json');
+for (const snip of requiredSnippets) {
+  assert(rawJsonTxt.includes(snip), `Missing required scenario snippet in JSON: ${snip}`);
+}
+
+// 6. Security/hygiene checks across all 6 deliverables: banned deck terms, emails, CRLF, BOM
+for (const filePath of DELIVERABLES) {
+  const buf = readRaw(filePath);
+  assert(!(buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf), `UTF-8 BOM detected in ${filePath}`);
+  assert(!buf.includes(0x0d), `CRLF detected in ${filePath}`);
+  const txt = buf.toString('utf8');
+  assertNoBannedMockData(txt, filePath);
+  const emails = txt.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || [];
+  const badEmails = emails.filter((e) => !e.endsWith('.invalid'));
+  assert.deepEqual(badEmails, [], `Non-.invalid email(s) found in ${filePath}: ${badEmails}`);
+}
+
+// 7. sites/** 19/19 SHA-256 MATCH against W01/P0-001/sha256-sites.txt
+const shaLines = readUtf8('docs/evidence/W01/P0-001/sha256-sites.txt').trim().split(/\r?\n/).filter(Boolean);
+let matchedSites = 0;
+for (const line of shaLines) {
+  const m = /^MATCH\s+([a-f0-9]{64})\s+(\d+)\s+(.+)$/i.exec(line.trim());
+  if (!m) continue;
+  const [, expectedHash, expectedBytes, relPathRaw] = m;
+  const relPath = relPathRaw.trim().replace(/\\/g, '/');
+  const raw = readRaw(relPath);
+  assert.equal(raw.length, Number(expectedBytes), `Size mismatch on ${relPath}`);
+  const actualHash = crypto.createHash('sha256').update(raw).digest('hex');
+  assert.equal(actualHash, expectedHash.toLowerCase(), `SHA mismatch on ${relPath}`);
+  matchedSites++;
+}
+assert.equal(matchedSites, 19, `Expected 19 sites/** matches, got ${matchedSites}`);
+
+console.log(JSON.stringify({
+  status: 'PASS',
+  deliverablesChecked: DELIVERABLES.length,
+  ac: matrix.acceptanceCriteria.length,
+  nfr: matrix.nonFunctionalRequirements.length,
+  baselineNfrMapped: 9,
+  nt: matrix.securityNegativeTests.length,
+  cl: matrix.edgeCases.length,
+  inv: matrix.domainInvariants.length,
+  apiOps: matrix.apiOperations.length,
+  events: matrix.domainEventsAndCommands.length,
+  canonicalCommands: cmdKeys.length,
+  testCases: matrix.testCases.length,
+  d0ExclusionsFeatureTests: matrix.summaryCounts.plannedD0OutOfScopeFeatureTests,
+  d1PendingUserValidation: matrix.d1PendingValidations.length,
+  bannedMockData: 'PASS',
+  nonInvalidEmails: 0,
+  crlfOrBomFiles: 0,
+  sitesShaMatch: `${matchedSites}/19`
+}, null, 2));
+'@ | corepack pnpm exec tsx -
+
+## 4. Baseline completo local tras la ultima edicion
+corepack pnpm run lint
+corepack pnpm run typecheck
+corepack pnpm run test:unit
+corepack pnpm run test:coverage
+corepack pnpm run build
+corepack pnpm run security:sca
+corepack pnpm run security:secrets
+
+## 5. Verificacion de frontera de archivos y PR (sin fusionar)
+git diff --name-only origin/master..HEAD
+git status --short
