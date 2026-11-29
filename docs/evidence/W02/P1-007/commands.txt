@@ -1,0 +1,607 @@
+# Comandos ejecutados y reproducibles — P1-007
+
+## 1. Inicialización limpia del worktree, rama y dependencias
+
+```powershell
+git status --short
+Remove-Item -LiteralPath 'docs\agentic\packets\P1-008.md' -Force
+git checkout -b feat/p1-007-responsive-prototype b94307ea0f251fd8696f66941dd87aa16272dd7a
+corepack pnpm install --frozen-lockfile
+```
+
+## 2. Verificación automatizada Chrome headless + @playwright/test + @axe-core/playwright
+
+Comando autocontenido reproducible (sirve `docs/brand/prototype` en `127.0.0.1` puerto efímero y genera `docs/evidence/W02/P1-007/playwright-a11y-report.json`):
+
+```powershell
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+@'
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import { chromium } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+
+const ROOT = path.resolve("docs/brand/prototype");
+const REPORT_OUT = path.resolve("docs/evidence/W02/P1-007/playwright-a11y-report.json");
+const CHROME_PATH = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
+const MIME = new Map([
+  [".html", "text/html; charset=utf-8"],
+  [".css", "text/css; charset=utf-8"],
+  [".js", "application/javascript; charset=utf-8"],
+]);
+
+const server = http.createServer((req, res) => {
+  const cleanUrl = (req.url || "/").split("?")[0];
+  const rel = cleanUrl === "/" ? "index.html" : cleanUrl.replace(/^\/+/, "");
+  const abs = path.resolve(ROOT, rel);
+  if (!abs.startsWith(ROOT) || !fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
+    res.writeHead(404);
+    res.end("Not found");
+    return;
+  }
+  const ext = path.extname(abs);
+  res.writeHead(200, { "Content-Type": MIME.get(ext) || "application/octet-stream" });
+  fs.createReadStream(abs).pipe(res);
+});
+
+await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+const addr = server.address();
+const baseUrl = `http://127.0.0.1:${addr.port}`;
+const browser = await chromium.launch({ executablePath: CHROME_PATH, headless: true });
+
+const report = {
+  generatedAtUtc: new Date().toISOString(),
+  baseUrl,
+  browser: "Google Chrome headless via @playwright/test",
+  viewports: [],
+  zoom200: [],
+  axeAudits: [],
+  reducedMotion: null,
+  keyboardAndModal: null,
+  journeys: {},
+  touchTargetFailures: [],
+  externalRequests: [],
+  consoleErrors: [],
+  pageErrors: [],
+};
+
+try {
+  const ctx = await browser.newContext({ locale: "es-ES", viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+
+  page.on("request", (req) => {
+    const u = req.url();
+    if (!u.startsWith(baseUrl) && !u.startsWith("data:") && !u.startsWith("about:")) {
+      report.externalRequests.push(u);
+    }
+  });
+  page.on("console", (msg) => {
+    if (msg.type() === "error") {
+      report.consoleErrors.push(msg.text());
+    }
+  });
+  page.on("pageerror", (err) => {
+    report.pageErrors.push(String(err));
+  });
+
+  async function setRole(roleKey) {
+    await page.evaluate((rk) => {
+      const toggle = document.querySelector('[data-focus-id="sim-toggle"]');
+      if (toggle && toggle.getAttribute("aria-expanded") !== "true") toggle.click();
+      const sel = document.getElementById("sim-role");
+      if (sel) {
+        sel.value = rk;
+        sel.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    }, roleKey);
+  }
+
+  async function measureLayout(label, hash, width, height) {
+    await page.setViewportSize({ width, height });
+    await page.goto(`${baseUrl}/${hash}`);
+    await page.waitForSelector("main h1");
+    const metrics = await page.evaluate(() => {
+      const docEl = document.documentElement;
+      const h1s = document.querySelectorAll("main h1").length;
+      const targets = Array.from(
+        document.querySelectorAll(
+          "a, button, input:not([type=hidden]), select, textarea, label.oak-check-row, label.oak-radio-row",
+        ),
+      );
+      const small = [];
+      for (const el of targets) {
+        if (!(el instanceof HTMLElement)) continue;
+        const style = getComputedStyle(el);
+        if (style.display === "none" || style.visibility === "hidden") continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width === 0 && rect.height === 0) continue;
+        if (rect.width < 47.5 || rect.height < 47.5) {
+          small.push({
+            tag: el.tagName,
+            text: (el.textContent || el.getAttribute("aria-label") || "").trim().slice(0, 40),
+            width: Math.round(rect.width * 10) / 10,
+            height: Math.round(rect.height * 10) / 10,
+          });
+        }
+      }
+      return {
+        scrollWidth: docEl.scrollWidth,
+        innerWidth: window.innerWidth,
+        overflowPx: Math.max(0, docEl.scrollWidth - window.innerWidth),
+        h1Count: h1s,
+        lang: docEl.lang,
+        title: document.title,
+        smallTargets: small,
+      };
+    });
+    for (const st of metrics.smallTargets) {
+      report.touchTargetFailures.push({ label, viewport: `${width}x${height}`, ...st });
+    }
+    return { label, hash, viewport: `${width}x${height}`, ...metrics };
+  }
+
+  const viewports = [
+    [320, 568],
+    [390, 844],
+    [768, 1024],
+    [1200, 800],
+    [1440, 900],
+  ];
+  await page.goto(`${baseUrl}/#/`);
+  await setRole("ATHLETE_HISTORY");
+  for (const [w, h] of viewports) {
+    report.viewports.push(await measureLayout("F1-home", "#/", w, h));
+    report.viewports.push(await measureLayout("F1-explorar", "#/explorar", w, h));
+    report.viewports.push(await measureLayout("F2-ficha", "#/retos/trail-puentes-viejas-lozoya", w, h));
+    report.viewports.push(await measureLayout("F5-mis-retos", "#/mis-retos", w, h));
+    report.viewports.push(await measureLayout("F5-trayectoria", "#/trayectoria", w, h));
+  }
+  await setRole("ORG_OWNER");
+  for (const [w, h] of viewports) {
+    report.viewports.push(await measureLayout("F6-pro", "#/pro", w, h));
+    report.viewports.push(
+      await measureLayout("F6-pro-participantes", "#/pro/eventos/40000000-0000-4000-8000-000000000001/participantes", w, h),
+    );
+  }
+  await setRole("ADMIN_MFA");
+  for (const [w, h] of viewports) {
+    report.viewports.push(await measureLayout("F7-soporte", "#/soporte", w, h));
+  }
+
+  await setRole("ATHLETE_HISTORY");
+  report.zoom200.push(await measureLayout("zoom200-1200", "#/explorar", 600, 400));
+  report.zoom200.push(await measureLayout("zoom200-1440", "#/retos/trail-puentes-viejas-lozoya", 720, 450));
+  report.zoom200.push(await measureLayout("zoom200-mis-retos", "#/mis-retos", 720, 450));
+
+  const axeRoutes = [
+    ["F1-home", "#/", "ANONYMOUS"],
+    ["F1-explorar", "#/explorar", "ANONYMOUS"],
+    ["F2-ficha-abierta", "#/retos/trail-puentes-viejas-lozoya", "ANONYMOUS"],
+    ["F2-ficha-agotada", "#/retos/circular-monte-abantos-escorial", "ANONYMOUS"],
+    ["F3-entrar", "#/entrar", "ANONYMOUS"],
+    ["F3-perfil", "#/perfil", "ATHLETE_HISTORY"],
+    ["F4-wizard-modalidad", "#/inscripciones/40000000-0000-4000-8000-000000000001/modalidad", "ATHLETE_NEW"],
+    ["F5-mis-retos", "#/mis-retos", "ATHLETE_HISTORY"],
+    ["F5-favoritos", "#/mis-retos/favoritos", "ATHLETE_HISTORY"],
+    ["F5-trayectoria", "#/trayectoria", "ATHLETE_HISTORY"],
+    ["F6-pro-resumen", "#/pro", "ORG_OWNER"],
+    ["F6-pro-participantes", "#/pro/eventos/40000000-0000-4000-8000-000000000001/participantes", "ORG_OWNER"],
+    ["F6-pro-analitica", "#/pro/eventos/40000000-0000-4000-8000-000000000001/analitica", "ORG_OWNER"],
+    ["F7-soporte", "#/soporte", "ADMIN_MFA"],
+  ];
+
+  for (const [vpW, vpH] of [[320, 568], [1440, 900]]) {
+    await page.setViewportSize({ width: vpW, height: vpH });
+    for (const [name, hash, rk] of axeRoutes) {
+      await page.goto(`${baseUrl}/${hash}`);
+      await setRole(rk);
+      await page.goto(`${baseUrl}/${hash}`);
+      await page.waitForSelector("main h1");
+      const res = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+        .analyze();
+      const seriousOrCritical = res.violations.filter(
+        (v) => v.impact === "critical" || v.impact === "serious",
+      );
+      report.axeAudits.push({
+        route: name,
+        hash,
+        role: rk,
+        viewport: `${vpW}x${vpH}`,
+        passes: res.passes.length,
+        totalViolations: res.violations.length,
+        criticalOrSeriousCount: seriousOrCritical.length,
+        violations: res.violations.map((v) => ({
+          id: v.id,
+          impact: v.impact,
+          description: v.description,
+          nodes: v.nodes.length,
+        })),
+      });
+    }
+  }
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(`${baseUrl}/#/`);
+  report.reducedMotion = await page.evaluate(() => {
+    const toggle = document.querySelector('[data-focus-id="sim-toggle"]');
+    if (toggle && toggle.getAttribute("aria-expanded") !== "true") toggle.click();
+    const stateSel = document.getElementById("sim-state");
+    if (stateSel) {
+      stateSel.value = "loading";
+      stateSel.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    const skel = document.querySelector(".oak-skeleton-line");
+    const btn = document.querySelector(".oak-btn");
+    return {
+      matchMediaMatches: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+      skeletonAnimDuration: skel ? getComputedStyle(skel).animationDuration : null,
+      buttonTransitionDuration: btn ? getComputedStyle(btn).transitionDuration : null,
+    };
+  });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.evaluate(() => {
+    const stateSel = document.getElementById("sim-state");
+    if (stateSel) {
+      stateSel.value = "normal";
+      stateSel.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  });
+
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto(`${baseUrl}/#/explorar`);
+  await page.waitForSelector('[data-focus-id="mobile-filters-open"]');
+  await page.focus('[data-focus-id="mobile-filters-open"]');
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".oak-dialog");
+  const focusInsideModal = await page.evaluate(() => Boolean(document.querySelector(".oak-dialog")?.contains(document.activeElement)));
+  await page.keyboard.press("Tab");
+  const focusStillInsideAfterTab = await page.evaluate(() => Boolean(document.querySelector(".oak-dialog")?.contains(document.activeElement)));
+  await page.keyboard.press("Escape");
+  const dialogClosedAfterEscape = await page.evaluate(() => !document.querySelector(".oak-dialog"));
+  const focusReturnedToTrigger = await page.evaluate(
+    () => document.activeElement?.getAttribute("data-focus-id") === "mobile-filters-open",
+  );
+  report.keyboardAndModal = {
+    focusInsideModal,
+    focusStillInsideAfterTab,
+    dialogClosedAfterEscape,
+    focusReturnedToTrigger,
+  };
+
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.goto(`${baseUrl}/#/`);
+  await setRole("ANONYMOUS");
+  await page.selectOption("#home-disciplina", "trail");
+  await page.click('button[type="submit"]');
+  await page.waitForSelector('h1:has-text("Explorar retos")');
+  const f1Url = await page.evaluate(() => window.location.hash);
+
+  await page.click('[data-focus-id^="fav-card-exp-0-"]');
+  await page.waitForSelector('h1:has-text("Entrar en OAK")');
+  const loginReturnUrl = await page.evaluate(() => window.location.hash);
+  await page.click('button:has-text("Entrar como Sofía Molina")');
+  await page.waitForSelector('h1:has-text("Explorar retos")');
+  const returnedUrl = await page.evaluate(() => window.location.hash);
+  const favPressedAfterReturn = await page.getAttribute('[data-focus-id^="fav-card-exp-0-"]', "aria-pressed");
+
+  await page.goto(`${baseUrl}/#/retos/kilometro-vertical-barranca-navacerrada`);
+  await page.waitForSelector('h1:has-text("No hemos encontrado")');
+  const draft404H1 = await page.textContent("main h1");
+
+  await page.goto(`${baseUrl}/#/perfil`);
+  await page.waitForSelector('h1:has-text("Perfil y privacidad")');
+  const profileText = await page.textContent("main");
+
+  await setRole("ATHLETE_NEW");
+  await page.goto(`${baseUrl}/#/inscripciones/40000000-0000-4000-8000-000000000001/pago`);
+  await page.waitForSelector('h1:has-text("Elige tu modalidad")');
+  const guardedStepUrl = await page.evaluate(() => window.location.hash);
+  await page.click('button:has-text("Continuar a datos")');
+  await page.waitForSelector('h1:has-text("Revisa tus datos")');
+  await page.fill("#wiz-phone", "600 900 100");
+  await page.click('button:has-text("Continuar a revisión")');
+  await page.waitForSelector('h1:has-text("Revisa tu inscripción")');
+  await page.check("#wiz-consent-reg");
+  await page.click('button:has-text("Continuar al pago")');
+  await page.waitForSelector('h1:has-text("Completar pago")');
+  await page.click('button:has-text("Simular 409 última plaza")');
+  const conflict409Visible = Boolean((await page.textContent("main"))?.includes("Error 409"));
+  await page.click('button:has-text("Simular fallo tarjeta test")');
+  await page.waitForSelector('h1:has-text("No se ha completado el pago")');
+  const failedH1 = await page.textContent("main h1");
+  await page.goto(`${baseUrl}/#/inscripciones/40000000-0000-4000-8000-000000000001/resultado?status=success`);
+  await page.waitForSelector('h1:has-text("No se ha completado el pago")');
+  const forgedStillFailedH1 = await page.textContent("main h1");
+  await page.click('button:has-text("Reintentar pago")');
+  await page.waitForSelector('h1:has-text("Completar pago")');
+  await page.click('button:has-text("Pagar con Stripe test")');
+  await page.waitForSelector('h1:has-text("Inscripción confirmada")');
+  const confirmedH1 = await page.textContent("main h1");
+
+  await page.goto(`${baseUrl}/#/inscripciones/40000000-0000-4000-8000-000000000008/modalidad`);
+  await page.waitForSelector('h1:has-text("Elige tu modalidad")');
+  await page.click('button:has-text("Continuar a datos")');
+  await page.waitForSelector('h1:has-text("Revisa tus datos")');
+  await page.fill("#wiz-phone", "600 900 100");
+  await page.click('button:has-text("Continuar a revisión")');
+  await page.waitForSelector('h1:has-text("Revisa tu inscripción")');
+  await page.check("#wiz-consent-reg");
+  await page.click('button:has-text("Confirmar inscripción gratuita")');
+  await page.waitForSelector('h1:has-text("Confirmar inscripción gratuita")');
+  await page.click('button:has-text("Confirmar inscripción gratuita (0,00 EUR)")');
+  await page.waitForSelector('h1:has-text("Inscripción confirmada")');
+  const freeConfirmedH1 = await page.textContent("main h1");
+
+  await setRole("ATHLETE_HISTORY");
+  await page.goto(`${baseUrl}/#/trayectoria`);
+  await page.waitForSelector('h1:has-text("Trayectoria")');
+  const trajText = await page.textContent("main");
+
+  await setRole("ORG_OWNER");
+  await page.goto(`${baseUrl}/#/pro/eventos/40000000-0000-4000-8000-000000000007/participantes`);
+  await page.waitForSelector('h1:has-text("No tienes permiso")');
+  const crossTenantText = await page.textContent("main");
+
+  await setRole("ORG_OWNER_ORG2");
+  await page.goto(`${baseUrl}/#/pro/eventos/40000000-0000-4000-8000-000000000007/participantes`);
+  await page.waitForSelector('button:has-text("Exportar participantes (CSV)")');
+  await page.click('button:has-text("Exportar participantes (CSV)")');
+  await page.waitForSelector("pre");
+  const csvPre = await page.textContent("pre");
+
+  await setRole("ORG_VIEWER");
+  await page.goto(`${baseUrl}/#/pro/eventos/nuevo`);
+  await page.waitForSelector('h1:has-text("No tienes permiso")');
+  const viewer403H1 = await page.textContent("main h1");
+
+  await page.goto(`${baseUrl}/#/`);
+  const soporteInNav = await page.evaluate(() =>
+    Array.from(document.querySelectorAll("nav a")).some((a) => (a.getAttribute("href") || "").includes("/soporte")),
+  );
+  await setRole("ADMIN_MFA");
+  await page.goto(`${baseUrl}/#/soporte`);
+  await page.waitForSelector("#sup-code");
+  await page.fill("#sup-code", "OAK-DEMO-2027-0003");
+  await page.fill("#sup-reason", "Comprobación sintética de incidencia #104");
+  await page.click('button:has-text("Consultar inscripción")');
+  await page.waitForSelector('h2:has-text("Detalle de OAK-DEMO-2027-0003")');
+  const soporteLookupH2 = await page.textContent("main h2");
+
+  report.journeys = {
+    f1ExploreHash: f1Url,
+    f2LoginReturnToHash: loginReturnUrl,
+    f2ReturnedHashPreserved: returnedUrl,
+    f2FavPressedAfterReturn: favPressedAfterReturn,
+    f2DraftAntiEnumerationH1: draft404H1,
+    f3HasBlockedD109Notice: Boolean(profileText && profileText.includes("blocked_by_D1_09")),
+    f4SequentialGuardRedirectedTo: guardedStepUrl,
+    f4Conflict409Shown: conflict409Visible,
+    f4FailedH1: failedH1,
+    f4ForgedQueryIgnoredH1: forgedStillFailedH1,
+    f4ConfirmedH1: confirmedH1,
+    f4FreeZeroEurConfirmedH1: freeConfirmedH1,
+    f5Has2CompletedChallenges: Boolean(trajText && trajText.includes("2") && trajText.includes("29 km")),
+    f6CrossTenantBlocked: Boolean(crossTenantText && crossTenantText.includes("otra organización")),
+    f6CsvNeutralized: Boolean(csvPre && csvPre.includes("'=CMD(demo)")),
+    f6OrgViewerBlockedH1: viewer403H1,
+    f7SoporteHiddenFromNav: !soporteInNav,
+    f7SoporteExactLookupH2: soporteLookupH2,
+  };
+} finally {
+  await browser.close();
+  server.close();
+}
+
+const maxOverflow = Math.max(
+  ...report.viewports.map((v) => v.overflowPx),
+  ...report.zoom200.map((z) => z.overflowPx),
+);
+const totalCriticalSerious = report.axeAudits.reduce(
+  (s, a) => s + a.criticalOrSeriousCount,
+  0,
+);
+report.summary = {
+  viewportChecksCount: report.viewports.length,
+  zoom200ChecksCount: report.zoom200.length,
+  axeAuditsCount: report.axeAudits.length,
+  maxOverflowPx: maxOverflow,
+  totalCriticalOrSeriousViolations: totalCriticalSerious,
+  touchTargetFailuresCount: report.touchTargetFailures.length,
+  externalRequestsCount: report.externalRequests.length,
+  consoleErrorsCount: report.consoleErrors.length,
+  pageErrorsCount: report.pageErrors.length,
+};
+
+fs.writeFileSync(REPORT_OUT, `${JSON.stringify(report, null, 2)}\n`, "utf8");
+console.log(JSON.stringify(report.summary));
+console.log(JSON.stringify(report.journeys));
+if (
+  maxOverflow > 0 ||
+  totalCriticalSerious > 0 ||
+  report.touchTargetFailures.length > 0 ||
+  report.externalRequests.length > 0 ||
+  report.consoleErrors.length > 0 ||
+  report.pageErrors.length > 0 ||
+  !report.keyboardAndModal.dialogClosedAfterEscape ||
+  !report.keyboardAndModal.focusReturnedToTrigger ||
+  !report.journeys.f6CsvNeutralized
+) {
+  process.exitCode = 1;
+}
+'@ | corepack pnpm exec tsx -
+```
+
+## 3. Verificación estática de invariantes de marca, seguridad, Unicode, tokens, correos y fixtures
+
+```powershell
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+@'
+import fs from "node:fs";
+import crypto from "node:crypto";
+import { assertNoBannedMockData, BANNED_DECK_TERMS } from "./data/fixtures/schema";
+
+assertNoBannedMockData();
+
+const DELIVERABLES = [
+  "docs/brand/prototype/index.html",
+  "docs/brand/prototype/styles.css",
+  "docs/brand/prototype/prototype.js",
+  "docs/brand/PROTOTYPE_WALKTHROUGH.md",
+  "docs/agentic/packets/P1-007.md",
+  "docs/evidence/W02/P1-007/summary.md",
+  "docs/evidence/W02/P1-007/commands.txt",
+  "docs/evidence/W02/P1-007/approvals.md",
+  "docs/evidence/W02/P1-007/playwright-a11y-report.json",
+];
+
+const tokensRaw = fs.readFileSync("docs/brand/tokens.oak.v1.json", "utf8");
+const allowedHexes = new Set(
+  (tokensRaw.match(/#[0-9a-fA-F]{3,8}\b/g) || []).map((h) => h.toUpperCase()),
+);
+
+const unicodeIconsRegex = /[\u2302\u2315\u25c9\u25ce\u2699\u2661\u25eb\u2301\u2190\u2192\u2197\u2713\u2715]/gu;
+const emailRegex = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+const urlRegex = /https?:\/\/[^\s"'`)<>]+/g;
+
+for (const file of DELIVERABLES) {
+  const buf = fs.readFileSync(file);
+  if (buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) {
+    throw new Error(`BOM encontrado en ${file}`);
+  }
+  const text = buf.toString("utf8");
+  if (text.includes("\r")) {
+    throw new Error(`CRLF encontrado en ${file}`);
+  }
+  const normalized = text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+  for (const term of BANNED_DECK_TERMS) {
+    if (normalized.includes(term)) {
+      throw new Error(`Termino prohibido '${term}' encontrado en ${file}`);
+    }
+  }
+  const badEmails = (text.match(emailRegex) || []).filter((e) => !e.toLowerCase().endsWith(".invalid"));
+  if (badEmails.length > 0) {
+    throw new Error(`Correos fuera de .invalid en ${file}: ${badEmails.join(", ")}`);
+  }
+}
+
+for (const file of ["docs/brand/prototype/index.html", "docs/brand/prototype/styles.css", "docs/brand/prototype/prototype.js"]) {
+  const text = fs.readFileSync(file, "utf8");
+  const hexes = (text.match(/#[0-9a-fA-F]{3,8}\b/g) || [])
+    .filter((h) => h.length === 4 || h.length === 7 || h.length === 9)
+    .map((h) => h.toUpperCase())
+    .filter((h) => !allowedHexes.has(h));
+  if (hexes.length > 0) {
+    throw new Error(`Hex fuera de tokens.oak.v1.json en ${file}: ${hexes.join(", ")}`);
+  }
+  if (/#FFFFFF\b|#000000\b|--mist\b|--forest-deep\b|--deep\b/i.test(text)) {
+    throw new Error(`Color o alias CSS prohibido en ${file}`);
+  }
+  const icons = text.match(unicodeIconsRegex) || [];
+  if (icons.length > 0) {
+    throw new Error(`Glifo Unicode de icono prohibido en ${file}: ${icons.join(", ")}`);
+  }
+  const externalUrls = (text.match(urlRegex) || []).filter((u) => !u.startsWith("http://www.w3.org/2000/svg"));
+  if (externalUrls.length > 0) {
+    throw new Error(`URL externa prohibida en ${file}: ${externalUrls.join(", ")}`);
+  }
+}
+
+const protoJs = fs.readFileSync("docs/brand/prototype/prototype.js", "utf8");
+for (const forbidden of [".innerHTML", ".outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function"]) {
+  if (protoJs.includes(forbidden)) {
+    throw new Error(`Construccion insegura '${forbidden}' en prototype.js`);
+  }
+}
+if (/id:\s*["'][^"']*(?:dni|nie|pasaporte|passport|qrCode|leaderboard|strava|garmin)/i.test(protoJs)) {
+  throw new Error("Campo bloqueado D1-09 o control D0 detectado en prototype.js");
+}
+
+const manifestLines = fs
+  .readFileSync("docs/evidence/W01/P0-001/sha256-sites.txt", "utf8")
+  .trim()
+  .split(/\r?\n/)
+  .filter((l) => l.startsWith("MATCH "));
+let matchedSites = 0;
+for (const line of manifestLines) {
+  const parts = line.trim().split(/\s+/);
+  const expectedSha = parts[1].toUpperCase();
+  const relPath = parts.slice(3).join(" ");
+  const actualSha = crypto.createHash("sha256").update(fs.readFileSync(relPath)).digest("hex").toUpperCase();
+  if (actualSha !== expectedSha) {
+    throw new Error(`SHA mismatch en ${relPath}: ${actualSha} != ${expectedSha}`);
+  }
+  matchedSites += 1;
+}
+if (manifestLines.length !== 19 || matchedSites !== 19) {
+  throw new Error(`sites/** integridad fallo: ${matchedSites}/${manifestLines.length}`);
+}
+
+console.log(
+  JSON.stringify({
+    status: "PASS",
+    deliverablesChecked: DELIVERABLES.length,
+    allowedTokensLoaded: allowedHexes.size,
+    sitesMatched: `${matchedSites}/${manifestLines.length}`,
+  }),
+);
+'@ | corepack pnpm exec tsx -
+```
+
+## 4. Formateo y checks de línea base (ejecutados tras la última edición)
+
+```powershell
+corepack pnpm exec prettier --write --ignore-path .gitignore `
+  docs/brand/prototype/index.html `
+  docs/brand/prototype/styles.css `
+  docs/brand/prototype/prototype.js `
+  docs/brand/PROTOTYPE_WALKTHROUGH.md `
+  docs/agentic/packets/P1-007.md `
+  docs/evidence/W02/P1-007/playwright-a11y-report.json `
+  docs/evidence/W02/P1-007/summary.md `
+  docs/evidence/W02/P1-007/approvals.md
+
+corepack pnpm exec prettier --check --ignore-path .gitignore `
+  docs/brand/prototype/index.html `
+  docs/brand/prototype/styles.css `
+  docs/brand/prototype/prototype.js `
+  docs/brand/PROTOTYPE_WALKTHROUGH.md `
+  docs/agentic/packets/P1-007.md `
+  docs/evidence/W02/P1-007/playwright-a11y-report.json `
+  docs/evidence/W02/P1-007/summary.md `
+  docs/evidence/W02/P1-007/approvals.md
+
+corepack pnpm run format:check
+corepack pnpm run lint
+corepack pnpm run typecheck
+corepack pnpm run test:unit
+corepack pnpm run test:coverage
+corepack pnpm run build
+corepack pnpm run security:sca
+corepack pnpm run security:secrets
+```
+
+## 5. Verificación Git, Commit, Push y PR (sin fusionar)
+
+```powershell
+$env:PATH = "C:\Program Files\GitHub CLI;$env:PATH"
+git status --short
+git diff --name-only origin/master..HEAD
+git add -- `
+  docs/brand/prototype/index.html `
+  docs/brand/prototype/styles.css `
+  docs/brand/prototype/prototype.js `
+  docs/brand/PROTOTYPE_WALKTHROUGH.md `
+  docs/agentic/packets/P1-007.md `
+  docs/evidence/W02/P1-007/summary.md `
+  docs/evidence/W02/P1-007/commands.txt `
+  docs/evidence/W02/P1-007/approvals.md `
+  docs/evidence/W02/P1-007/playwright-a11y-report.json
+git commit -m "feat(brand): add P1-007 responsive prototype and D1 walkthrough"
+git diff --name-only origin/master..HEAD
+git status --short
+git push -u origin feat/p1-007-responsive-prototype
+gh pr create --base master --head feat/p1-007-responsive-prototype --title "feat(brand): P1-007 responsive prototype for P0 journeys (pre-D1)" --body "..."
+gh pr checks --watch
+```
