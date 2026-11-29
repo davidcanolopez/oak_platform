@@ -1,0 +1,1068 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://oak-platform.invalid/contracts/oak-events.v1.json",
+  "title": "OAK V1 Events, Stripe Webhooks, Communications Outbox, AuditLog and Compensation Contract",
+  "description": "Contrato versionado v1.0.0 para webhooks entrantes de Stripe (modo test), outbox transaccional CommunicationLog (Resend sandbox), registro inmutable INSERT-only AuditLog, comandos de compensación SYSTEM_COMPENSATION (TTL 15m, DRAFT 30d, invitación 72h, BR-01/OBS-03 y Rama B LATE_SETTLEMENT_CONFLICT/OBS-01/OBS-02) y alertas operativas AL-01..AL-06 sin PII.",
+  "x-oak-contract-version": "1.0.0",
+  "x-oak-d0-status": "APPROVED",
+  "x-oak-d1-status": "PENDING_USER_VALIDATION",
+  "x-oak-d1-09-lock": "blocked_by_D1_09",
+  "x-oak-source-of-truth": [
+    "docs/architecture/DOMAIN_MODEL_AND_INVARIANTS.md",
+    "docs/architecture/SYSTEM_ARCHITECTURE.md",
+    "docs/security/DATA_CLASSIFICATION_RETENTION.md",
+    "docs/security/THREAT_MODEL.md",
+    "data/fixtures/schema.ts"
+  ],
+  "type": "object",
+  "oneOf": [
+    { "$ref": "#/$defs/StripeIncomingWebhookEnvelope" },
+    { "$ref": "#/$defs/CommunicationOutboxRecord" },
+    { "$ref": "#/$defs/AuditLogEntry" },
+    { "$ref": "#/$defs/SystemCompensationCommand" },
+    { "$ref": "#/$defs/OperationalSecurityAlert" }
+  ],
+  "x-oak-webhook-ingress": {
+    "endpoint": "POST /api/webhooks/stripe",
+    "authentication": "HMAC stripe-signature sobre rawBody con STRIPE_WEBHOOK_SECRET (fail-closed 400/401 WEBHOOK_SIGNATURE_INVALID + AL-01)",
+    "deduplication": "INSERT INTO PaymentWebhookEvent (provider, provider_event_id, ...) ON CONFLICT (provider_event_id) DO NOTHING",
+    "replayResponse": "200 OK idempotente con 0 mutaciones repetidas y 0 correos duplicados",
+    "testModeGuard": "livemode debe ser false en V1; claves sk_live_/pk_live_/rk_live_ bloqueadas en src/shared/env.ts salvo D3 explícito",
+    "supportedEventTypes": [
+      "checkout.session.completed",
+      "checkout.session.expired",
+      "payment_intent.payment_failed",
+      "charge.refunded"
+    ],
+    "lateSettlementReconciliation": {
+      "invariants": ["INV-03", "INV-05", "INV-06", "P1-008-OBS-01", "P1-008-OBS-02"],
+      "closedPaymentStatusEnum": ["CREATED", "REQUIRES_ACTION", "SUCCEEDED", "FAILED", "REFUNDED"],
+      "neverMutatesTerminalFailedPayment": true,
+      "branchA_CapacityAvailable": {
+        "condition": "Payment previo en FAILED por TTL 15m, Registration=DRAFT, Event=PUBLISHED, registrationClosesAtUtc > NOW(), 0 pagos activos y EventModality.reservedCount < capacityLimit bajo SELECT ... FOR UPDATE",
+        "actions": [
+          "Inserta nuevo Payment(SUCCEEDED) con reconciled_from_payment_id = failedPayment.id e idempotency_key = reg:<reg_id>:late_settlement:<evt_id>",
+          "Incrementa reserved_count + 1 y ejecuta confirmFromLateWebhook (DRAFT -> CONFIRMED)",
+          "Inserta outbox CommunicationLog(PENDING, idempotency_key = confirm:<reg_id>) ON CONFLICT DO NOTHING",
+          "Actualiza PaymentWebhookEvent.processing_status = PROCESSED y vincula payment_id",
+          "Inserta AuditLog(action = PAYMENT_LATE_SETTLEMENT_RECONCILED)"
+        ]
+      },
+      "branchB_LateSettlementConflict": {
+        "condition": "Sin cupo disponible, plazo cerrado, evento no PUBLISHED o existencia de otra inscripción activa/confirmada",
+        "actions": [
+          "No confirma Registration ni sobrevende cupo (INV-03, INV-06)",
+          "Marca PaymentWebhookEvent.processing_status = LATE_SETTLEMENT_CONFLICT",
+          "Emite alerta operativa AL-04 (LATE_SETTLEMENT_CONFLICT)",
+          "Encola comando/outbox/job de compensación automática con compensationStatus = REFUND_PENDING (fuera del enum cerrado Payment.status, OBS-01) preservando reconciled_from_payment_id hasta recibir charge.refunded",
+          "Post-COMMIT ejecuta stripe.refunds.create sobre payment_intent con idempotency_key = refund:late_settlement:<evt_id>, transicionando webhook a LATE_SETTLEMENT_REFUND_INITIATED y AuditLog(PAYMENT_LATE_SETTLEMENT_CONFLICT_REFUND_INITIATED)",
+          "Al recibir charge.refunded, transiciona comando de compensación a REFUNDED, PaymentWebhookEvent a PROCESSED y AuditLog(PAYMENT_REFUNDED)"
+        ]
+      }
+    }
+  },
+  "x-oak-event-catalog": [
+    {
+      "eventId": "EVT-STRIPE-01",
+      "category": "STRIPE_WEBHOOK_INBOUND",
+      "eventType": "checkout.session.completed",
+      "version": "1.0.0",
+      "module": "payments",
+      "actorRole": "SYSTEM_WEBHOOK",
+      "idempotencyKeyRule": "PaymentWebhookEvent.provider_event_id UNIQUE (evt_*)",
+      "lockStrategy": "TX_WEBHOOK + SELECT ... FOR UPDATE sobre EventModality en Rama A/B",
+      "schemaRef": "#/$defs/StripeCheckoutSessionCompletedEvent",
+      "traceability": {
+        "ac": ["AC-J04-05", "AC-J04-07", "AC-J04-08"],
+        "nt": ["NT-05", "NT-06", "NT-14", "NT-16"],
+        "cl": ["CL-09", "CL-14", "CL-15"],
+        "inv": ["INV-03", "INV-05", "INV-06"]
+      }
+    },
+    {
+      "eventId": "EVT-STRIPE-02",
+      "category": "STRIPE_WEBHOOK_INBOUND",
+      "eventType": "checkout.session.expired",
+      "version": "1.0.0",
+      "module": "payments",
+      "actorRole": "SYSTEM_WEBHOOK",
+      "idempotencyKeyRule": "PaymentWebhookEvent.provider_event_id UNIQUE (evt_*)",
+      "lockStrategy": "Regla monótona: IGNORED_OUT_OF_ORDER si Payment en SUCCEEDED/REFUNDED; si CREATED/REQUIRES_ACTION -> FAILED y libera cupo FOR UPDATE",
+      "schemaRef": "#/$defs/StripeCheckoutSessionExpiredEvent",
+      "traceability": {
+        "ac": ["AC-J04-05", "AC-J04-07"],
+        "nt": ["NT-05", "NT-06", "NT-13"],
+        "cl": ["CL-09", "CL-14"],
+        "inv": ["INV-03", "INV-05"]
+      }
+    },
+    {
+      "eventId": "EVT-STRIPE-03",
+      "category": "STRIPE_WEBHOOK_INBOUND",
+      "eventType": "payment_intent.payment_failed",
+      "version": "1.0.0",
+      "module": "payments",
+      "actorRole": "SYSTEM_WEBHOOK",
+      "idempotencyKeyRule": "PaymentWebhookEvent.provider_event_id UNIQUE (evt_*)",
+      "lockStrategy": "Regla monótona + liberación atómica PENDING_PAYMENT -> DRAFT si aplica",
+      "schemaRef": "#/$defs/StripePaymentIntentFailedEvent",
+      "traceability": {
+        "ac": ["AC-J04-05", "AC-J04-07"],
+        "nt": ["NT-05", "NT-06"],
+        "cl": ["CL-11", "CL-14"],
+        "inv": ["INV-05", "INV-06"]
+      }
+    },
+    {
+      "eventId": "EVT-STRIPE-04",
+      "category": "STRIPE_WEBHOOK_INBOUND",
+      "eventType": "charge.refunded",
+      "version": "1.0.0",
+      "module": "payments",
+      "actorRole": "SYSTEM_WEBHOOK",
+      "idempotencyKeyRule": "PaymentWebhookEvent.provider_event_id UNIQUE (evt_*)",
+      "lockStrategy": "TX_WEBHOOK: Payment(SUCCEEDED)->REFUNDED + markRefundedFromPayment(tx) o cierre de compensación Rama B REFUND_PENDING/REFUND_INITIATED -> REFUNDED",
+      "schemaRef": "#/$defs/StripeChargeRefundedEvent",
+      "traceability": {
+        "ac": ["AC-J04-05", "AC-J07-02"],
+        "nt": ["NT-05", "NT-06"],
+        "cl": ["CL-09", "CL-14"],
+        "inv": ["INV-04", "INV-05", "INV-06"]
+      }
+    },
+    {
+      "eventId": "EVT-COM-01",
+      "category": "COMMUNICATION_OUTBOX",
+      "eventType": "REGISTRATION_CONFIRMATION",
+      "version": "1.0.0",
+      "module": "communications",
+      "actorRole": "SYSTEM_COMPENSATION",
+      "idempotencyKeyRule": "confirm:<registration_id>",
+      "lockStrategy": "INSERT ON CONFLICT (idempotency_key) DO NOTHING dentro de TX de confirmación; despacho Resend sandbox post-COMMIT <= 5 s",
+      "schemaRef": "#/$defs/CommunicationOutboxRecord",
+      "traceability": {
+        "ac": ["AC-J04-04", "AC-J04-08", "AC-J05-02"],
+        "nt": ["NT-14", "NT-17"],
+        "cl": ["CL-12", "CL-14", "CL-15"],
+        "inv": ["INV-05", "INV-07"]
+      }
+    },
+    {
+      "eventId": "EVT-COM-02",
+      "category": "COMMUNICATION_OUTBOX",
+      "eventType": "ORGANIZER_BRIEFING",
+      "version": "1.0.0",
+      "module": "communications",
+      "actorRole": "ORG_OWNER",
+      "idempotencyKeyRule": "briefing:<batch_id>:<recipient_user_id>",
+      "lockStrategy": "Exige previewDigest + confirmación explícita + membresía ACTIVE org; reintentos omiten destinatarios SENT",
+      "schemaRef": "#/$defs/CommunicationOutboxRecord",
+      "traceability": {
+        "ac": ["AC-J07-04", "AC-J07-05"],
+        "nt": ["NT-01", "NT-03", "NT-17"],
+        "cl": ["CL-25"],
+        "inv": ["INV-01", "INV-05"]
+      }
+    },
+    {
+      "eventId": "EVT-AUD-01",
+      "category": "AUDIT_LOG_APPEND_ONLY",
+      "eventType": "AUDIT_LOG_ENTRY",
+      "version": "1.0.0",
+      "module": "audit-observability",
+      "actorRole": "SYSTEM_COMPENSATION",
+      "idempotencyKeyRule": "Append-only INSERT (REVOKE UPDATE, DELETE); correlation_id + created_at_utc",
+      "lockStrategy": "INSERT-only en misma TX de dominio; 0 PII; reason obligatorio en ADMIN y cancelaciones",
+      "schemaRef": "#/$defs/AuditLogEntry",
+      "traceability": {
+        "ac": ["AC-J03-04", "AC-J03-05", "AC-J06-06", "AC-J07-03", "AC-J08-02"],
+        "nt": ["NT-14", "NT-15"],
+        "cl": ["CL-18", "CL-22", "CL-24", "CL-26"],
+        "inv": ["INV-07", "INV-11"]
+      }
+    },
+    {
+      "eventId": "CMD-COMP-01",
+      "category": "SYSTEM_COMPENSATION",
+      "eventType": "EXPIRE_PENDING_RESERVATION_TTL_15M",
+      "version": "1.0.0",
+      "module": "payments",
+      "actorRole": "SYSTEM_COMPENSATION",
+      "idempotencyKeyRule": "expire-hold:<registration_id>:<payment_id>",
+      "lockStrategy": "SELECT ... FOR UPDATE sobre EventModality; reserved_count - 1; Registration PENDING_PAYMENT -> DRAFT; Payment -> FAILED; expire Checkout best-effort post-COMMIT",
+      "schemaRef": "#/$defs/ExpirePendingReservationCommand",
+      "traceability": {
+        "ac": ["AC-J04-04", "AC-J04-05", "AC-J04-06"],
+        "nt": ["NT-04", "NT-13"],
+        "cl": ["CL-09", "CL-10"],
+        "inv": ["INV-03", "INV-05"]
+      }
+    },
+    {
+      "eventId": "CMD-COMP-02",
+      "category": "SYSTEM_COMPENSATION",
+      "eventType": "LATE_SETTLEMENT_REFUND_COMPENSATION",
+      "version": "1.0.0",
+      "module": "payments",
+      "actorRole": "SYSTEM_COMPENSATION",
+      "idempotencyKeyRule": "refund:late_settlement:<provider_event_id>",
+      "lockStrategy": "Modela compensationStatus REFUND_PENDING -> REFUND_INITIATED -> REFUNDED fuera de Payment.status cerrado (OBS-01/OBS-02) preservando reconciled_from_payment_id",
+      "schemaRef": "#/$defs/LateSettlementRefundCompensationCommand",
+      "traceability": {
+        "ac": ["AC-J04-05", "AC-J04-06"],
+        "nt": ["NT-04", "NT-06"],
+        "cl": ["CL-09", "CL-14"],
+        "inv": ["INV-03", "INV-05", "INV-06"]
+      }
+    },
+    {
+      "eventId": "CMD-COMP-03",
+      "category": "SYSTEM_COMPENSATION",
+      "eventType": "PURGE_EXPIRED_DRAFT_30D",
+      "version": "1.0.0",
+      "module": "registration",
+      "actorRole": "SYSTEM_COMPENSATION",
+      "idempotencyKeyRule": "purge-draft:<registration_id>",
+      "lockStrategy": "Borrado físico transaccional de DRAFT con draft_expires_at_utc <= NOW() - 23 días (30 días desde última edición) y su RegistrationParticipant",
+      "schemaRef": "#/$defs/PurgeExpiredDraftCommand",
+      "traceability": {
+        "ac": ["AC-J04-03"],
+        "nt": ["NT-13"],
+        "cl": ["CL-08"],
+        "inv": ["INV-03", "INV-07"]
+      }
+    },
+    {
+      "eventId": "CMD-COMP-04",
+      "category": "SYSTEM_COMPENSATION",
+      "eventType": "EXPIRE_ORG_INVITATION_72H",
+      "version": "1.0.0",
+      "module": "organization",
+      "actorRole": "SYSTEM_COMPENSATION",
+      "idempotencyKeyRule": "expire-invite:<membership_id>",
+      "lockStrategy": "INVITED -> REVOKED tras > 72h; purga inmediata de invited_email = null e invitation_token_hash = null manteniendo user_id = null",
+      "schemaRef": "#/$defs/ExpireOrgInvitationCommand",
+      "traceability": {
+        "ac": ["AC-J06-01"],
+        "nt": ["NT-03", "NT-14"],
+        "cl": ["CL-20"],
+        "inv": ["INV-07", "INV-10"]
+      }
+    },
+    {
+      "eventId": "CMD-COMP-05",
+      "category": "SYSTEM_COMPENSATION",
+      "eventType": "ANONYMIZE_GDPR_OR_POST_EVENT_BR01",
+      "version": "1.0.0",
+      "module": "athlete",
+      "actorRole": "SYSTEM_COMPENSATION",
+      "idempotencyKeyRule": "anonymize-br01:<scope>:<target_id>",
+      "lockStrategy": "Anonimización determinista BR-01 + OBS-03: club_or_team = null, email = deleted-<reg_id>@anon.oak.invalid, full_name = Participante Anonimizado, preservando Registration/Payment/ConsentRecord/AuditLog",
+      "schemaRef": "#/$defs/AnonymizeParticipantBr01Command",
+      "traceability": {
+        "ac": ["AC-J03-05"],
+        "nt": ["NT-14", "NT-17"],
+        "cl": ["CL-18"],
+        "inv": ["INV-07"]
+      }
+    },
+    {
+      "eventId": "AL-01..AL-06",
+      "category": "OPERATIONAL_SECURITY_ALERT",
+      "eventType": "OPERATIONAL_SECURITY_ALERT",
+      "version": "1.0.0",
+      "module": "audit-observability",
+      "actorRole": "SYSTEM_COMPENSATION",
+      "idempotencyKeyRule": "alert:<alert_code>:<correlation_id>",
+      "lockStrategy": "Emisión asíncrona sin PII hacia Sentry/canal operativo enlazada a runbook",
+      "schemaRef": "#/$defs/OperationalSecurityAlert",
+      "traceability": {
+        "ac": ["AC-J04-05", "AC-J08-02"],
+        "nt": ["NT-05", "NT-10", "NT-13", "NT-14"],
+        "cl": ["CL-14", "CL-28"],
+        "inv": ["INV-04", "INV-05", "INV-07"]
+      }
+    }
+  ],
+  "$defs": {
+    "Uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "UtcTimestamp": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{3})?Z$"
+    },
+    "NonNegativeCents": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "CurrencyEur": {
+      "type": "string",
+      "const": "EUR"
+    },
+    "PaymentStatus": {
+      "type": "string",
+      "description": "Enum cerrado estricto de Payment.status en dominio y PostgreSQL (P1-008-OBS-01: REFUND_PENDING NO pertenece a Payment.status).",
+      "enum": ["CREATED", "REQUIRES_ACTION", "SUCCEEDED", "FAILED", "REFUNDED"]
+    },
+    "PaymentWebhookProcessingStatus": {
+      "type": "string",
+      "enum": [
+        "RECEIVED",
+        "PROCESSED",
+        "IGNORED_OUT_OF_ORDER",
+        "LATE_SETTLEMENT_CONFLICT",
+        "LATE_SETTLEMENT_REFUND_INITIATED",
+        "FAILED"
+      ]
+    },
+    "LateSettlementRefundCompensationStatus": {
+      "type": "string",
+      "description": "Estado exclusivo del comando/outbox/job de compensación de Rama B LATE_SETTLEMENT_CONFLICT hasta recibir charge.refunded (P1-008-OBS-01).",
+      "enum": ["REFUND_PENDING", "REFUND_INITIATED", "REFUNDED", "MANUAL_INTERVENTION_REQUIRED"]
+    },
+    "StripeProviderEventId": {
+      "type": "string",
+      "pattern": "^evt_[A-Za-z0-9_]{6,120}$"
+    },
+    "StripeSanitizedSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Resumen persistido en PaymentWebhookEvent.sanitized_summary: cero stripe-signature, cero customer_details, cero billing_details, cero email/nombre/PAN.",
+      "required": [
+        "providerEventId",
+        "eventType",
+        "livemode",
+        "amountCents",
+        "currency",
+        "registrationId"
+      ],
+      "properties": {
+        "providerEventId": { "$ref": "#/$defs/StripeProviderEventId" },
+        "eventType": {
+          "type": "string",
+          "enum": [
+            "checkout.session.completed",
+            "checkout.session.expired",
+            "payment_intent.payment_failed",
+            "charge.refunded"
+          ]
+        },
+        "livemode": { "type": "boolean", "const": false },
+        "providerCheckoutSessionId": { "type": ["string", "null"], "maxLength": 128 },
+        "providerPaymentIntentId": { "type": ["string", "null"], "maxLength": 128 },
+        "providerChargeId": { "type": ["string", "null"], "maxLength": 128 },
+        "amountCents": { "$ref": "#/$defs/NonNegativeCents" },
+        "currency": { "$ref": "#/$defs/CurrencyEur" },
+        "registrationId": { "$ref": "#/$defs/Uuid" },
+        "paymentAttemptIdempotencyKey": { "type": ["string", "null"], "maxLength": 160 }
+      }
+    },
+    "StripeCheckoutSessionCompletedEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "category",
+        "provider",
+        "providerEventId",
+        "eventType",
+        "livemode",
+        "receivedAtUtc",
+        "correlationId",
+        "sanitizedSummary"
+      ],
+      "properties": {
+        "contractVersion": { "type": "string", "const": "1.0.0" },
+        "category": { "type": "string", "const": "STRIPE_WEBHOOK_INBOUND" },
+        "provider": { "type": "string", "const": "stripe" },
+        "providerEventId": { "$ref": "#/$defs/StripeProviderEventId" },
+        "eventType": { "type": "string", "const": "checkout.session.completed" },
+        "livemode": { "type": "boolean", "const": false },
+        "receivedAtUtc": { "$ref": "#/$defs/UtcTimestamp" },
+        "correlationId": { "$ref": "#/$defs/Uuid" },
+        "processingStatus": { "$ref": "#/$defs/PaymentWebhookProcessingStatus" },
+        "reconciledFromPaymentId": {
+          "description": "En Rama A o Rama B tardía apunta al Payment(FAILED) previo sin mutarlo (P1-008-OBS-02).",
+          "anyOf": [{ "$ref": "#/$defs/Uuid" }, { "type": "null" }]
+        },
+        "sanitizedSummary": { "$ref": "#/$defs/StripeSanitizedSummary" }
+      }
+    },
+    "StripeCheckoutSessionExpiredEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "category",
+        "provider",
+        "providerEventId",
+        "eventType",
+        "livemode",
+        "receivedAtUtc",
+        "correlationId",
+        "sanitizedSummary"
+      ],
+      "properties": {
+        "contractVersion": { "type": "string", "const": "1.0.0" },
+        "category": { "type": "string", "const": "STRIPE_WEBHOOK_INBOUND" },
+        "provider": { "type": "string", "const": "stripe" },
+        "providerEventId": { "$ref": "#/$defs/StripeProviderEventId" },
+        "eventType": { "type": "string", "const": "checkout.session.expired" },
+        "livemode": { "type": "boolean", "const": false },
+        "receivedAtUtc": { "$ref": "#/$defs/UtcTimestamp" },
+        "correlationId": { "$ref": "#/$defs/Uuid" },
+        "processingStatus": { "$ref": "#/$defs/PaymentWebhookProcessingStatus" },
+        "sanitizedSummary": { "$ref": "#/$defs/StripeSanitizedSummary" }
+      }
+    },
+    "StripePaymentIntentFailedEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "category",
+        "provider",
+        "providerEventId",
+        "eventType",
+        "livemode",
+        "receivedAtUtc",
+        "correlationId",
+        "sanitizedSummary"
+      ],
+      "properties": {
+        "contractVersion": { "type": "string", "const": "1.0.0" },
+        "category": { "type": "string", "const": "STRIPE_WEBHOOK_INBOUND" },
+        "provider": { "type": "string", "const": "stripe" },
+        "providerEventId": { "$ref": "#/$defs/StripeProviderEventId" },
+        "eventType": { "type": "string", "const": "payment_intent.payment_failed" },
+        "livemode": { "type": "boolean", "const": false },
+        "receivedAtUtc": { "$ref": "#/$defs/UtcTimestamp" },
+        "correlationId": { "$ref": "#/$defs/Uuid" },
+        "processingStatus": { "$ref": "#/$defs/PaymentWebhookProcessingStatus" },
+        "failureReasonCode": { "type": ["string", "null"], "maxLength": 80 },
+        "sanitizedSummary": { "$ref": "#/$defs/StripeSanitizedSummary" }
+      }
+    },
+    "StripeChargeRefundedEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "category",
+        "provider",
+        "providerEventId",
+        "eventType",
+        "livemode",
+        "receivedAtUtc",
+        "correlationId",
+        "sanitizedSummary"
+      ],
+      "properties": {
+        "contractVersion": { "type": "string", "const": "1.0.0" },
+        "category": { "type": "string", "const": "STRIPE_WEBHOOK_INBOUND" },
+        "provider": { "type": "string", "const": "stripe" },
+        "providerEventId": { "$ref": "#/$defs/StripeProviderEventId" },
+        "eventType": { "type": "string", "const": "charge.refunded" },
+        "livemode": { "type": "boolean", "const": false },
+        "receivedAtUtc": { "$ref": "#/$defs/UtcTimestamp" },
+        "correlationId": { "$ref": "#/$defs/Uuid" },
+        "processingStatus": { "$ref": "#/$defs/PaymentWebhookProcessingStatus" },
+        "refundAmountCents": { "$ref": "#/$defs/NonNegativeCents" },
+        "reconcilesCompensationId": {
+          "anyOf": [{ "$ref": "#/$defs/Uuid" }, { "type": "null" }]
+        },
+        "sanitizedSummary": { "$ref": "#/$defs/StripeSanitizedSummary" }
+      }
+    },
+    "StripeIncomingWebhookEnvelope": {
+      "oneOf": [
+        { "$ref": "#/$defs/StripeCheckoutSessionCompletedEvent" },
+        { "$ref": "#/$defs/StripeCheckoutSessionExpiredEvent" },
+        { "$ref": "#/$defs/StripePaymentIntentFailedEvent" },
+        { "$ref": "#/$defs/StripeChargeRefundedEvent" }
+      ],
+      "examples": [
+        {
+          "contractVersion": "1.0.0",
+          "category": "STRIPE_WEBHOOK_INBOUND",
+          "provider": "stripe",
+          "providerEventId": "evt_demo_late_settlement_0001",
+          "eventType": "checkout.session.completed",
+          "livemode": false,
+          "receivedAtUtc": "2026-11-18T22:18:00Z",
+          "correlationId": "a0000000-0000-4000-8000-000000000101",
+          "processingStatus": "LATE_SETTLEMENT_CONFLICT",
+          "reconciledFromPaymentId": "80000000-0000-4000-8000-000000000007",
+          "sanitizedSummary": {
+            "providerEventId": "evt_demo_late_settlement_0001",
+            "eventType": "checkout.session.completed",
+            "livemode": false,
+            "providerCheckoutSessionId": "checkout-session-demo-0007",
+            "providerPaymentIntentId": "payment-intent-demo-0007",
+            "providerChargeId": null,
+            "amountCents": 3100,
+            "currency": "EUR",
+            "registrationId": "70000000-0000-4000-8000-000000000009",
+            "paymentAttemptIdempotencyKey": "reg:70000000-0000-4000-8000-000000000009:attempt:1"
+          }
+        }
+      ]
+    },
+    "CommunicationOutboxRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Evento interno de outbox transaccional persistido en CommunicationLog (Resend sandbox) sin almacenar cuerpo HTML con PII.",
+      "required": [
+        "contractVersion",
+        "category",
+        "id",
+        "idempotencyKey",
+        "eventId",
+        "recipientUserId",
+        "communicationType",
+        "provider",
+        "status",
+        "templateVersion",
+        "createdAtUtc"
+      ],
+      "properties": {
+        "contractVersion": { "type": "string", "const": "1.0.0" },
+        "category": { "type": "string", "const": "COMMUNICATION_OUTBOX" },
+        "id": { "$ref": "#/$defs/Uuid" },
+        "idempotencyKey": {
+          "type": "string",
+          "pattern": "^(confirm:[0-9a-fA-F-]{36}|briefing:[0-9a-fA-F-]{36}:[0-9a-fA-F-]{36})$"
+        },
+        "registrationId": { "anyOf": [{ "$ref": "#/$defs/Uuid" }, { "type": "null" }] },
+        "eventId": { "$ref": "#/$defs/Uuid" },
+        "recipientUserId": { "$ref": "#/$defs/Uuid" },
+        "communicationType": {
+          "type": "string",
+          "enum": ["REGISTRATION_CONFIRMATION", "ORGANIZER_BRIEFING"]
+        },
+        "provider": { "type": "string", "const": "resend_sandbox" },
+        "providerMessageId": { "type": ["string", "null"], "maxLength": 128 },
+        "status": { "type": "string", "enum": ["PENDING", "SENT", "FAILED"] },
+        "templateVersion": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "locale": { "type": "string", "const": "es-ES" },
+        "createdAtUtc": { "$ref": "#/$defs/UtcTimestamp" },
+        "sentAtUtc": { "anyOf": [{ "$ref": "#/$defs/UtcTimestamp" }, { "type": "null" }] },
+        "safeTemplateData": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Metadatos sin PII persistidos para renderizado de plantilla; email destino se resuelve exclusivamente al despachar.",
+          "properties": {
+            "registrationCode": {
+              "type": "string",
+              "pattern": "^OAK-(?:DEMO-)?[A-Z0-9]{4}-[A-Z0-9]{4}$"
+            },
+            "totalCents": { "$ref": "#/$defs/NonNegativeCents" },
+            "currency": { "$ref": "#/$defs/CurrencyEur" },
+            "batchId": { "$ref": "#/$defs/Uuid" },
+            "subjectCode": { "type": "string", "maxLength": 120 }
+          }
+        }
+      },
+      "examples": [
+        {
+          "contractVersion": "1.0.0",
+          "category": "COMMUNICATION_OUTBOX",
+          "id": "b0000000-0000-4000-8000-000000000003",
+          "idempotencyKey": "confirm:70000000-0000-4000-8000-000000000003",
+          "registrationId": "70000000-0000-4000-8000-000000000003",
+          "eventId": "40000000-0000-4000-8000-000000000001",
+          "recipientUserId": "20000000-0000-4000-8000-000000000001",
+          "communicationType": "REGISTRATION_CONFIRMATION",
+          "provider": "resend_sandbox",
+          "providerMessageId": "resend-msg-demo-0003",
+          "status": "SENT",
+          "templateVersion": "confirm-es-v1.0.0",
+          "locale": "es-ES",
+          "createdAtUtc": "2026-11-10T11:19:00Z",
+          "sentAtUtc": "2026-11-10T11:19:02Z",
+          "safeTemplateData": {
+            "registrationCode": "OAK-DEMO-2027-0003",
+            "totalCents": 2350,
+            "currency": "EUR"
+          }
+        }
+      ]
+    },
+    "AuditLogAction": {
+      "type": "string",
+      "enum": [
+        "USER_REGISTERED",
+        "USER_LOGGED_IN",
+        "USER_LOGGED_OUT",
+        "USER_PASSWORD_RECOVERY_REQUESTED",
+        "ATHLETE_PROFILE_UPDATED",
+        "CONSENT_RECORDED",
+        "GDPR_DATA_EXPORTED",
+        "GDPR_ACCOUNT_ANONYMIZED",
+        "MEMBERSHIP_INVITED",
+        "MEMBERSHIP_ACCEPTED",
+        "MEMBERSHIP_REVOKED",
+        "MEMBERSHIP_REINVITED",
+        "EVENT_DRAFT_CREATED",
+        "EVENT_UPDATED",
+        "EVENT_CAPACITY_UPDATED",
+        "EVENT_MEDIA_UPLOADED",
+        "EVENT_PUBLISHED",
+        "EVENT_UNPUBLISHED_TO_DRAFT",
+        "EVENT_CLOSED",
+        "EVENT_COMPLETED",
+        "EVENT_CANCELLED",
+        "REGISTRATION_DRAFT_CREATED",
+        "REGISTRATION_EXPIRED_DRAFT_CANCELLED",
+        "REGISTRATION_EXPIRED_DRAFT_PURGED",
+        "REGISTRATION_SLOT_RESERVED",
+        "REGISTRATION_RESERVATION_RELEASED",
+        "REGISTRATION_CONFIRMED",
+        "REGISTRATION_CONFIRMED_FREE",
+        "REGISTRATION_CANCELLED",
+        "REGISTRATION_REFUNDED",
+        "PAYMENT_ATTEMPT_CREATED",
+        "PAYMENT_REQUIRES_ACTION",
+        "PAYMENT_SUCCEEDED",
+        "PAYMENT_FAILED",
+        "PAYMENT_LATE_SETTLEMENT_RECONCILED",
+        "PAYMENT_LATE_SETTLEMENT_CONFLICT_REFUND_INITIATED",
+        "PAYMENT_REFUNDED",
+        "PARTICIPANTS_EXPORTED_CSV",
+        "BRIEFING_BATCH_SENT",
+        "ADMIN_LOOKUP_BY_ID",
+        "PARTICIPANT_DATA_ANONYMIZED_BR01"
+      ]
+    },
+    "AuditActorRole": {
+      "type": "string",
+      "enum": [
+        "ANONYMOUS",
+        "ATHLETE",
+        "ORG_OWNER",
+        "ORG_MANAGER",
+        "ORG_VIEWER",
+        "ADMIN",
+        "SYSTEM_WEBHOOK",
+        "SYSTEM_COMPENSATION"
+      ]
+    },
+    "AuditLogEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Registro inmutable INSERT-only en AuditLog (0 PII directa, BR-01). UPDATE y DELETE revocados en PostgreSQL.",
+      "required": [
+        "contractVersion",
+        "category",
+        "id",
+        "createdAtUtc",
+        "correlationId",
+        "actorRole",
+        "action",
+        "resourceType",
+        "metadataSafe"
+      ],
+      "properties": {
+        "contractVersion": { "type": "string", "const": "1.0.0" },
+        "category": { "type": "string", "const": "AUDIT_LOG_APPEND_ONLY" },
+        "id": { "$ref": "#/$defs/Uuid" },
+        "createdAtUtc": { "$ref": "#/$defs/UtcTimestamp" },
+        "correlationId": { "$ref": "#/$defs/Uuid" },
+        "actorId": { "anyOf": [{ "$ref": "#/$defs/Uuid" }, { "type": "null" }] },
+        "actorRole": { "$ref": "#/$defs/AuditActorRole" },
+        "organizationId": { "anyOf": [{ "$ref": "#/$defs/Uuid" }, { "type": "null" }] },
+        "action": { "$ref": "#/$defs/AuditLogAction" },
+        "resourceType": {
+          "type": "string",
+          "enum": [
+            "User",
+            "AthleteProfile",
+            "ConsentRecord",
+            "Organization",
+            "OrganizationMembership",
+            "Event",
+            "EventModality",
+            "PriceTier",
+            "EventMedia",
+            "Registration",
+            "RegistrationParticipant",
+            "Payment",
+            "PaymentWebhookEvent",
+            "CommunicationLog"
+          ]
+        },
+        "resourceId": { "anyOf": [{ "$ref": "#/$defs/Uuid" }, { "type": "null" }] },
+        "reason": {
+          "type": ["string", "null"],
+          "minLength": 5,
+          "maxLength": 500,
+          "description": "Obligatorio no vacío cuando actorRole=ADMIN o en EVENT_CANCELLED / REGISTRATION_CANCELLED; sin PII."
+        },
+        "metadataSafe": {
+          "type": "object",
+          "additionalProperties": true,
+          "not": {
+            "anyOf": [
+              { "required": ["email"] },
+              { "required": ["fullName"] },
+              { "required": ["full_name"] },
+              { "required": ["phone"] },
+              { "required": ["birthDate"] },
+              { "required": ["birth_date"] },
+              { "required": ["emergencyContact"] },
+              { "required": ["documentNumber"] },
+              { "required": ["document_number"] },
+              { "required": ["password"] },
+              { "required": ["password_hash"] },
+              { "required": ["invited_email"] },
+              { "required": ["invitation_token"] },
+              { "required": ["access_token"] },
+              { "required": ["refresh_token"] },
+              { "required": ["stripeSignature"] },
+              { "required": ["stripe_signature"] },
+              { "required": ["token"] }
+            ]
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "actorRole": { "const": "ADMIN" } },
+            "required": ["actorRole"]
+          },
+          "then": {
+            "properties": {
+              "reason": { "type": "string", "minLength": 5, "maxLength": 500 }
+            },
+            "required": ["reason"]
+          }
+        }
+      ],
+      "examples": [
+        {
+          "contractVersion": "1.0.0",
+          "category": "AUDIT_LOG_APPEND_ONLY",
+          "id": "c0000000-0000-4000-8000-000000000001",
+          "createdAtUtc": "2026-11-18T22:05:00Z",
+          "correlationId": "a0000000-0000-4000-8000-000000000201",
+          "actorId": "20000000-0000-4000-8000-000000000008",
+          "actorRole": "ADMIN",
+          "organizationId": null,
+          "action": "ADMIN_LOOKUP_BY_ID",
+          "resourceType": "Registration",
+          "resourceId": "70000000-0000-4000-8000-000000000005",
+          "reason": "Verificación puntual de estado pendiente reportada en ticket sintético #104.",
+          "metadataSafe": {
+            "lookupType": "registration_code",
+            "registrationStatus": "PENDING_PAYMENT",
+            "paymentStatus": "REQUIRES_ACTION"
+          }
+        }
+      ]
+    },
+    "ExpirePendingReservationCommand": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "category",
+        "commandType",
+        "idempotencyKey",
+        "correlationId",
+        "triggeredAtUtc",
+        "registrationId",
+        "paymentId",
+        "eventModalityId",
+        "reservedUntilUtc"
+      ],
+      "properties": {
+        "contractVersion": { "type": "string", "const": "1.0.0" },
+        "category": { "type": "string", "const": "SYSTEM_COMPENSATION" },
+        "commandType": { "type": "string", "const": "EXPIRE_PENDING_RESERVATION_TTL_15M" },
+        "idempotencyKey": {
+          "type": "string",
+          "pattern": "^expire-hold:[0-9a-fA-F-]{36}:[0-9a-fA-F-]{36}$"
+        },
+        "correlationId": { "$ref": "#/$defs/Uuid" },
+        "triggeredAtUtc": { "$ref": "#/$defs/UtcTimestamp" },
+        "registrationId": { "$ref": "#/$defs/Uuid" },
+        "paymentId": { "$ref": "#/$defs/Uuid" },
+        "eventModalityId": { "$ref": "#/$defs/Uuid" },
+        "reservedUntilUtc": { "$ref": "#/$defs/UtcTimestamp" },
+        "bestEffortExpireStripeSessionId": { "type": ["string", "null"], "maxLength": 128 }
+      }
+    },
+    "LateSettlementRefundCompensationCommand": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Comando/outbox de compensación automática de Rama B LATE_SETTLEMENT_CONFLICT (P1-008-OBS-01/OBS-02). Mantiene Payment.status cerrado mientras rastrea REFUND_PENDING -> REFUND_INITIATED -> REFUNDED hasta recibir charge.refunded.",
+      "required": [
+        "contractVersion",
+        "category",
+        "commandType",
+        "idempotencyKey",
+        "correlationId",
+        "triggeredAtUtc",
+        "registrationId",
+        "reconciledFromPaymentId",
+        "providerEventId",
+        "providerPaymentIntentId",
+        "amountCents",
+        "currency",
+        "compensationStatus",
+        "conflictReason"
+      ],
+      "properties": {
+        "contractVersion": { "type": "string", "const": "1.0.0" },
+        "category": { "type": "string", "const": "SYSTEM_COMPENSATION" },
+        "commandType": { "type": "string", "const": "LATE_SETTLEMENT_REFUND_COMPENSATION" },
+        "idempotencyKey": {
+          "type": "string",
+          "pattern": "^refund:late_settlement:evt_[A-Za-z0-9_]{6,120}$"
+        },
+        "correlationId": { "$ref": "#/$defs/Uuid" },
+        "triggeredAtUtc": { "$ref": "#/$defs/UtcTimestamp" },
+        "registrationId": { "$ref": "#/$defs/Uuid" },
+        "reconciledFromPaymentId": { "$ref": "#/$defs/Uuid" },
+        "providerEventId": { "$ref": "#/$defs/StripeProviderEventId" },
+        "providerPaymentIntentId": { "type": "string", "minLength": 6, "maxLength": 128 },
+        "providerRefundId": { "type": ["string", "null"], "maxLength": 128 },
+        "amountCents": { "$ref": "#/$defs/NonNegativeCents" },
+        "currency": { "$ref": "#/$defs/CurrencyEur" },
+        "compensationStatus": { "$ref": "#/$defs/LateSettlementRefundCompensationStatus" },
+        "conflictReason": {
+          "type": "string",
+          "enum": [
+            "CAPACITY_EXHAUSTED",
+            "EVENT_CLOSED_OR_CANCELLED",
+            "REGISTRATION_DEADLINE_PASSED",
+            "DUPLICATE_ACTIVE_REGISTRATION"
+          ]
+        },
+        "alertId": { "type": "string", "const": "AL-04" }
+      },
+      "examples": [
+        {
+          "contractVersion": "1.0.0",
+          "category": "SYSTEM_COMPENSATION",
+          "commandType": "LATE_SETTLEMENT_REFUND_COMPENSATION",
+          "idempotencyKey": "refund:late_settlement:evt_demo_late_settlement_0001",
+          "correlationId": "a0000000-0000-4000-8000-000000000101",
+          "triggeredAtUtc": "2026-11-18T22:18:01Z",
+          "registrationId": "70000000-0000-4000-8000-000000000009",
+          "reconciledFromPaymentId": "80000000-0000-4000-8000-000000000007",
+          "providerEventId": "evt_demo_late_settlement_0001",
+          "providerPaymentIntentId": "payment-intent-demo-0007",
+          "providerRefundId": null,
+          "amountCents": 3100,
+          "currency": "EUR",
+          "compensationStatus": "REFUND_PENDING",
+          "conflictReason": "CAPACITY_EXHAUSTED",
+          "alertId": "AL-04"
+        }
+      ]
+    },
+    "PurgeExpiredDraftCommand": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "category",
+        "commandType",
+        "idempotencyKey",
+        "correlationId",
+        "triggeredAtUtc",
+        "registrationId",
+        "draftExpiresAtUtc"
+      ],
+      "properties": {
+        "contractVersion": { "type": "string", "const": "1.0.0" },
+        "category": { "type": "string", "const": "SYSTEM_COMPENSATION" },
+        "commandType": { "type": "string", "const": "PURGE_EXPIRED_DRAFT_30D" },
+        "idempotencyKey": { "type": "string", "pattern": "^purge-draft:[0-9a-fA-F-]{36}$" },
+        "correlationId": { "$ref": "#/$defs/Uuid" },
+        "triggeredAtUtc": { "$ref": "#/$defs/UtcTimestamp" },
+        "registrationId": { "$ref": "#/$defs/Uuid" },
+        "draftExpiresAtUtc": { "$ref": "#/$defs/UtcTimestamp" }
+      }
+    },
+    "ExpireOrgInvitationCommand": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "category",
+        "commandType",
+        "idempotencyKey",
+        "correlationId",
+        "triggeredAtUtc",
+        "membershipId",
+        "organizationId",
+        "invitationExpiresAtUtc",
+        "purgeInvitedEmail",
+        "purgeTokenHash"
+      ],
+      "properties": {
+        "contractVersion": { "type": "string", "const": "1.0.0" },
+        "category": { "type": "string", "const": "SYSTEM_COMPENSATION" },
+        "commandType": { "type": "string", "const": "EXPIRE_ORG_INVITATION_72H" },
+        "idempotencyKey": { "type": "string", "pattern": "^expire-invite:[0-9a-fA-F-]{36}$" },
+        "correlationId": { "$ref": "#/$defs/Uuid" },
+        "triggeredAtUtc": { "$ref": "#/$defs/UtcTimestamp" },
+        "membershipId": { "$ref": "#/$defs/Uuid" },
+        "organizationId": { "$ref": "#/$defs/Uuid" },
+        "invitationExpiresAtUtc": { "$ref": "#/$defs/UtcTimestamp" },
+        "purgeInvitedEmail": { "type": "boolean", "const": true },
+        "purgeTokenHash": { "type": "boolean", "const": true }
+      }
+    },
+    "AnonymizeParticipantBr01Command": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Comando de anonimización RGPD / 180 días post-evento alineado con BR-01 y P1-008-OBS-03 (club_or_team = null y email deleted-<reg_id>@anon.oak.invalid).",
+      "required": [
+        "contractVersion",
+        "category",
+        "commandType",
+        "idempotencyKey",
+        "correlationId",
+        "triggeredAtUtc",
+        "scope",
+        "userId",
+        "registrationId",
+        "anonymizedUserEmail",
+        "anonymizedParticipantSnapshot",
+        "preservedAccountingEntities"
+      ],
+      "properties": {
+        "contractVersion": { "type": "string", "const": "1.0.0" },
+        "category": { "type": "string", "const": "SYSTEM_COMPENSATION" },
+        "commandType": { "type": "string", "const": "ANONYMIZE_GDPR_OR_POST_EVENT_BR01" },
+        "idempotencyKey": {
+          "type": "string",
+          "pattern": "^anonymize-br01:(USER_GDPR|EVENT_180D):[0-9a-fA-F-]{36}$"
+        },
+        "correlationId": { "$ref": "#/$defs/Uuid" },
+        "triggeredAtUtc": { "$ref": "#/$defs/UtcTimestamp" },
+        "scope": { "type": "string", "enum": ["USER_GDPR", "EVENT_180D"] },
+        "userId": { "$ref": "#/$defs/Uuid" },
+        "registrationId": { "$ref": "#/$defs/Uuid" },
+        "anonymizedUserEmail": {
+          "type": "string",
+          "pattern": "^deleted-[0-9a-fA-F-]{36}@anon\\.oak\\.invalid$"
+        },
+        "anonymizedParticipantSnapshot": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "fullName",
+            "email",
+            "birthDate",
+            "phone",
+            "emergencyContact",
+            "clubOrTeam",
+            "documentType",
+            "documentNumber",
+            "anonymizedAtUtc"
+          ],
+          "properties": {
+            "fullName": { "type": "string", "const": "Participante Anonimizado" },
+            "email": {
+              "type": "string",
+              "pattern": "^deleted-[0-9a-fA-F-]{36}@anon\\.oak\\.invalid$"
+            },
+            "birthDate": { "type": "null", "const": null },
+            "phone": { "type": "null", "const": null },
+            "emergencyContact": { "type": "null", "const": null },
+            "clubOrTeam": { "type": "null", "const": null },
+            "documentType": { "type": "null", "const": null },
+            "documentNumber": { "type": "null", "const": null },
+            "anonymizedAtUtc": { "$ref": "#/$defs/UtcTimestamp" }
+          }
+        },
+        "preservedAccountingEntities": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["Registration", "Payment", "ConsentRecord", "AuditLog"]
+          },
+          "minItems": 4,
+          "maxItems": 4
+        }
+      },
+      "examples": [
+        {
+          "contractVersion": "1.0.0",
+          "category": "SYSTEM_COMPENSATION",
+          "commandType": "ANONYMIZE_GDPR_OR_POST_EVENT_BR01",
+          "idempotencyKey": "anonymize-br01:USER_GDPR:20000000-0000-4000-8000-000000000001",
+          "correlationId": "a0000000-0000-4000-8000-000000000301",
+          "triggeredAtUtc": "2026-11-29T12:00:00Z",
+          "scope": "USER_GDPR",
+          "userId": "20000000-0000-4000-8000-000000000001",
+          "registrationId": "70000000-0000-4000-8000-000000000001",
+          "anonymizedUserEmail": "deleted-20000000-0000-4000-8000-000000000001@anon.oak.invalid",
+          "anonymizedParticipantSnapshot": {
+            "fullName": "Participante Anonimizado",
+            "email": "deleted-70000000-0000-4000-8000-000000000001@anon.oak.invalid",
+            "birthDate": null,
+            "phone": null,
+            "emergencyContact": null,
+            "clubOrTeam": null,
+            "documentType": null,
+            "documentNumber": null,
+            "anonymizedAtUtc": "2026-11-29T12:00:00Z"
+          },
+          "preservedAccountingEntities": ["Registration", "Payment", "ConsentRecord", "AuditLog"]
+        }
+      ]
+    },
+    "SystemCompensationCommand": {
+      "oneOf": [
+        { "$ref": "#/$defs/ExpirePendingReservationCommand" },
+        { "$ref": "#/$defs/LateSettlementRefundCompensationCommand" },
+        { "$ref": "#/$defs/PurgeExpiredDraftCommand" },
+        { "$ref": "#/$defs/ExpireOrgInvitationCommand" },
+        { "$ref": "#/$defs/AnonymizeParticipantBr01Command" }
+      ]
+    },
+    "OperationalSecurityAlert": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Eventos operativos de alerta AL-01..AL-06 sin PII.",
+      "required": [
+        "contractVersion",
+        "category",
+        "alertId",
+        "severity",
+        "emittedAtUtc",
+        "correlationId",
+        "module",
+        "summaryCode",
+        "piiIncluded"
+      ],
+      "properties": {
+        "contractVersion": { "type": "string", "const": "1.0.0" },
+        "category": { "type": "string", "const": "OPERATIONAL_SECURITY_ALERT" },
+        "alertId": {
+          "type": "string",
+          "enum": ["AL-01", "AL-02", "AL-03", "AL-04", "AL-05", "AL-06"]
+        },
+        "severity": { "type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM"] },
+        "emittedAtUtc": { "$ref": "#/$defs/UtcTimestamp" },
+        "correlationId": { "$ref": "#/$defs/Uuid" },
+        "module": { "type": "string", "maxLength": 40 },
+        "summaryCode": { "type": "string", "maxLength": 100 },
+        "piiIncluded": { "type": "boolean", "const": false },
+        "opaqueContext": {
+          "type": "object",
+          "additionalProperties": { "type": ["string", "integer", "boolean", "null"] }
+        }
+      }
+    }
+  }
+}
