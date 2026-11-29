@@ -33,7 +33,7 @@
 3. **Integridad de rutas, entrada y aislamiento organizativo:**
    - `/pro/invitacion` está restringido exclusivamente a **`POST`** (sin operación `GET`, mitigando pérdida de tokens en referrers/cachés/historiales; `TM-05`/`NT-05`).
    - `SafeInternalReturnTo` acepta explícitamente `'/'` exacto o ruta interna relativa válida sin esquema ni `//`, rechazando `//`, `https://`, `http://` y `javascript:` (`P1-004` §3.5 / `NT-02`).
-   - Los parámetros de búsqueda de `/explorar` respetan exactamente `P1-004` §3.4 (`q`, `disciplina`, `distMin`, `distMax`, `desnivelMin`, `desnivelMax`, `municipio`, `desde`, `hasta`, `orden`, `pagina`), con catálogo cerrado de `55` municipios de Madrid.
+   - Los parámetros de búsqueda de `/explorar` respetan exactamente `P1-004` §3.4 (`q`, `disciplina`, `municipio`, `fechaDesde`, `fechaHasta`, `distancia`, `distMinKm`, `distMaxKm`, `nivel`, `orden`, `pagina` + `pageSize` máx. `24`), con catálogo cerrado de `55` municipios de Madrid (`MadridMunicipality`).
    - `SafeCsvCell` neutraliza prefijos `=`, `+`, `-`, `@`, tabulador y CR en exportación participante (`TM-06`/`NT-06`).
 4. **Dinero, tiempo, concurrencia y puertas bloqueantes:**
    - Todos los importes se representan como enteros positivos en céntimos de euro (`EUR`), prohibiendo coma flotante.
@@ -45,9 +45,9 @@
 ## 4. Trazabilidad y verificación
 
 - **Módulos DAG cubiertos:** `10 / 10` (`audit-observability`, `identity`, `communications`, `athlete`, `organization`, `catalog`, `registration`, `payments`, `journey`, `organizer-ops`).
-- **Criterios funcionales (`P1-005`):** `44 / 44` (`AC-J01-01..AC-J08-04`).
-- **Pruebas negativas de seguridad (`P1-007`):** `17 / 17` (`NT-01..NT-17`).
-- **Checklist y persona/catálogo (`P1-002`):** `28 / 28` (`CL-01..CL-28`).
+- **Criterios funcionales (`FUNCTIONAL_ACCEPTANCE_CRITERIA.md`):** `44 / 44` (`AC-J01-01..AC-J08-04`).
+- **Pruebas negativas de seguridad (`THREAT_MODEL.md` / `P1-007`):** `17 / 17` (`NT-01..NT-17`).
+- **Casos límite (`PERSONAS_AND_DATA_CATALOG.md` / `P1-002`):** `28 / 28` (`CL-01..CL-28`).
 - **Invariantes y observaciones (`P1-008`):** `12 / 12` (`INV-01..INV-12`) + `OBS-01..OBS-03`.
 - **Integridad de referencias visuales `sites/**`:** `19 / 19 MATCH` frente a `docs/evidence/W01/P0-001/sha256-sites.txt`.
 - **Higiene de datos y formato:** `assertNoBannedMockData()` `PASS` (`0` términos prohibidos del deck), `0` correos fuera de `*.invalid`, `0` CRLF ni BOM en los `7` archivos, y `Prettier` + checks baseline ejecutados tras la última edición (detalle exacto en `docs/evidence/W02/P1-009/commands.txt`).
