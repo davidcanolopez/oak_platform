@@ -1,0 +1,300 @@
+# Registro reproducible de comandos y verificaciones — P1-009
+# Rama: feat/p1-009-api-contracts (base master @ 5dd0d3a7bbdc98a4f35be99b4738985eeb541c27)
+# Shell de referencia: Windows PowerShell / Node v24.16.0 / pnpm v10.34.9
+
+## 1. Inicializacion de worktree, rama e instalacion congelada
+
+git status --short
+# (si existe docs/agentic/packets/P1-007.md sin seguimiento ajena a P1-009):
+# Remove-Item -LiteralPath 'docs\agentic\packets\P1-007.md' -Force
+git checkout -b feat/p1-009-api-contracts 5dd0d3a7bbdc98a4f35be99b4738985eeb541c27
+corepack pnpm install --frozen-lockfile
+
+## 2. Normalizacion Prettier (LF sin BOM) y validacion de formato
+
+corepack pnpm exec prettier --write --ignore-path .gitignore docs/architecture/API_AND_EVENT_CONTRACTS.md docs/architecture/contracts/oak-api.v1.json docs/architecture/contracts/oak-events.v1.json docs/agentic/packets/P1-009.md docs/evidence/W02/P1-009/summary.md docs/evidence/W02/P1-009/approvals.md
+corepack pnpm exec prettier --check --ignore-path .gitignore docs/architecture/API_AND_EVENT_CONTRACTS.md docs/architecture/contracts/oak-api.v1.json docs/architecture/contracts/oak-events.v1.json docs/agentic/packets/P1-009.md docs/evidence/W02/P1-009/summary.md docs/evidence/W02/P1-009/approvals.md
+corepack pnpm run format:check
+
+## 3. Script reproducible read-only Node + TSX sobre contratos P1-009 y trazabilidad
+
+@'
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+import assert from 'node:assert/strict';
+
+const deliverables7 = [
+  'docs/architecture/API_AND_EVENT_CONTRACTS.md',
+  'docs/architecture/contracts/oak-api.v1.json',
+  'docs/architecture/contracts/oak-events.v1.json',
+  'docs/agentic/packets/P1-009.md',
+  'docs/evidence/W02/P1-009/summary.md',
+  'docs/evidence/W02/P1-009/commands.txt',
+  'docs/evidence/W02/P1-009/approvals.md',
+];
+
+// 3.1 Higiene UTF-8 LF sin BOM y correos exclusivamente *.invalid en los 7 archivos
+const crlfOrBom = [];
+const nonInvalidEmails = [];
+for (const file of deliverables7) {
+  const buf = fs.readFileSync(file);
+  const hasBom = buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf;
+  const text = buf.toString('utf8');
+  const hasCr = text.includes('\r');
+  if (hasBom || hasCr) crlfOrBom.push({ file, hasBom, hasCr });
+  const emails = text.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) ?? [];
+  for (const email of emails) {
+    if (!email.endsWith('.invalid')) nonInvalidEmails.push({ file, email });
+  }
+}
+assert.deepEqual(crlfOrBom, [], 'Detectado CRLF o BOM en entregables P1-009');
+assert.deepEqual(nonInvalidEmails, [], 'Detectado correo fuera de *.invalid');
+
+// 3.2 JSON.parse, OpenAPI 3.1.0, JSON Schema 2020-12 y resolucion de $ref (0 rotos)
+const apiText = fs.readFileSync('docs/architecture/contracts/oak-api.v1.json', 'utf8');
+const evText = fs.readFileSync('docs/architecture/contracts/oak-events.v1.json', 'utf8');
+const mdText = fs.readFileSync('docs/architecture/API_AND_EVENT_CONTRACTS.md', 'utf8');
+const api = JSON.parse(apiText);
+const ev = JSON.parse(evText);
+
+assert.equal(api.openapi, '3.1.0');
+assert.equal(api['x-oak-contract-version'], '1.0.0');
+assert.equal(api.info.version, '1.0.0');
+assert.equal(ev.$schema, 'https://json-schema.org/draft/2020-12/schema');
+assert.equal(ev['x-oak-contract-version'], '1.0.0');
+
+function resolvePointer(root, ptr) {
+  assert.ok(ptr.startsWith('#/'), `Ref externo no permitido: ${ptr}`);
+  const parts = ptr.slice(2).split('/').map((s) => s.replace(/~1/g, '/').replace(/~0/g, '~'));
+  let cur = root;
+  for (const p of parts) {
+    assert.ok(cur != null && typeof cur === 'object' && p in cur, `Puntero roto ${ptr} en segmento ${p}`);
+    cur = cur[p];
+  }
+  return cur;
+}
+
+function verifyRefs(node, fileRoot, crossRoot, acc = { count: 0 }) {
+  if (Array.isArray(node)) {
+    for (const item of node) verifyRefs(item, fileRoot, crossRoot, acc);
+    return acc;
+  }
+  if (node && typeof node === 'object') {
+    for (const [k, v] of Object.entries(node)) {
+      if (k === '$ref' && typeof v === 'string') {
+        acc.count++;
+        if (v.startsWith('#/')) resolvePointer(fileRoot, v);
+        else if (crossRoot && v.startsWith('oak-events.v1.json#/')) resolvePointer(crossRoot, v.slice('oak-events.v1.json'.length));
+        else if (crossRoot && v.startsWith('oak-api.v1.json#/')) resolvePointer(crossRoot, v.slice('oak-api.v1.json'.length));
+        else assert.fail(`$ref no soportado: ${v}`);
+      } else {
+        verifyRefs(v, fileRoot, crossRoot, acc);
+      }
+    }
+  }
+  return acc;
+}
+
+const apiRefs = verifyRefs(api, api, ev);
+const evRefs = verifyRefs(ev, ev, api);
+
+// 3.3 Cobertura 10/10 modulos DAG, 44/44 AC-*, 17/17 NT-*, 28/28 CL-*, 12/12 INV-*
+const dagModules = [
+  'audit-observability', 'identity', 'communications', 'athlete', 'organization',
+  'catalog', 'registration', 'payments', 'journey', 'organizer-ops',
+];
+const combinedJson = apiText + '\n' + evText;
+assert.deepEqual(dagModules.filter((m) => !mdText.includes(m)), []);
+assert.deepEqual(dagModules.filter((m) => !combinedJson.includes(m)), []);
+
+const acIds = [...new Set(fs.readFileSync('docs/product/FUNCTIONAL_ACCEPTANCE_CRITERIA.md', 'utf8').match(/\bAC-J0[1-8]-\d{2}\b/g) ?? [])].sort();
+const ntIds = [...new Set(fs.readFileSync('docs/security/THREAT_MODEL.md', 'utf8').match(/\bNT-\d{2}\b/g) ?? [])].sort();
+const clIds = [...new Set(fs.readFileSync('docs/product/PERSONAS_AND_DATA_CATALOG.md', 'utf8').match(/\bCL-\d{2}\b/g) ?? [])].sort();
+const invIds = [...new Set(fs.readFileSync('docs/architecture/DOMAIN_MODEL_AND_INVARIANTS.md', 'utf8').match(/\bINV-\d{2}\b/g) ?? [])].sort();
+
+assert.equal(acIds.length, 44);
+assert.equal(ntIds.length, 17);
+assert.equal(clIds.length, 28);
+assert.equal(invIds.length, 12);
+assert.deepEqual(acIds.filter((id) => !mdText.includes(id) || !combinedJson.includes(id)), []);
+assert.deepEqual(ntIds.filter((id) => !mdText.includes(id) || !combinedJson.includes(id)), []);
+assert.deepEqual(clIds.filter((id) => !mdText.includes(id) || !combinedJson.includes(id)), []);
+assert.deepEqual(invIds.filter((id) => !mdText.includes(id) || !combinedJson.includes(id)), []);
+
+// 3.4 Seguridad OpenAPI: POST /pro/invitacion, SafeInternalReturnTo con '/', /explorar, 0 EventPrivateOps, 0 D0, D1-09
+assert.deepEqual(Object.keys(api.paths['/pro/invitacion'] ?? {}), ['post']);
+
+const safeRet = api.components.schemas.SafeInternalReturnTo;
+const safeRe = safeRet.allOf.filter((x) => x.pattern).map((x) => new RegExp(x.pattern));
+const notRe = safeRet.allOf.filter((x) => x.not?.pattern).map((x) => new RegExp(x.not.pattern));
+const isSafeReturn = (v) =>
+  typeof v === 'string' &&
+  v.length >= safeRet.minLength &&
+  v.length <= safeRet.maxLength &&
+  safeRe.every((r) => r.test(v)) &&
+  !notRe.some((r) => r.test(v));
+
+assert.equal(isSafeReturn('/'), true);
+assert.equal(isSafeReturn('/explorar?disciplina=trail'), true);
+assert.equal(isSafeReturn('/mis-retos'), true);
+assert.equal(isSafeReturn('/trayectoria'), true);
+assert.equal(isSafeReturn('//evil.invalid'), false);
+assert.equal(isSafeReturn('https://evil.invalid'), false);
+assert.equal(isSafeReturn('javascript:alert(1)'), false);
+assert.equal(isSafeReturn('/pro/invitacion'), false);
+
+const catalogQueryParams = (api.paths['/api/v1/catalog/events']?.get?.parameters ?? [])
+  .map((p) => (p.$ref ? resolvePointer(api, p.$ref) : p))
+  .filter((p) => p?.in === 'query')
+  .map((p) => p.name);
+const expectedCatalogQueryParams = [
+  'q', 'disciplina', 'municipio', 'fechaDesde', 'fechaHasta',
+  'distancia', 'distMinKm', 'distMaxKm', 'nivel', 'orden', 'pagina', 'pageSize',
+];
+assert.deepEqual(catalogQueryParams, expectedCatalogQueryParams);
+assert.equal(api.components.schemas.MadridMunicipality?.['x-oak-allowlist-normalized']?.length, 55);
+
+function collectSchemaKeys(name, seen = new Set()) {
+  if (seen.has(name)) return [];
+  seen.add(name);
+  const schema = api.components.schemas[name];
+  const keys = [];
+  const walk = (n) => {
+    if (!n || typeof n !== 'object') return;
+    if (typeof n.$ref === 'string' && n.$ref.startsWith('#/components/schemas/')) {
+      keys.push(...collectSchemaKeys(n.$ref.slice('#/components/schemas/'.length), seen));
+    }
+    if (n.properties) {
+      for (const [k, v] of Object.entries(n.properties)) {
+        keys.push(k);
+        walk(v);
+      }
+    }
+    if (n.items) walk(n.items);
+    if (n.additionalProperties) walk(n.additionalProperties);
+    for (const k of ['allOf', 'oneOf', 'anyOf']) if (Array.isArray(n[k])) n[k].forEach(walk);
+  };
+  walk(schema);
+  return [...new Set(keys)];
+}
+
+const privateOpsFields = [
+  'internalNotes', 'internal_notes', 'privateOpsContactEmail', 'private_ops_contact_email',
+  'privateOpsPhone', 'private_ops_phone', 'commercialNotes', 'commercial_notes',
+];
+for (const dto of ['PublicEventSummary', 'PublicEventDetail', 'OrganizerEventPreview', 'PublicCatalogSearchResponse', 'FavouriteListResponse']) {
+  const leaks = collectSchemaKeys(dto).filter((f) => privateOpsFields.includes(f));
+  assert.deepEqual(leaks, [], `Fuga EventPrivateOps en ${dto}`);
+}
+
+const errSchema = api.components.schemas.OakErrorEnvelope;
+assert.deepEqual(errSchema.required, ['code', 'httpStatus', 'messageKey', 'userMessageEs', 'correlationId']);
+for (const status of ['400', '401', '403', '404', '409', '410', '422', '429']) {
+  assert.ok(Object.values(api.components.responses).some((r) => JSON.stringify(r).includes(status)), `Falta HTTP ${status}`);
+}
+assert.ok(apiText.includes('blocked_by_D1_09') && apiText.includes('POLICY_LOCKED_BY_D1_09') && mdText.includes('blocked_by_D1_09'));
+
+const d0ForbiddenFeatures = ['coaching', 'trainingPlan', 'marketplace', 'gearShop', 'socialFeed', 'globalLeaderboard', 'virtualMedal', 'wearableSync', 'gpxTrack', 'digitalWallet', 'promoCoupon', 'waitlist', 'impersonate', 'ranking'];
+const structuralNames = [...Object.keys(api.paths), ...Object.keys(api.components.schemas), ...Object.keys(ev.$defs)];
+const collectPropNames = (obj) => {
+  if (!obj || typeof obj !== 'object') return;
+  if (obj.properties) {
+    for (const k of Object.keys(obj.properties)) {
+      structuralNames.push(k);
+      collectPropNames(obj.properties[k]);
+    }
+  }
+  for (const v of Object.values(obj)) if (typeof v === 'object') collectPropNames(v);
+};
+collectPropNames(api.paths);
+collectPropNames(api.components.schemas);
+collectPropNames(ev.$defs);
+const d0Hits = [...new Set(structuralNames)].filter((tok) =>
+  d0ForbiddenFeatures.some((term) => tok.toLowerCase().includes(term.toLowerCase())),
+);
+assert.deepEqual(d0Hits, [], 'Detectado control Out-of-Scope D0');
+
+// 3.5 Eventos Stripe, PaymentStatus cerrado y P1-008-OBS-01..OBS-03
+assert.deepEqual(ev.$defs.PaymentStatus.enum, ['CREATED', 'REQUIRES_ACTION', 'SUCCEEDED', 'FAILED', 'REFUNDED']);
+for (const hook of ['checkout.session.completed', 'checkout.session.expired', 'payment_intent.payment_failed', 'charge.refunded']) {
+  assert.ok(evText.includes(hook), `Falta webhook Stripe literal ${hook}`);
+}
+const compJson = JSON.stringify(ev.$defs.LateSettlementRefundCompensationCommand);
+assert.ok(compJson.includes('REFUND_PENDING') && compJson.includes('LATE_SETTLEMENT_CONFLICT') && compJson.includes('AL-04'));
+assert.ok(evText.includes('reconciledFromPaymentId') && evText.includes('providerEventId'));
+const obs03Snap = ev.$defs.AnonymizeParticipantBr01Command.properties.anonymizedParticipantSnapshot.properties;
+assert.equal(obs03Snap.clubOrTeam.const, null);
+assert.ok(ev.$defs.AnonymizeParticipantBr01Command.properties.anonymizedUserEmail.pattern.includes('@anon\\.oak\\.invalid'));
+
+// 3.6 Mermaid sin HTML y sites/** 19/19 MATCH
+const mermaidBlocks = [...mdText.matchAll(/```mermaid\n([\s\S]*?)```/g)].map((m) => m[1]);
+assert.equal(mermaidBlocks.length, 2);
+assert.deepEqual(mermaidBlocks.flatMap((b) => b.match(/<\/?[a-zA-Z][^>]*>/g) ?? []), []);
+
+const shaLines = fs.readFileSync('docs/evidence/W01/P0-001/sha256-sites.txt', 'utf8')
+  .split('\n').map((l) => l.trim()).filter((l) => l.startsWith('MATCH '));
+assert.equal(shaLines.length, 19);
+let sitesMatched = 0;
+for (const line of shaLines) {
+  const m = line.match(/^MATCH\s+([0-9A-Fa-f]{64})\s+\d+\s+(.+)$/);
+  assert.ok(m);
+  const actual = crypto.createHash('sha256').update(fs.readFileSync(m[2].replace(/\\/g, '/'))).digest('hex');
+  assert.equal(actual, m[1].toLowerCase(), `SHA-256 mismatch en ${m[2]}`);
+  sitesMatched++;
+}
+
+console.log(JSON.stringify({
+  status: 'PASS',
+  deliverablesVerified: deliverables7.length,
+  openapiVersion: api.openapi,
+  contractVersion: api['x-oak-contract-version'],
+  pathsCount: Object.keys(api.paths).length,
+  schemasCount: Object.keys(api.components.schemas).length,
+  apiRefsResolved: apiRefs.count,
+  jsonSchemaVersion: ev.$schema,
+  eventCatalogCount: ev['x-oak-event-catalog'].length,
+  evRefsResolved: evRefs.count,
+  dagModules: `${dagModules.length}/${dagModules.length}`,
+  ac: `${acIds.length}/${acIds.length}`,
+  nt: `${ntIds.length}/${ntIds.length}`,
+  cl: `${clIds.length}/${clIds.length}`,
+  inv: `${invIds.length}/${invIds.length}`,
+  proInvitacionMethods: Object.keys(api.paths['/pro/invitacion']),
+  safeInternalReturnToRootSlash: true,
+  eventPrivateOpsLeaks: 0,
+  d0ForbiddenControls: 0,
+  paymentStatusClosed: ev.$defs.PaymentStatus.enum,
+  obs01_02_03: 'PASS',
+  nonInvalidEmails: 0,
+  crlfOrBom: 0,
+  sitesMatch: `${sitesMatched}/${shaLines.length}`
+}, null, 2));
+'@ | node --input-type=module -
+
+corepack pnpm exec tsx -e "import fs from 'node:fs'; import { assertNoBannedMockData } from './data/fixtures/schema.ts'; const files = ['docs/architecture/API_AND_EVENT_CONTRACTS.md','docs/architecture/contracts/oak-api.v1.json','docs/architecture/contracts/oak-events.v1.json','docs/agentic/packets/P1-009.md','docs/evidence/W02/P1-009/summary.md','docs/evidence/W02/P1-009/commands.txt','docs/evidence/W02/P1-009/approvals.md']; for (const f of files) { assertNoBannedMockData(fs.readFileSync(f, 'utf8'), f); } console.log(JSON.stringify({ assertNoBannedMockData: 'PASS', filesChecked: files.length }));"
+
+## 4. Comprobaciones de calidad y seguridad del repositorio (tras la ultima edicion)
+
+corepack pnpm run format:check
+corepack pnpm exec prettier --check --ignore-path .gitignore docs/architecture/API_AND_EVENT_CONTRACTS.md docs/architecture/contracts/oak-api.v1.json docs/architecture/contracts/oak-events.v1.json docs/agentic/packets/P1-009.md docs/evidence/W02/P1-009/summary.md docs/evidence/W02/P1-009/approvals.md
+corepack pnpm run lint
+corepack pnpm run typecheck
+corepack pnpm run test:unit
+corepack pnpm run test:coverage
+corepack pnpm run build
+corepack pnpm run security:sca
+corepack pnpm run security:secrets
+
+## 5. Verificacion de diff estricto y flujo PR (sin fusionar)
+
+git status --short
+git diff --name-only origin/master..HEAD
+git add docs/architecture/API_AND_EVENT_CONTRACTS.md docs/architecture/contracts/oak-api.v1.json docs/architecture/contracts/oak-events.v1.json docs/agentic/packets/P1-009.md docs/evidence/W02/P1-009/summary.md docs/evidence/W02/P1-009/commands.txt docs/evidence/W02/P1-009/approvals.md
+git diff --cached --name-only
+git commit -m "docs(P1-009): define versioned V1 API, use-case and event contracts"
+git rev-parse HEAD
+git push -u origin feat/p1-009-api-contracts
+$env:PATH = "C:\Program Files\GitHub CLI;$env:PATH"
+gh pr create --base master --head feat/p1-009-api-contracts --title "docs(P1-009): define versioned V1 API, use-case and event contracts" --body "..."
+gh pr checks --watch
+
