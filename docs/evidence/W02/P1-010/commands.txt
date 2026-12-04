@@ -304,11 +304,13 @@ corepack pnpm run security:sca
 corepack pnpm run security:secrets
 
 ## 5. Verificacion de frontera de archivos y PR (sin fusionar)
-git fetch origin master
+git fetch origin master && git merge origin/master --no-edit
+corepack pnpm install --frozen-lockfile
 git diff --name-only origin/master..HEAD
 git status --short
 
 ## 6. Salidas reales observadas antes del commit final
+# Sincronizado con master @ 0ca50faae51fb5af38ccacd6a3b944b9468575e2 (P1-MNT-01)
 [Node/TSX verificador Ronda 2] exit_code=0
 {
   "status": "PASS",
@@ -365,16 +367,16 @@ $ corepack pnpm run test:unit (exit_code=0)
 
 [1m[30m[46m RUN [49m[39m[22m [36mv5.1.1 [39m[90mC:/Users/David/.gemini/antigravity/worktrees/5694b646-a82e-460a-82fd-3b847981abc6/subagent-P1-010-Requirements-Traceability-Owner-qa-e2e-c9b0c9cc[39m
 
- [32m✓[39m [30m[42m unit [49m[39m tests/unit/brand-tokens.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 177[2mms[22m[39m
- [32m✓[39m [30m[42m unit [49m[39m tests/unit/health.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 28[2mms[22m[39m
- [32m✓[39m [30m[42m unit [49m[39m tests/unit/env.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 108[2mms[22m[39m
- [32m✓[39m [30m[42m unit [49m[39m tests/unit/fixtures.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 847[2mms[22m[39m
- [32m✓[39m [30m[42m unit [49m[39m tests/unit/page.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 236[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/brand-tokens.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 52[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/health.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 18[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/env.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 33[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/fixtures.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 430[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/page.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 120[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m5 passed[39m[22m[90m (5)[39m
 [2m      Tests [22m [1m[32m32 passed[39m[22m[90m (32)[39m
-[2m   Start at [22m 11:19:39
-[2m   Duration [22m 8.73s[2m (environment 82%, import 12%, tests 4%, transform 1%, worker 1%)[22m
+[2m   Start at [22m 11:50:21
+[2m   Duration [22m 4.63s[2m (environment 84%, import 11%, tests 4%, transform 1%, worker 1%)[22m
 
 JUNIT report written to C:/Users/David/.gemini/antigravity/worktrees/5694b646-a82e-460a-82fd-3b847981abc6/subagent-P1-010-Requirements-Traceability-Owner-qa-e2e-c9b0c9cc/reports/unit/junit.xml
 
@@ -387,16 +389,16 @@ $ corepack pnpm run test:coverage (exit_code=0)
 [1m[30m[46m RUN [49m[39m[22m [36mv5.1.1 [39m[90mC:/Users/David/.gemini/antigravity/worktrees/5694b646-a82e-460a-82fd-3b847981abc6/subagent-P1-010-Requirements-Traceability-Owner-qa-e2e-c9b0c9cc[39m
       [2mCoverage enabled with [22m[33mv8[39m
 
- [32m✓[39m [30m[42m unit [49m[39m tests/unit/brand-tokens.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 105[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/brand-tokens.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 80[2mms[22m[39m
  [32m✓[39m [30m[42m unit [49m[39m tests/unit/health.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 33[2mms[22m[39m
- [32m✓[39m [30m[42m unit [49m[39m tests/unit/env.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 76[2mms[22m[39m
- [32m✓[39m [30m[42m unit [49m[39m tests/unit/fixtures.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 1169[2mms[22m[39m
- [32m✓[39m [30m[42m unit [49m[39m tests/unit/page.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 285[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/env.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 73[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/fixtures.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 839[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/page.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 217[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m5 passed[39m[22m[90m (5)[39m
 [2m      Tests [22m [1m[32m32 passed[39m[22m[90m (32)[39m
-[2m   Start at [22m 11:19:50
-[2m   Duration [22m 8.55s[2m (environment 74%, import 15%, tests 5%, worker 4%, transform 1%)[22m
+[2m   Start at [22m 11:50:28
+[2m   Duration [22m 5.85s[2m (environment 75%, import 16%, tests 6%, worker 2%, transform 1%)[22m
 
 [34m % [39m[2mCoverage report from [22m[33mv8[39m
 ----------------|---------|----------|---------|---------|-------------------
@@ -418,15 +420,15 @@ $ corepack pnpm run build (exit_code=0)
 > node scripts/ci/run-and-capture.mjs --out reports/build/next-build.log -- corepack pnpm exec next build
 
 ▲ Next.js 16.4.6 (Turbopack)
-✓ Running next.config.ts took 346ms
+✓ Running next.config.ts took 92ms
 
   Creating an optimized production build ...
-✓ Compiled successfully in 2.7s
+✓ Compiled successfully in 1587ms
   Running TypeScript ...
-  Finished TypeScript in 6.4s ...
+  Finished TypeScript in 4.0s ...
   Collecting page data using 5 workers ...
   Generating static pages using 5 workers (0/3) ...
-✓ Generating static pages using 5 workers (3/3) in 2.1s
+✓ Generating static pages using 5 workers (3/3) in 1550ms
   Finalizing page optimization ...
 
 Route (app)
@@ -438,23 +440,16 @@ Route (app)
 ○  (Static)   prerendered as static content
 ƒ  (Dynamic)  server-rendered on demand
 
+$ corepack pnpm run security:sca (exit_code=0)
+
+> oak-platform@0.1.0 security:sca C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P1-010-Requirements-Traceability-Owner-qa-e2e-c9b0c9cc
+> corepack pnpm exec tsx scripts/security/run-sca.ts --report reports/security/sca-audit.json
+
+[SCA] PASS (high=0, critical=0, moderate=7, low=0) -> reports/security/sca-audit.json
+
 $ corepack pnpm run security:secrets (exit_code=0)
 
 > oak-platform@0.1.0 security:secrets C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P1-010-Requirements-Traceability-Owner-qa-e2e-c9b0c9cc
 > node scripts/security/secret-scan.mjs
 
-[SECRET_SCAN] PASS (files=205, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH) -> reports/security/secret-scan.json
-
-$ corepack pnpm run security:sca (exit_code=1)
-
-> oak-platform@0.1.0 security:sca C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P1-010-Requirements-Traceability-Owner-qa-e2e-c9b0c9cc
-> corepack pnpm exec tsx scripts/security/run-sca.ts --report reports/security/sca-audit.json
-
-corepack : [SCA] FAIL (exit=1, high=20, critical=1) -> reports/security/sca-audit.json
-En línea: 1 Carácter: 1
-+ corepack pnpm run security:sca 2>&1
-+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : NotSpecified: ([SCA] FAIL (exi.../sca-audit.json:String) [], RemoteException
-    + FullyQualifiedErrorId : NativeCommandError
- 
- ELIFECYCLE  Command failed with exit code 1.
+[SECRET_SCAN] PASS (files=209, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH) -> reports/security/secret-scan.json
