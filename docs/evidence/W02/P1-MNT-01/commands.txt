@@ -1,0 +1,171 @@
+# Registro reproducible de comandos y verificaciones — P1-MNT-01
+# Rama: chore/p1-mnt-01-sca-remediation (base master @ 195596b76c9ce1d7bfa2dc91b83865f1d3093607)
+# Shell de referencia: Windows PowerShell / Node v24.16.0 / pnpm v10.34.9
+
+## 1. Inicializacion limpia del worktree y creacion de rama aislada
+
+git status --short
+# (si existen docs/agentic/packets/P1-010.md o P1-011.md sin seguimiento ajenas a P1-MNT-01):
+# Remove-Item -LiteralPath "docs/agentic/packets/P1-010.md","docs/agentic/packets/P1-011.md" -Force
+git checkout -b chore/p1-mnt-01-sca-remediation 195596b76c9ce1d7bfa2dc91b83865f1d3093607
+
+## 2. Actualizacion de overrides exactos, lockfile y arbol de dependencias
+
+# package.json pnpm.overrides:
+#   "@cyclonedx/cdxgen>body-parser": "2.4.0"
+#   "@cyclonedx/cdxgen>tar": "8.1.2"
+#   "eslint>cross-spawn": "7.1.2"
+
+corepack pnpm install --no-frozen-lockfile
+# => exit 0 (Packages: +1070, Done in 1m 7.6s using pnpm v10.34.9)
+
+corepack pnpm install --frozen-lockfile
+# => exit 0 (Lockfile is up to date, resolution step is skipped; Already up to date)
+
+corepack pnpm why cross-spawn
+# => exit 0 | cross-spawn@7.1.2 (bajo eslint@9.39.5) | Found 1 version of cross-spawn
+
+corepack pnpm why tar
+# => exit 0 | tar@8.1.2 (bajo @cyclonedx/cdxgen@12.9.2) | Found 1 version of tar
+
+(Select-String -Path pnpm-lock.yaml -Pattern "cross-spawn@7.0.6|tar@7.5.22").Count
+# => 0
+
+(Select-String -Path pnpm-lock.yaml -Pattern "cross-spawn@7.1.2|tar@8.1.2").Count
+# => 4
+
+## 3. Verificacion SCA, auditoria --prod y smoke runtime de @cyclonedx/cdxgen con tar@8.1.2
+
+corepack pnpm run security:sca
+# => exit 0 | [SCA] PASS (high=0, critical=0, moderate=7, low=0) -> reports/security/sca-audit.json (1297 deps)
+
+corepack pnpm audit --prod --audit-level=high
+# => exit 0 | No known vulnerabilities found
+
+corepack pnpm exec cdxgen --version
+# => exit 0 | CycloneDX Generator 12.9.2 / Runtime: Node.js, Version: 24.16.0
+
+$bom = Join-Path $env:TEMP "p1-mnt-01-cdxgen-bom.json"
+corepack pnpm exec cdxgen -t js -o "$bom" .
+# => exit 0 | bomFormat=CycloneDX specVersion=1.7 componentsCount=1295 | fichero temporal eliminado inmediatamente despues
+
+## 4. Normalizacion Prettier, formato y checks base del repositorio (post-ultima edicion)
+
+corepack pnpm exec prettier --check --ignore-path .gitignore package.json docs/agentic/packets/P1-MNT-01.md docs/evidence/W02/P1-MNT-01/summary.md docs/evidence/W02/P1-MNT-01/approvals.md
+# => exit 0 | All matched files use Prettier code style!
+
+corepack pnpm run format:check
+# => exit 0 | reports/static/prettier.log: All matched files use Prettier code style!
+
+corepack pnpm run lint
+# => exit 0 | reports/static/eslint.json: 20 files, 0 errors, 0 warnings
+
+corepack pnpm run typecheck
+# => exit 0 | reports/static/tsc.log: tsc --noEmit 0 errors
+
+corepack pnpm run test:unit
+# => exit 0 | reports/unit/junit.xml: 5 test files, 32/32 tests passed
+
+corepack pnpm run test:coverage
+# => exit 0 | reports/coverage/coverage-summary.json: src/ 100% lines (37/37), statements (38/38), functions (9/9), branches (23/23)
+
+corepack pnpm run build
+# => exit 0 | reports/build/next-build.log: Next.js 16.4.6 (Turbopack), routes /, /_not-found, /api/health
+
+corepack pnpm run security:secrets
+# => exit 0 | reports/security/secret-scan.json: PASS (files=203, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH)
+
+## 5. Verificacion de los 21 scripts futuros fail-closed (todos exit 2, FAIL_CLOSED_NOT_IMPLEMENTED)
+
+# test:integration => exit 2
+# test:contract => exit 2
+# db:migrate:fresh => exit 2
+# db:migrate:previous => exit 2
+# db:seed:check => exit 2
+# test:e2e:critical => exit 2
+# test:e2e:full => exit 2
+# test:e2e:flake => exit 2
+# test:a11y => exit 2
+# test:a11y:manual-check => exit 2
+# security:sast => exit 2
+# security:dast => exit 2
+# security:sbom => exit 2
+# test:perf => exit 2
+# test:load => exit 2
+# deploy:preview => exit 2
+# deploy:staging => exit 2
+# test:smoke => exit 2
+# ops:observability-check => exit 2
+# ops:backup-restore-drill => exit 2
+# ops:rollback-drill => exit 2
+
+## 6. Script read-only de invariantes package.json/ADR-001, higiene LF/BOM, assertNoBannedMockData() y sites/** 19/19 MATCH
+
+@'
+import fs from "node:fs";
+import crypto from "node:crypto";
+import { execSync } from "node:child_process";
+import assert from "node:assert/strict";
+import { assertNoBannedMockData } from "./data/fixtures/schema.ts";
+
+// 6.1 package.json vs master + 0 rangos flotantes + .nvmrc
+const headPkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+const masterPkg = JSON.parse(execSync("git show master:package.json", { encoding: "utf8" }));
+assert.equal(Object.keys(headPkg.dependencies).length, 13);
+assert.equal(Object.keys(headPkg.devDependencies).length, 37);
+assert.deepEqual(headPkg.dependencies, masterPkg.dependencies);
+assert.deepEqual(headPkg.devDependencies, masterPkg.devDependencies);
+assert.equal(headPkg.packageManager, masterPkg.packageManager);
+assert.deepEqual(headPkg.engines, masterPkg.engines);
+assert.deepEqual(headPkg.scripts, masterPkg.scripts);
+assert.equal(headPkg.type, masterPkg.type);
+assert.deepEqual(headPkg.pnpm?.overrides, {
+  "@cyclonedx/cdxgen>body-parser": "2.4.0",
+  "@cyclonedx/cdxgen>tar": "8.1.2",
+  "eslint>cross-spawn": "7.1.2",
+});
+const floatingRe = /[\^~><=*x]|latest|workspace:/i;
+for (const sec of [headPkg.dependencies, headPkg.devDependencies, headPkg.pnpm.overrides]) {
+  for (const [k, v] of Object.entries(sec)) {
+    assert.equal(floatingRe.test(v), false, `Rango flotante en ${k}: ${v}`);
+  }
+}
+assert.equal(fs.readFileSync(".nvmrc", "utf8").trim(), "24.16.0");
+
+// 6.2 Higiene UTF-8 LF sin BOM ni correos reales en los 6 allowed_paths
+const allowed6 = [
+  "package.json",
+  "pnpm-lock.yaml",
+  "docs/agentic/packets/P1-MNT-01.md",
+  "docs/evidence/W02/P1-MNT-01/summary.md",
+  "docs/evidence/W02/P1-MNT-01/commands.txt",
+  "docs/evidence/W02/P1-MNT-01/approvals.md",
+];
+for (const file of allowed6) {
+  const buf = fs.readFileSync(file);
+  assert.equal(buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf, false, `BOM en ${file}`);
+  assert.equal(buf.toString("utf8").includes("\r"), false, `CRLF en ${file}`);
+}
+
+// 6.3 assertNoBannedMockData() sobre dataset y texto de docs entregables
+const seed = JSON.parse(fs.readFileSync("data/fixtures/oak-seed.v1.json", "utf8"));
+assertNoBannedMockData(seed);
+for (const doc of allowed6.slice(2)) {
+  assertNoBannedMockData(fs.readFileSync(doc, "utf8"));
+}
+
+// 6.4 Integridad sites/** (19/19 MATCH contra docs/evidence/W01/P0-001/sha256-sites.txt)
+const shaLines = fs.readFileSync("docs/evidence/W01/P0-001/sha256-sites.txt", "utf8")
+  .split("\n").map((l) => l.trim()).filter((l) => l.startsWith("MATCH "));
+assert.equal(shaLines.length, 19);
+let sitesMatched = 0;
+for (const line of shaLines) {
+  const m = line.match(/^MATCH\s+([0-9A-Fa-f]{64})\s+\d+\s+(.+)$/);
+  assert.ok(m);
+  const actual = crypto.createHash("sha256").update(fs.readFileSync(m[2].replace(/\\/g, "/"))).digest("hex");
+  assert.equal(actual, m[1].toLowerCase(), `SHA-256 mismatch en ${m[2]}`);
+  sitesMatched++;
+}
+console.log(JSON.stringify({ status: "PASS", deps: 13, devDeps: 37, overrides: 3, floating: 0, sitesMatched }));
+'@ | corepack pnpm exec tsx -
+# => exit 0 | {"status":"PASS","deps":13,"devDeps":37,"overrides":3,"floating":0,"sitesMatched":19}
