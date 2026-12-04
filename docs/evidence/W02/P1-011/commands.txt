@@ -1,0 +1,307 @@
+# Registro reproducible de comandos y verificaciones — P1-011
+# Rama: feat/p1-011-security-privacy-review (base master @ 195596b76c9ce1d7bfa2dc91b83865f1d3093607)
+# Shell de referencia: Windows PowerShell / Node v24.16.0 / pnpm v10.34.9
+
+## 1. Inicializacion limpia de worktree, rama e instalacion congelada
+
+git status --short
+# (si existe docs/agentic/packets/P1-010.md copiada sin seguimiento ajena a P1-011):
+# Remove-Item -LiteralPath 'docs\agentic\packets\P1-010.md' -Force
+git checkout -b feat/p1-011-security-privacy-review 195596b76c9ce1d7bfa2dc91b83865f1d3093607
+corepack pnpm install --frozen-lockfile
+
+## 2. Normalizacion Prettier (LF sin BOM) y validacion de formato
+
+corepack pnpm exec prettier --write --ignore-path .gitignore docs/security/THREAT_MODEL_V1_REVIEW.md docs/security/security-controls-audit.v1.json docs/agentic/packets/P1-011.md docs/evidence/W02/P1-011/summary.md docs/evidence/W02/P1-011/approvals.md
+corepack pnpm exec prettier --check --ignore-path .gitignore docs/security/THREAT_MODEL_V1_REVIEW.md docs/security/security-controls-audit.v1.json docs/agentic/packets/P1-011.md docs/evidence/W02/P1-011/summary.md docs/evidence/W02/P1-011/approvals.md
+corepack pnpm run format:check
+
+## 3. Script reproducible read-only Node + TSX sobre P1-011 (integridad, contratos y trazabilidad)
+
+@'
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+import assert from 'node:assert/strict';
+
+const deliverables6 = [
+  'docs/security/THREAT_MODEL_V1_REVIEW.md',
+  'docs/security/security-controls-audit.v1.json',
+  'docs/agentic/packets/P1-011.md',
+  'docs/evidence/W02/P1-011/summary.md',
+  'docs/evidence/W02/P1-011/commands.txt',
+  'docs/evidence/W02/P1-011/approvals.md',
+];
+
+// 3.1 Higiene UTF-8 LF sin BOM, 0 correos fuera de *.invalid, 0 placeholders y 0 patrones secretos
+const crlfOrBom = [];
+const nonInvalidEmails = [];
+const placeholdersFound = [];
+const forbiddenPlaceholders = ['COMPLETAR_AL_ENTREGAR', 'PENDIENTE_DESARROLLO', '<!-- INIT -->', '# INIT'];
+const secretRegexes = [
+  new RegExp('-----BEGIN [A-Z ]*PRIVATE KEY-----'),
+  new RegExp('\\b(?:sk|pk|rk)_live_[A-Za-z0-9]{8,}\\b'),
+  new RegExp('\\b(?:sk_test|rk_test|whsec)_[A-Za-z0-9]{8,}\\b'),
+  new RegExp('\\bsbp_[A-Za-z0-9_]{16,}\\b'),
+  new RegExp('\\beyJ[A-Za-z0-9_-]{10,}\\.eyJ[A-Za-z0-9_-]{10,}\\.'),
+  new RegExp('postgres(?:ql)?://[^\\s"\']+:[^\\s"\']+@'),
+];
+const secretHits = [];
+
+for (const file of deliverables6) {
+  const buf = fs.readFileSync(file);
+  const hasBom = buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf;
+  const text = buf.toString('utf8');
+  const hasCr = text.includes('\r');
+  if (hasBom || hasCr) crlfOrBom.push({ file, hasBom, hasCr });
+
+  const emails = text.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) ?? [];
+  for (const email of emails) {
+    if (!email.endsWith('.invalid')) nonInvalidEmails.push({ file, email });
+  }
+  for (const ph of forbiddenPlaceholders) {
+    if (file !== 'docs/evidence/W02/P1-011/commands.txt' && text.includes(ph)) {
+      placeholdersFound.push({ file, ph });
+    }
+  }
+  for (const rx of secretRegexes) {
+    if (rx.test(text)) secretHits.push({ file, pattern: rx.source });
+  }
+}
+assert.deepEqual(crlfOrBom, [], 'Detectado CRLF o BOM en entregables P1-011');
+assert.deepEqual(nonInvalidEmails, [], 'Detectado correo fuera de *.invalid');
+assert.deepEqual(placeholdersFound, [], 'Detectado placeholder sin resolver');
+assert.deepEqual(secretHits, [], 'Detectado patron potencial de secreto');
+
+// 3.2 Parseo JSON y auditoria real contra oak-api.v1.json y oak-events.v1.json
+const reviewMd = fs.readFileSync('docs/security/THREAT_MODEL_V1_REVIEW.md', 'utf8');
+const auditJsonText = fs.readFileSync('docs/security/security-controls-audit.v1.json', 'utf8');
+const audit = JSON.parse(auditJsonText);
+const apiText = fs.readFileSync('docs/architecture/contracts/oak-api.v1.json', 'utf8');
+const evText = fs.readFileSync('docs/architecture/contracts/oak-events.v1.json', 'utf8');
+const api = JSON.parse(apiText);
+const ev = JSON.parse(evText);
+
+assert.equal(audit.version, '1.0.0');
+assert.equal(audit.reviewId, 'P1-011');
+assert.equal(audit.threatModelVersion, '1.1.0');
+assert.equal(Object.keys(api.paths).length, 51);
+assert.equal(Object.keys(api.components.schemas).length, 96);
+
+const httpMethods = new Set(['get', 'post', 'put', 'patch', 'delete', 'options', 'head']);
+const realOps = new Map();
+for (const [p, pathItem] of Object.entries(api.paths)) {
+  for (const [m, op] of Object.entries(pathItem)) {
+    if (!httpMethods.has(m)) continue;
+    realOps.set(op.operationId, {
+      method: m.toUpperCase(),
+      path: p,
+      rateLimitPolicy: op['x-oak-slo']?.rateLimitPolicy ?? null,
+      has429Ref: Boolean(op.responses && '429' in op.responses),
+      responseCodes: Object.keys(op.responses ?? {}),
+    });
+  }
+}
+assert.equal(realOps.size, 56);
+const realOpIds = new Set(realOps.keys());
+const opsMissing429Real = [...realOps.entries()].filter(([, v]) => !v.has429Ref).map(([id]) => id).sort();
+assert.equal(opsMissing429Real.length, 36);
+assert.equal(realOps.size - opsMissing429Real.length, 20);
+
+const cancelOp = realOps.get('cancelMyRegistration');
+assert.ok(cancelOp);
+assert.equal(cancelOp.responseCodes.includes('400'), false);
+assert.equal(cancelOp.responseCodes.includes('422'), false);
+assert.equal(cancelOp.responseCodes.includes('429'), false);
+
+const realEventCatalog = ev['x-oak-event-catalog'];
+assert.equal(realEventCatalog.length, 13);
+const realEventIds = new Set(realEventCatalog.map((e) => e.eventId));
+
+// 3.3 Existencia real (0 IDs rotos) de todos los operationId y eventId referenciados en security-controls-audit.v1.json
+const brokenOperationIds = [];
+const brokenEventIds = [];
+const checkOp = (ctx, id) => {
+  if (!realOpIds.has(id)) brokenOperationIds.push({ ctx, id });
+};
+const checkEv = (ctx, id) => {
+  if (!realEventIds.has(id)) brokenEventIds.push({ ctx, id });
+};
+
+for (const item of audit.apiOperationsAudit) {
+  checkOp('apiOperationsAudit', item.operationId);
+  const real = realOps.get(item.operationId);
+  assert.equal(item.method, real.method);
+  assert.equal(item.path, real.path);
+  assert.equal(item.rateLimitPolicy, real.rateLimitPolicy);
+  assert.equal(item.has429Ref, real.has429Ref);
+}
+assert.equal(audit.apiOperationsAudit.length, 56);
+
+for (const item of audit.eventsAudit) checkEv('eventsAudit', item.eventId);
+assert.equal(audit.eventsAudit.length, 13);
+
+const rlSumOps = audit.rateLimitPolicyRegistry.reduce((acc, r) => acc + r.operationsCount, 0);
+assert.equal(audit.rateLimitPolicyRegistry.length, 23);
+assert.equal(rlSumOps, 56);
+for (const rl of audit.rateLimitPolicyRegistry) {
+  for (const id of rl.operationIds) checkOp(`rateLimit:${rl.rateLimitPolicy}`, id);
+  assert.ok(reviewMd.includes(rl.rateLimitPolicy), `Falta etiqueta rateLimitPolicy ${rl.rateLimitPolicy} en THREAT_MODEL_V1_REVIEW.md`);
+}
+assert.equal(audit.rateLimitPolicyRegistry.find((r) => r.rateLimitPolicy === 'pro-read-60rpm')?.operationsCount, 9);
+assert.equal(audit.rateLimitPolicyRegistry.find((r) => r.rateLimitPolicy === 'pro-write-20rpm')?.operationsCount, 11);
+
+for (const group of [audit.threats, audit.negativeTestsCatalog, audit.alertsCatalog, audit.functionalAcceptanceControls, audit.invariantsControls, audit.secControlsBacklog]) {
+  for (const row of group) {
+    for (const id of row.operationIds ?? []) checkOp(row.id, id);
+    for (const id of row.eventIds ?? []) checkEv(row.id, id);
+  }
+}
+assert.deepEqual(brokenOperationIds, [], 'operationId roto detectado');
+assert.deepEqual(brokenEventIds, [], 'eventId roto detectado');
+
+// Verificar que las 56 operaciones y los 13 eventos quedan cubiertos al menos por una amenaza
+const coveredOpsByThreats = new Set(audit.threats.flatMap((t) => t.operationIds));
+const coveredEventsByThreats = new Set(audit.threats.flatMap((t) => t.eventIds));
+assert.deepEqual([...realOpIds].filter((id) => !coveredOpsByThreats.has(id)), []);
+assert.deepEqual([...realEventIds].filter((id) => !coveredEventsByThreats.has(id)), []);
+
+// 3.4 Cobertura 1:1 de TM-01..TM-17 + TM-18..TM-24, 44/44 AC, 17/17 NT, 12/12 INV, 6/6 AL y 13/13 SEC-CTRL
+const tmBaselineDoc = [...new Set(fs.readFileSync('docs/security/THREAT_MODEL.md', 'utf8').match(/\bTM-\d{2}\b/g) ?? [])].sort();
+const ntBaselineDoc = [...new Set(fs.readFileSync('docs/security/THREAT_MODEL.md', 'utf8').match(/\bNT-\d{2}\b/g) ?? [])].sort();
+const alBaselineDoc = [...new Set(fs.readFileSync('docs/security/THREAT_MODEL.md', 'utf8').match(/\bAL-\d{2}\b/g) ?? [])].sort();
+const acProductDoc = [...new Set(fs.readFileSync('docs/product/FUNCTIONAL_ACCEPTANCE_CRITERIA.md', 'utf8').match(/\bAC-J0[1-8]-\d{2}\b/g) ?? [])].sort();
+const invDomainDoc = [...new Set(fs.readFileSync('docs/architecture/DOMAIN_MODEL_AND_INVARIANTS.md', 'utf8').match(/\bINV-\d{2}\b/g) ?? [])].sort();
+
+assert.equal(tmBaselineDoc.length, 17);
+assert.equal(ntBaselineDoc.length, 17);
+assert.equal(alBaselineDoc.length, 6);
+assert.equal(acProductDoc.length, 44);
+assert.equal(invDomainDoc.length, 12);
+
+const auditTmIds = audit.threats.map((t) => t.id);
+const auditBaseTms = audit.threats.filter((t) => t.origin === 'P0-006_BASELINE').map((t) => t.id).sort();
+const auditIncTms = audit.threats.filter((t) => t.origin === 'P1-011_INCREMENTAL').map((t) => t.id).sort();
+assert.deepEqual(auditBaseTms, tmBaselineDoc);
+assert.equal(auditIncTms.length, 7);
+assert.equal(auditTmIds.length, 24);
+for (const tm of auditTmIds) assert.ok(reviewMd.includes(tm), `Falta ${tm} en THREAT_MODEL_V1_REVIEW.md`);
+
+assert.deepEqual(audit.negativeTestsCatalog.map((n) => n.id).sort(), ntBaselineDoc);
+assert.deepEqual(audit.alertsCatalog.map((a) => a.id).sort(), alBaselineDoc);
+assert.deepEqual(audit.functionalAcceptanceControls.map((a) => a.id).sort(), acProductDoc);
+assert.deepEqual(audit.invariantsControls.map((i) => i.id).sort(), invDomainDoc);
+
+// 3.5 SEC-CTRL-01..SEC-CTRL-13 completo: P1-009-REV-01, P1-008-OBS-01..03 y notas P3
+assert.equal(audit.secControlsBacklog.length, 13);
+for (const sc of audit.secControlsBacklog) {
+  assert.ok(reviewMd.includes(sc.id), `Falta ${sc.id} en THREAT_MODEL_V1_REVIEW.md`);
+  assert.ok(['P1-013', 'P2-002', 'P2-010', 'P4-006'].includes(sc.mandatoryGate), `Gate invalido en ${sc.id}`);
+}
+const sc01 = audit.secControlsBacklog.find((s) => s.id === 'SEC-CTRL-01');
+const sc02 = audit.secControlsBacklog.find((s) => s.id === 'SEC-CTRL-02');
+const sc03 = audit.secControlsBacklog.find((s) => s.id === 'SEC-CTRL-03');
+const sc04 = audit.secControlsBacklog.find((s) => s.id === 'SEC-CTRL-04');
+const sc05 = audit.secControlsBacklog.find((s) => s.id === 'SEC-CTRL-05');
+const sc06 = audit.secControlsBacklog.find((s) => s.id === 'SEC-CTRL-06');
+const sc07 = audit.secControlsBacklog.find((s) => s.id === 'SEC-CTRL-07');
+const sc08 = audit.secControlsBacklog.find((s) => s.id === 'SEC-CTRL-08');
+const sc09 = audit.secControlsBacklog.find((s) => s.id === 'SEC-CTRL-09');
+const sc10 = audit.secControlsBacklog.find((s) => s.id === 'SEC-CTRL-10');
+
+assert.equal(sc01.sourceFinding, 'P1-009-REV-01');
+assert.deepEqual([...sc02.operationIds].sort(), opsMissing429Real);
+assert.equal(sc03.operationIds.length, 56);
+assert.equal(sc04.sourceFinding, 'P1-008-OBS-01');
+assert.equal(sc05.sourceFinding, 'P1-008-OBS-02');
+assert.equal(sc06.sourceFinding, 'P1-008-OBS-03');
+for (const alias of ['dni', 'athleteEmail', 'participantEmail', 'participantName', 'emergency_contact']) {
+  assert.ok(sc07.description.includes(alias) && reviewMd.includes(alias), `Falta alias ${alias}`);
+}
+assert.equal(sc08.sourceFinding, 'P1-009-P3-02');
+assert.equal(sc09.sourceFinding, 'P1-009-P3-03');
+assert.equal(sc10.sourceFinding, 'P1-009-P3-04');
+
+// 3.6 Frontera D0/D1, blocked_by_D1_09, Mermaid sin HTML y sites/** 19/19 MATCH
+assert.equal(audit.governanceStatus.d0, 'APPROVED');
+assert.equal(audit.governanceStatus.d1, 'PENDING_USER_VALIDATION');
+assert.equal(audit.governanceStatus.blockedByD109Enforced, true);
+assert.equal(audit.governanceStatus.blockedByD109HttpStatus, 422);
+assert.equal(audit.governanceStatus.blockedByD109ErrorCode, 'POLICY_LOCKED_BY_D1_09');
+assert.equal(audit.governanceStatus.d0OutOfScopeControlsCount, 0);
+for (const d1 of ['D1-07', 'D1-08', 'D1-09', 'D1-10']) {
+  assert.ok(audit.governanceStatus.d1PendingItems.includes(d1));
+  assert.ok(reviewMd.includes(d1));
+}
+assert.ok(apiText.includes('POLICY_LOCKED_BY_D1_09') && reviewMd.includes('422 POLICY_LOCKED_BY_D1_09'));
+
+const mermaidBlocks = [...reviewMd.matchAll(/```mermaid\n([\s\S]*?)```/g)].map((m) => m[1]);
+assert.equal(mermaidBlocks.length, 1);
+assert.deepEqual(mermaidBlocks.flatMap((b) => b.match(/<\/?[a-zA-Z][^>]*>/g) ?? []), []);
+
+const shaLines = fs.readFileSync('docs/evidence/W01/P0-001/sha256-sites.txt', 'utf8')
+  .split('\n').map((l) => l.trim()).filter((l) => l.startsWith('MATCH '));
+assert.equal(shaLines.length, 19);
+let sitesMatched = 0;
+for (const line of shaLines) {
+  const m = line.match(/^MATCH\s+([0-9A-Fa-f]{64})\s+\d+\s+(.+)$/);
+  assert.ok(m);
+  const actual = crypto.createHash('sha256').update(fs.readFileSync(m[2].replace(/\\/g, '/'))).digest('hex');
+  assert.equal(actual, m[1].toLowerCase(), `SHA-256 mismatch en ${m[2]}`);
+  sitesMatched++;
+}
+
+console.log(JSON.stringify({
+  status: 'PASS',
+  deliverablesVerified: deliverables6.length,
+  auditVersion: audit.version,
+  threatModelVersion: audit.threatModelVersion,
+  threatsBaseline: auditBaseTms.length,
+  threatsIncremental: auditIncTms.length,
+  threatsTotal: auditTmIds.length,
+  functionalAc: `${acProductDoc.length}/${acProductDoc.length}`,
+  negativeTests: `${ntBaselineDoc.length}/${ntBaselineDoc.length}`,
+  invariants: `${invDomainDoc.length}/${invDomainDoc.length}`,
+  alerts: `${alBaselineDoc.length}/${alBaselineDoc.length}`,
+  apiOperationsCovered: `${realOpIds.size}/${realOpIds.size}`,
+  apiOpsMissing429Tracked: opsMissing429Real.length,
+  rateLimitPolicyLabels: audit.rateLimitPolicyRegistry.length,
+  eventsCovered: `${realEventIds.size}/${realEventIds.size}`,
+  brokenOperationIds: 0,
+  brokenEventIds: 0,
+  secControlsBacklog: audit.secControlsBacklog.length,
+  blockedByD109Enforced: true,
+  d0OutOfScopeControls: 0,
+  nonInvalidEmails: 0,
+  secretHits: 0,
+  crlfOrBom: 0,
+  sitesMatch: `${sitesMatched}/${shaLines.length}`
+}, null, 2));
+'@ | node --input-type=module -
+
+corepack pnpm exec tsx -e "import fs from 'node:fs'; import { assertNoBannedMockData } from './data/fixtures/schema.ts'; const files = ['docs/security/THREAT_MODEL_V1_REVIEW.md','docs/security/security-controls-audit.v1.json','docs/agentic/packets/P1-011.md','docs/evidence/W02/P1-011/summary.md','docs/evidence/W02/P1-011/commands.txt','docs/evidence/W02/P1-011/approvals.md']; for (const f of files) { assertNoBannedMockData(fs.readFileSync(f, 'utf8'), f); } console.log(JSON.stringify({ assertNoBannedMockData: 'PASS', filesChecked: files.length }));"
+
+## 4. Comprobaciones de calidad y seguridad del repositorio (tras la ultima edicion)
+
+corepack pnpm exec prettier --check --ignore-path .gitignore docs/security/THREAT_MODEL_V1_REVIEW.md docs/security/security-controls-audit.v1.json docs/agentic/packets/P1-011.md docs/evidence/W02/P1-011/summary.md docs/evidence/W02/P1-011/approvals.md
+corepack pnpm run format:check
+corepack pnpm run lint
+corepack pnpm run typecheck
+corepack pnpm run test:unit
+corepack pnpm run test:coverage
+corepack pnpm run build
+corepack pnpm run security:sca
+corepack pnpm run security:secrets
+
+## 5. Verificacion de diff estricto y flujo PR (sin fusionar)
+
+git status --short
+git diff --name-only origin/master..HEAD
+git add docs/security/THREAT_MODEL_V1_REVIEW.md docs/security/security-controls-audit.v1.json docs/agentic/packets/P1-011.md docs/evidence/W02/P1-011/summary.md docs/evidence/W02/P1-011/commands.txt docs/evidence/W02/P1-011/approvals.md
+git diff --cached --name-only
+git commit -m "docs(P1-011): review V1 privacy, abuse, authz and consolidate threat model v1.1"
+git rev-parse HEAD
+git push -u origin feat/p1-011-security-privacy-review
+$env:PATH = "C:\Program Files\GitHub CLI;$env:PATH"
+gh pr create --base master --head feat/p1-011-security-privacy-review --title "docs(P1-011): review V1 privacy, abuse, authz and consolidate threat model v1.1" --body "..."
+gh pr checks --watch
+
