@@ -97,7 +97,9 @@
   "type": "module",
   "pnpm": {
     "overrides": {
-      "@cyclonedx/cdxgen>body-parser": "2.4.0"
+      "@cyclonedx/cdxgen>body-parser": "2.4.0",
+      "@cyclonedx/cdxgen>tar": "8.1.2",
+      "eslint>cross-spawn": "7.1.2"
     }
   }
 }
