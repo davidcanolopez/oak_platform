@@ -1,0 +1,455 @@
+# Evidencia reproducible de comandos — P1-010 (Ronda 2 PEER_REVIEW)
+# Ejecutar desde la raiz del worktree sobre la rama feat/p1-010-requirements-matrix tras la ultima edicion.
+
+## 1. Instalacion reproducible y limpieza previa en worktree aislado
+# Nota: retirado docs/agentic/packets/P1-011.md no seguido en este worktree al inicializar desde 195596b76c9ce1d7bfa2dc91b83865f1d3093607.
+corepack pnpm install --frozen-lockfile
+
+## 2. Formato Prettier en entregables P1-010 (con --ignore-path .gitignore) y baseline format:check
+corepack pnpm exec prettier --write --ignore-path .gitignore --end-of-line lf docs/qa/REQUIREMENTS_TO_TESTS_MATRIX.md docs/qa/requirements-traceability.v1.json docs/agentic/packets/P1-010.md docs/evidence/W02/P1-010/summary.md docs/evidence/W02/P1-010/approvals.md
+corepack pnpm exec prettier --check --ignore-path .gitignore --end-of-line lf docs/qa/REQUIREMENTS_TO_TESTS_MATRIX.md docs/qa/requirements-traceability.v1.json docs/agentic/packets/P1-010.md docs/evidence/W02/P1-010/summary.md docs/evidence/W02/P1-010/approvals.md
+corepack pnpm run format:check
+
+## 3. Verificador read-only Node/TSX completo de P1-010 (incluye asertos P1-01, P1-02, P2-01 y P2-03)
+@'
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+import assert from 'node:assert/strict';
+import { assertNoBannedMockData } from './data/fixtures/schema.ts';
+
+const DELIVERABLES = [
+  'docs/qa/REQUIREMENTS_TO_TESTS_MATRIX.md',
+  'docs/qa/requirements-traceability.v1.json',
+  'docs/agentic/packets/P1-010.md',
+  'docs/evidence/W02/P1-010/summary.md',
+  'docs/evidence/W02/P1-010/commands.txt',
+  'docs/evidence/W02/P1-010/approvals.md'
+];
+
+const readRaw = (p) => fs.readFileSync(p);
+const readUtf8 = (p) => fs.readFileSync(p, 'utf8');
+
+const pkg = JSON.parse(readUtf8('package.json'));
+const api = JSON.parse(readUtf8('docs/architecture/contracts/oak-api.v1.json'));
+const events = JSON.parse(readUtf8('docs/architecture/contracts/oak-events.v1.json'));
+const matrix = JSON.parse(readUtf8('docs/qa/requirements-traceability.v1.json'));
+const matrixMd = readUtf8('docs/qa/REQUIREMENTS_TO_TESTS_MATRIX.md');
+
+// 1. Exact collection counts & ID continuity
+assert.equal(matrix.acceptanceCriteria.length, 44, 'AC count must be 44');
+assert.equal(matrix.nonFunctionalRequirements.length, 10, 'NFR count must be 10');
+assert.equal(matrix.securityNegativeTests.length, 17, 'NT count must be 17');
+assert.equal(matrix.edgeCases.length, 28, 'CL count must be 28');
+assert.equal(matrix.domainInvariants.length, 12, 'INV count must be 12');
+
+// P1-01: Verify 44/44 AC priority parity against FUNCTIONAL_ACCEPTANCE_CRITERIA.md and REQUIREMENTS_BASELINE.md
+function extractAcPriorities(path) {
+  const map = {};
+  for (const line of readUtf8(path).split(/\r?\n/)) {
+    if (!line.startsWith('|')) continue;
+    const cells = line.split('|').map((c) => c.replace(/`/g, '').trim()).filter(Boolean);
+    const acCell = cells.find((c) => /^AC-J0\d-0\d$/.test(c));
+    const pCell = cells.find((c) => /^P[012]$/.test(c));
+    if (acCell && pCell && !map[acCell]) map[acCell] = pCell;
+  }
+  return map;
+}
+const facPrio = extractAcPriorities('docs/product/FUNCTIONAL_ACCEPTANCE_CRITERIA.md');
+const basePrio = extractAcPriorities('docs/agentic/REQUIREMENTS_BASELINE.md');
+let priorityDiffs = 0;
+for (const ac of matrix.acceptanceCriteria) {
+  assert(matrixMd.includes(ac.id), `Missing ${ac.id} in MD`);
+  if (ac.priority !== facPrio[ac.id] || ac.priority !== basePrio[ac.id]) priorityDiffs++;
+}
+assert.equal(priorityDiffs, 0, `AC priority diffs vs authoritative sources must be 0, got ${priorityDiffs}`);
+assert.equal(matrix.acceptanceCriteria.find((x) => x.id === 'AC-J03-05').priority, 'P1');
+assert.equal(matrix.acceptanceCriteria.find((x) => x.id === 'AC-J04-03').priority, 'P1');
+assert.equal(matrix.acceptanceCriteria.find((x) => x.id === 'AC-J05-03').priority, 'P0');
+
+for (let i = 1; i <= 10; i++) {
+  const id = 'NFR-' + String(i).padStart(2, '0');
+  assert(matrix.nonFunctionalRequirements.some((x) => x.id === id), `Missing ${id} in JSON`);
+  assert(matrixMd.includes(id), `Missing ${id} in MD`);
+}
+for (let i = 1; i <= 9; i++) {
+  const b = 'Baseline NFR-' + String(i).padStart(2, '0');
+  assert(matrix.nonFunctionalRequirements.some((x) => x.baselineNfrRefs.includes(b)), `Missing ${b}`);
+}
+for (let i = 1; i <= 17; i++) {
+  const id = 'NT-' + String(i).padStart(2, '0');
+  assert(matrix.securityNegativeTests.some((x) => x.id === id), `Missing ${id} in JSON`);
+  assert(matrixMd.includes(id), `Missing ${id} in MD`);
+}
+for (let i = 1; i <= 28; i++) {
+  const id = 'CL-' + String(i).padStart(2, '0');
+  assert(matrix.edgeCases.some((x) => x.id === id), `Missing ${id} in JSON`);
+  assert(matrixMd.includes(id), `Missing ${id} in MD`);
+}
+for (let i = 1; i <= 12; i++) {
+  const id = 'INV-' + String(i).padStart(2, '0');
+  assert(matrix.domainInvariants.some((x) => x.id === id), `Missing ${id} in JSON`);
+  assert(matrixMd.includes(id), `Missing ${id} in MD`);
+}
+
+// 2. P1-02: 56/56 API operationId + 0 x-oak-rbac diffs + faithful negativeScenarios + 13/13 events + P2-03 6/6 alerts
+const apiOpMap = {};
+for (const item of Object.values(api.paths)) {
+  for (const m of ['get', 'post', 'put', 'patch', 'delete']) {
+    if (item[m]) apiOpMap[item[m].operationId] = item[m];
+  }
+}
+const apiOpIds = Object.keys(apiOpMap);
+assert.equal(apiOpIds.length, 56, 'API operations in oak-api.v1.json must be 56');
+assert.equal(matrix.apiOperations.length, 56, 'API operations in matrix JSON must be 56');
+let rbacDiffs = 0;
+for (const opId of apiOpIds) {
+  const mOp = matrix.apiOperations.find((x) => x.operationId === opId);
+  assert(mOp, `Missing operationId ${opId} in JSON`);
+  assert(matrixMd.includes(opId), `Missing operationId ${opId} in MD`);
+  const srcRbac = apiOpMap[opId]['x-oak-rbac'] || {};
+  if (
+    JSON.stringify(mOp.allowedRoles) !== JSON.stringify(srcRbac.allowedRoles || []) ||
+    JSON.stringify(mOp.deniedRoles) !== JSON.stringify(srcRbac.deniedRoles || []) ||
+    mOp.tenantScope !== (srcRbac.tenantScope || null) ||
+    Boolean(mOp.mfaRequired) !== Boolean(srcRbac.mfaRequired) ||
+    mOp.rlsPolicy !== (srcRbac.rlsPolicy || null)
+  ) {
+    rbacDiffs++;
+  }
+  assert(Array.isArray(mOp.negativeScenarios) && mOp.negativeScenarios.length > 0, `Empty negativeScenarios on ${opId}`);
+  const srcCodes = Object.keys(apiOpMap[opId].responses || {});
+  assert.deepEqual(mOp.responses, srcCodes, `Response list mismatch on ${opId}`);
+  for (const ns of mOp.negativeScenarios) {
+    const cm = /^(\d{3})\b/.exec(ns);
+    assert(cm && srcCodes.includes(cm[1]), `Negative scenario code not in oak-api.v1.json on ${opId}: ${ns}`);
+  }
+}
+assert.equal(rbacDiffs, 0, `x-oak-rbac diffs must be 0, got ${rbacDiffs}`);
+const webhookOp = matrix.apiOperations.find((x) => x.operationId === 'processStripeWebhook');
+assert(webhookOp.negativeScenarios.some((s) => s.includes('401 WEBHOOK_SIGNATURE_INVALID')), 'Missing 401 WEBHOOK_SIGNATURE_INVALID on processStripeWebhook');
+const sessionOp = matrix.apiOperations.find((x) => x.operationId === 'getCurrentActorSession');
+assert(sessionOp.negativeScenarios.some((s) => s.includes('Cache-Control no-store') && s.includes('showProSwitcher = false')), 'Missing session invariants on getCurrentActorSession');
+
+const catEvents = events['x-oak-event-catalog'].map((e) => e.eventId);
+assert.equal(catEvents.length, 13, 'Events in oak-events.v1.json must be 13');
+assert.equal(matrix.domainEventsAndCommands.length, 13, 'Events in matrix JSON must be 13');
+for (const evId of catEvents) {
+  assert(matrix.domainEventsAndCommands.some((x) => x.eventId === evId), `Missing eventId ${evId} in JSON`);
+  assert(matrixMd.includes(evId), `Missing eventId ${evId} in MD`);
+}
+
+// P2-03: 6/6 individual alerts AL-01..AL-06 in JSON & MD
+assert.equal(matrix.operationalAlerts.length, 6, 'Expected 6 individual operational alerts');
+for (let i = 1; i <= 6; i++) {
+  const alId = 'AL-0' + i;
+  const alObj = matrix.operationalAlerts.find((a) => a.alertId === alId);
+  assert(alObj && alObj.testCaseIds.includes('TC-OBS-' + alId), `Missing alert/TC for ${alId}`);
+  assert(matrixMd.includes('| `' + alId + '` |'), `Missing MD row for ${alId}`);
+}
+
+// 3. Canonical commands exist literally in package.json + P2-03 AC.testTypes->TC+UAT
+const tcMap = Object.fromEntries(matrix.testCases.map((t) => [t.testId, t]));
+const cmdKeys = Object.keys(matrix.canonicalCommands);
+assert.equal(cmdKeys.length, 30, 'All 30 canonical tokens must be resolved');
+for (const c of Object.values(matrix.canonicalCommands)) {
+  if (c.packageScript !== null) {
+    assert(pkg.scripts[c.packageScript], `Script ${c.packageScript} missing in package.json`);
+    assert.equal(c.command, `corepack pnpm run ${c.packageScript}`);
+  } else {
+    assert.equal(c.command, 'corepack pnpm install --frozen-lockfile');
+  }
+}
+
+for (const ac of matrix.acceptanceCriteria) {
+  assert(ac.testTypes.includes('UAT'), `Missing UAT in ${ac.id}`);
+  assert(ac.testCaseIds.includes('TC-UAT-P6-P8-01'), `Missing TC-UAT-P6-P8-01 in ${ac.id}`);
+  for (const tt of ac.testTypes) {
+    assert(ac.testCaseIds.some((tid) => tcMap[tid].layer.toLowerCase() === tt.toLowerCase()), `Uncovered testType ${tt} in ${ac.id}`);
+  }
+}
+
+const allSectionsWithTests = [
+  ...matrix.acceptanceCriteria,
+  ...matrix.nonFunctionalRequirements,
+  ...matrix.securityNegativeTests,
+  ...matrix.edgeCases,
+  ...matrix.domainInvariants,
+  ...matrix.apiOperations,
+  ...matrix.domainEventsAndCommands,
+  ...matrix.operationalAlerts,
+  ...matrix.specialAuditRegressions
+];
+for (const item of allSectionsWithTests) {
+  assert.equal(item.status, 'DISENADO', `Expected DISENADO, got ${item.status}`);
+  for (const tid of item.testCaseIds) assert(Boolean(tcMap[tid]), `Dangling testId ${tid}`);
+  if (item.canonicalCommands) {
+    for (const c of item.canonicalCommands) {
+      const m = /^corepack pnpm run ([A-Za-z0-9:_-]+)$/.exec(c);
+      if (m) assert(pkg.scripts[m[1]], `Unmatched script in matrix command: ${c}`);
+      else assert.equal(c, 'corepack pnpm install --frozen-lockfile');
+    }
+  }
+}
+for (const tc of matrix.testCases) assert.equal(tc.status, 'DISENADO', `False state on ${tc.testId}`);
+
+// 4. P2-01: Verify uniform GFM Markdown table column counts across MD files
+function splitMdCols(line) {
+  const trimmed = line.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '');
+  return trimmed.split(/(?<!\\)\|/);
+}
+for (const mdPath of ['docs/qa/REQUIREMENTS_TO_TESTS_MATRIX.md', 'docs/evidence/W02/P1-010/summary.md', 'docs/evidence/W02/P1-010/approvals.md']) {
+  const mdLines = readUtf8(mdPath).split('\n');
+  let expectedCols = null;
+  for (let i = 0; i < mdLines.length; i++) {
+    const l = mdLines[i];
+    if (l.startsWith('|')) {
+      const cols = splitMdCols(l).length;
+      if (expectedCols === null) expectedCols = cols;
+      else assert.equal(cols, expectedCols, `Broken MD table in ${mdPath} line ${i + 1}: expected ${expectedCols} cols, got ${cols}`);
+    } else {
+      expectedCols = null;
+    }
+  }
+}
+
+// 5. Zero unresolved placeholders, zero PENDIENTE base tag, zero D0 product tests, D1 PENDING_USER_VALIDATION
+const bannedTokenRegex = /<(?:INSTALL_LOCKED|FORMAT_CHECK|LINT|TYPECHECK|UNIT_TEST|COVERAGE|INTEGRATION_TEST|CONTRACT_TEST|DB_MIGRATE_FRESH|DB_MIGRATE_FROM_PREVIOUS|SEED_IDEMPOTENCY_CHECK|BUILD|E2E_CRITICAL|E2E_FULL|E2E_FLAKE_CHECK|A11Y_AUTOMATED|A11Y_MANUAL|SAST|SCA|SECRET_SCAN|DAST|SBOM|PERFORMANCE|LOAD_TEST|DEPLOY_PREVIEW|DEPLOY_STAGING|SMOKE_TEST|OBSERVABILITY_CHECK|BACKUP_RESTORE_DRILL|ROLLBACK_DRILL|Wxx|task-id|SHA|nombre|axe-core)>/g;
+const templateTag = ['PENDIENTE', 'P1-010'].join('_');
+assert.equal(matrixMd.match(bannedTokenRegex), null, 'Unresolved command/template placeholder in MD');
+assert.equal(readUtf8('docs/qa/requirements-traceability.v1.json').match(bannedTokenRegex), null, 'Unresolved command/template placeholder in JSON');
+assert(!matrixMd.includes(templateTag), 'Found leftover template marker in MD');
+assert(!readUtf8('docs/qa/requirements-traceability.v1.json').includes(templateTag), 'Found leftover template marker in JSON');
+assert.equal(matrixMd.split('\n').filter((l) => /\|\s*`PASS`\s*\|\s*$/.test(l)).length, 0, 'False PASS row in MD');
+
+assert.equal(matrix.summaryCounts.plannedD0OutOfScopeFeatureTests, 0);
+assert.equal(matrix.d0OutOfScopeVerification.length, 15);
+for (const d0 of matrix.d0OutOfScopeVerification) assert.equal(d0.plannedFeatureTestsCount, 0);
+assert.equal(matrix.d1PendingValidations.length, 14);
+for (const d1 of matrix.d1PendingValidations) assert.equal(d1.status, 'PENDING_USER_VALIDATION');
+
+// 6. Required audit scenarios present
+assert(matrix.testCases.some((t) => t.testId === 'TC-UNIT-RET-01' && t.fixtures.includes('"/"')), 'Missing exact "/" fixture in TC-UNIT-RET-01');
+const requiredSnippets = [
+  'returnTo', 'LATE_SETTLEMENT_CONFLICT', 'REFUND_PENDING', 'AL-04', 'reconciled_from_payment_id',
+  'club_or_team', 'OakErrorEnvelope', 'Retry-After', 'h1Count === 1', 'comunicaciones', 'analitica',
+  'blocked_by_D1_09', 'POLICY_LOCKED_BY_D1_09', 'ORG_VIEWER', '/soporte', '320x568', '1440x900',
+  'Chromium', 'Firefox', 'WebKit', 'retries: 0'
+];
+const rawJsonTxt = readUtf8('docs/qa/requirements-traceability.v1.json');
+for (const snip of requiredSnippets) {
+  assert(rawJsonTxt.includes(snip), `Missing required scenario snippet in JSON: ${snip}`);
+}
+
+// 7. Security/hygiene checks across all 6 deliverables: banned deck terms, emails, CRLF, BOM
+for (const filePath of DELIVERABLES) {
+  const buf = readRaw(filePath);
+  assert(!(buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf), `UTF-8 BOM detected in ${filePath}`);
+  assert(!buf.includes(0x0d), `CRLF detected in ${filePath}`);
+  const txt = buf.toString('utf8');
+  assertNoBannedMockData(txt, filePath);
+  const emails = txt.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || [];
+  const badEmails = emails.filter((e) => !e.endsWith('.invalid'));
+  assert.deepEqual(badEmails, [], `Non-.invalid email(s) found in ${filePath}: ${badEmails}`);
+}
+
+// 8. sites/** 19/19 SHA-256 MATCH against W01/P0-001/sha256-sites.txt
+const shaLines = readUtf8('docs/evidence/W01/P0-001/sha256-sites.txt').trim().split(/\r?\n/).filter(Boolean);
+let matchedSites = 0;
+for (const line of shaLines) {
+  const m = /^MATCH\s+([a-f0-9]{64})\s+(\d+)\s+(.+)$/i.exec(line.trim());
+  if (!m) continue;
+  const [, expectedHash, expectedBytes, relPathRaw] = m;
+  const relPath = relPathRaw.trim().replace(/\\/g, '/');
+  const raw = readRaw(relPath);
+  assert.equal(raw.length, Number(expectedBytes), `Size mismatch on ${relPath}`);
+  const actualHash = crypto.createHash('sha256').update(raw).digest('hex');
+  assert.equal(actualHash, expectedHash.toLowerCase(), `SHA mismatch on ${relPath}`);
+  matchedSites++;
+}
+assert.equal(matchedSites, 19, `Expected 19 sites/** matches, got ${matchedSites}`);
+
+console.log(JSON.stringify({
+  status: 'PASS',
+  deliverablesChecked: DELIVERABLES.length,
+  ac: matrix.acceptanceCriteria.length,
+  acPriorityDiffs: priorityDiffs,
+  nfr: matrix.nonFunctionalRequirements.length,
+  baselineNfrMapped: 9,
+  nt: matrix.securityNegativeTests.length,
+  cl: matrix.edgeCases.length,
+  inv: matrix.domainInvariants.length,
+  apiOps: matrix.apiOperations.length,
+  rbacDiffs,
+  events: matrix.domainEventsAndCommands.length,
+  alerts: matrix.operationalAlerts.length,
+  canonicalCommands: cmdKeys.length,
+  testCases: matrix.testCases.length,
+  gfmBrokenTables: 0,
+  d0ExclusionsFeatureTests: matrix.summaryCounts.plannedD0OutOfScopeFeatureTests,
+  d1PendingUserValidation: matrix.d1PendingValidations.length,
+  bannedMockData: 'PASS',
+  nonInvalidEmails: 0,
+  crlfOrBomFiles: 0,
+  sitesShaMatch: `${matchedSites}/19`
+}, null, 2));
+'@ | corepack pnpm exec tsx -
+
+## 4. Baseline completo local tras la ultima edicion
+corepack pnpm run lint
+corepack pnpm run typecheck
+corepack pnpm run test:unit
+corepack pnpm run test:coverage
+corepack pnpm run build
+corepack pnpm run security:sca
+corepack pnpm run security:secrets
+
+## 5. Verificacion de frontera de archivos y PR (sin fusionar)
+git fetch origin master && git merge origin/master --no-edit
+corepack pnpm install --frozen-lockfile
+git diff --name-only origin/master..HEAD
+git status --short
+
+## 6. Salidas reales observadas antes del commit final
+# Sincronizado con master @ 0ca50faae51fb5af38ccacd6a3b944b9468575e2 (P1-MNT-01)
+[Node/TSX verificador Ronda 2] exit_code=0
+{
+  "status": "PASS",
+  "deliverablesChecked": 6,
+  "ac": 44,
+  "acPriorityDiffs": 0,
+  "nfr": 10,
+  "baselineNfrMapped": 9,
+  "nt": 17,
+  "cl": 28,
+  "inv": 12,
+  "apiOps": 56,
+  "rbacDiffs": 0,
+  "events": 13,
+  "alerts": 6,
+  "canonicalCommands": 30,
+  "testCases": 63,
+  "gfmBrokenTables": 0,
+  "d0ExclusionsFeatureTests": 0,
+  "d1PendingUserValidation": 14,
+  "bannedMockData": "PASS",
+  "nonInvalidEmails": 0,
+  "crlfOrBomFiles": 0,
+  "sitesShaMatch": "19/19"
+}
+
+$ corepack pnpm exec prettier --check --ignore-path .gitignore --end-of-line lf docs/qa/REQUIREMENTS_TO_TESTS_MATRIX.md docs/qa/requirements-traceability.v1.json docs/agentic/packets/P1-010.md docs/evidence/W02/P1-010/summary.md docs/evidence/W02/P1-010/approvals.md (exit_code=0)
+Checking formatting...
+All matched files use Prettier code style!
+
+$ corepack pnpm run format:check (exit_code=0)
+
+> oak-platform@0.1.0 format:check C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P1-010-Requirements-Traceability-Owner-qa-e2e-c9b0c9cc
+> node scripts/ci/run-and-capture.mjs --out reports/static/prettier.log -- corepack pnpm exec prettier --check .
+
+Checking formatting...
+All matched files use Prettier code style!
+
+$ corepack pnpm run lint (exit_code=0)
+
+> oak-platform@0.1.0 lint C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P1-010-Requirements-Traceability-Owner-qa-e2e-c9b0c9cc
+> corepack pnpm exec eslint . --max-warnings=0 --format json --output-file reports/static/eslint.json
+
+$ corepack pnpm run typecheck (exit_code=0)
+
+> oak-platform@0.1.0 typecheck C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P1-010-Requirements-Traceability-Owner-qa-e2e-c9b0c9cc
+> node scripts/ci/run-and-capture.mjs --out reports/static/tsc.log -- corepack pnpm exec tsc --noEmit
+
+$ corepack pnpm run test:unit (exit_code=0)
+
+> oak-platform@0.1.0 test:unit C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P1-010-Requirements-Traceability-Owner-qa-e2e-c9b0c9cc
+> corepack pnpm exec vitest run --project unit --reporter=default --reporter=junit --outputFile=reports/unit/junit.xml
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.1 [39m[90mC:/Users/David/.gemini/antigravity/worktrees/5694b646-a82e-460a-82fd-3b847981abc6/subagent-P1-010-Requirements-Traceability-Owner-qa-e2e-c9b0c9cc[39m
+
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/brand-tokens.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 52[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/health.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 18[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/env.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 33[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/fixtures.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 430[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/page.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 120[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m5 passed[39m[22m[90m (5)[39m
+[2m      Tests [22m [1m[32m32 passed[39m[22m[90m (32)[39m
+[2m   Start at [22m 11:50:21
+[2m   Duration [22m 4.63s[2m (environment 84%, import 11%, tests 4%, transform 1%, worker 1%)[22m
+
+JUNIT report written to C:/Users/David/.gemini/antigravity/worktrees/5694b646-a82e-460a-82fd-3b847981abc6/subagent-P1-010-Requirements-Traceability-Owner-qa-e2e-c9b0c9cc/reports/unit/junit.xml
+
+$ corepack pnpm run test:coverage (exit_code=0)
+
+> oak-platform@0.1.0 test:coverage C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P1-010-Requirements-Traceability-Owner-qa-e2e-c9b0c9cc
+> corepack pnpm exec vitest run --project unit --coverage --coverage.reportsDirectory=reports/coverage --coverage.reporter=json-summary --coverage.reporter=lcov --coverage.reporter=text
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.1 [39m[90mC:/Users/David/.gemini/antigravity/worktrees/5694b646-a82e-460a-82fd-3b847981abc6/subagent-P1-010-Requirements-Traceability-Owner-qa-e2e-c9b0c9cc[39m
+      [2mCoverage enabled with [22m[33mv8[39m
+
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/brand-tokens.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 80[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/health.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 33[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/env.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 73[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/fixtures.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 839[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/page.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 217[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m5 passed[39m[22m[90m (5)[39m
+[2m      Tests [22m [1m[32m32 passed[39m[22m[90m (32)[39m
+[2m   Start at [22m 11:50:28
+[2m   Duration [22m 5.85s[2m (environment 75%, import 16%, tests 6%, worker 2%, transform 1%)[22m
+
+[34m % [39m[2mCoverage report from [22m[33mv8[39m
+----------------|---------|----------|---------|---------|-------------------
+File            | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s 
+----------------|---------|----------|---------|---------|-------------------
+All files       |     100 |      100 |     100 |     100 |                   
+ app            |     100 |      100 |     100 |     100 |                   
+  layout.tsx    |     100 |      100 |     100 |     100 |                   
+  page.tsx      |     100 |      100 |     100 |     100 |                   
+ app/api/health |     100 |      100 |     100 |     100 |                   
+  route.ts      |     100 |      100 |     100 |     100 |                   
+ shared         |     100 |      100 |     100 |     100 |                   
+  env.ts        |     100 |      100 |     100 |     100 |                   
+----------------|---------|----------|---------|---------|-------------------
+
+$ corepack pnpm run build (exit_code=0)
+
+> oak-platform@0.1.0 build C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P1-010-Requirements-Traceability-Owner-qa-e2e-c9b0c9cc
+> node scripts/ci/run-and-capture.mjs --out reports/build/next-build.log -- corepack pnpm exec next build
+
+▲ Next.js 16.4.6 (Turbopack)
+✓ Running next.config.ts took 92ms
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 1587ms
+  Running TypeScript ...
+  Finished TypeScript in 4.0s ...
+  Collecting page data using 5 workers ...
+  Generating static pages using 5 workers (0/3) ...
+✓ Generating static pages using 5 workers (3/3) in 1550ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ƒ /api/health
+
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+$ corepack pnpm run security:sca (exit_code=0)
+
+> oak-platform@0.1.0 security:sca C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P1-010-Requirements-Traceability-Owner-qa-e2e-c9b0c9cc
+> corepack pnpm exec tsx scripts/security/run-sca.ts --report reports/security/sca-audit.json
+
+[SCA] PASS (high=0, critical=0, moderate=7, low=0) -> reports/security/sca-audit.json
+
+$ corepack pnpm run security:secrets (exit_code=0)
+
+> oak-platform@0.1.0 security:secrets C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P1-010-Requirements-Traceability-Owner-qa-e2e-c9b0c9cc
+> node scripts/security/secret-scan.mjs
+
+[SECRET_SCAN] PASS (files=209, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH) -> reports/security/secret-scan.json
