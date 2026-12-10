@@ -5,7 +5,8 @@
 - **Owner:** `arquitecto-seguridad`
 - **Reviewer independiente:** `auditor-no-funcional` (`!= arquitecto-seguridad`)
 - **Guardian:** `release-guardian`
-- **Baseline preservado (`G0` intacto):** `docs/security/THREAT_MODEL.md` (`v1.0`, `P0-006`), `docs/security/DATA_FLOW_MAP.md`, `docs/security/DATA_CLASSIFICATION_RETENTION.md`
+- **Baseline preservado (`G0` intacto en `THREAT_MODEL.md` / `DATA_FLOW_MAP.md`):** `docs/security/THREAT_MODEL.md` (`v1.0`, `P0-006`), `docs/security/DATA_FLOW_MAP.md`; `docs/security/DATA_CLASSIFICATION_RETENTION.md` alineado en §6.2 por `P1-MNT-02` (`SEC-CTRL-06`) con solicitud explícita de revalidación de continuidad `G0` a `release-guardian`.
+- **Actualización contractual auxiliar (`P1-MNT-02`):** `SEC-CTRL-01..03` y `SEC-CTRL-06..10` implementados en contrato para `PEER_REVIEW` (`auditor-no-funcional` / `release-guardian`); `SEC-CTRL-04`, `05`, `11`, `12`, `13` siguen abiertos hacia `P2-002`/`P2-010`/`P4-006`.
 - **Commit base auditado:** `195596b76c9ce1d7bfa2dc91b83865f1d3093607` (`P1-001..P1-009` `ACEPTADA`)
 - **Artefacto machine-readable complementario:** `docs/security/security-controls-audit.v1.json` (`version: "1.0.0"`)
 - **Fuentes normativas auditadas:** `AGENTS.md`, `QUALITY_GATES.md`, `.agents/rules/oak-security-data.md`, `ADR-003-auth-tenancy-and-integrations.md`, `DOMAIN_MODEL_AND_INVARIANTS.md`, `API_AND_EVENT_CONTRACTS.md`, `contracts/oak-api.v1.json`, `contracts/oak-events.v1.json`, `V1_SCOPE_AND_EXCLUSIONS.md`, `PERSONAS_AND_DATA_CATALOG.md`, `FUNCTIONAL_ACCEPTANCE_CRITERIA.md`, `INFORMATION_ARCHITECTURE_AND_ROUTES.md`, `PROTOTYPE_WALKTHROUGH.md`, `data/fixtures/schema.ts`
@@ -58,8 +59,7 @@ flowchart LR
 
 1. **`docs/architecture/contracts/oak-api.v1.json` (`OpenAPI 3.1.0`):**
    - Total exacto: **`51` paths**, **`56` operaciones** y **`96` esquemas** (`components.schemas`).
-   - Todas las **`56/56`** operaciones declaran `x-oak-slo.rateLimitPolicy`, pero únicamente **`20/56`** declaran respuesta `429` (`$ref #/components/responses/TooManyRequests`) y **`36/56`** la omiten (`SEC-CTRL-02`).
-   - La operación `cancelMyRegistration` (`POST /api/v1/registrations/{registrationId}/cancel`) declara `requestBody` (`CancelRegistrationRequest`), pero sus `responses` son `[200, 401, 403, 404, 409]`, omitiendo **`400`**, **`422`** y **`429`** (`SEC-CTRL-01`, hallazgo `P1-009-REV-01`).
+   - En el baseline `P1-011`, todas las **`56/56`** operaciones declaraban `x-oak-slo.rateLimitPolicy`, pero únicamente **`20/56`** declaraban respuesta `429` y **`36/56`** la omitían (`SEC-CTRL-02`), y `cancelMyRegistration` omitía `400`, `422` y `429` (`SEC-CTRL-01`). **Remediado en contrato (`P1-MNT-02` -> `PEER_REVIEW`):** **`56/56`** operaciones declaran `$ref #/components/responses/TooManyRequests` (`429` con `Retry-After`) y `cancelMyRegistration` incluye `$ref BadRequest` (`400`), `$ref UnprocessableEntity` (`422`) y `$ref TooManyRequests` (`429`).
    - La ruta `/pro/invitacion` expone únicamente método `POST` (`acceptOrganizationInvitationPost`) junto al endpoint REST `/api/v1/pro/invitations/accept` (`acceptOrganizationInvitation`), eliminando mutaciones por `GET`.
    - Auditoría de esquemas públicos y vista previa (`PublicEventSummary`, `PublicEventDetail`, `PublicCatalogSearchResponse`, `FavouriteListResponse`, `OrganizerEventPreview`): **`0` fugas** de claves privadas de `EventPrivateOps` (`internalNotes`, `privateOpsContactEmail`, `privateOpsPhone`, `commercialNotes`) ni de `document_type`/`document_number`.
    - `blocked_by_D1_09`: activo con `422 POLICY_LOCKED_BY_D1_09` en respuestas de error y bloqueos explícitos en esquemas/endpoints de perfil, participante, listado y CSV.
@@ -67,11 +67,11 @@ flowchart LR
    - Total exacto en `x-oak-event-catalog`: **`13` ítems** (`EVT-STRIPE-01..04` = `4`, `EVT-COM-01..02` = `2`, `EVT-AUD-01` = `1`, `CMD-COMP-01..05` = `5`, `AL-01..AL-06` = `1` ítem agrupado de `6` alertas operativas).
    - `PaymentStatus` restringido a enum cerrado de 5 estados (`CREATED`, `REQUIRES_ACTION`, `SUCCEEDED`, `FAILED`, `REFUNDED`); `LateSettlementRefundCompensationCommand` modela explícitamente `REFUND_PENDING` -> `REFUNDED` sin mutar `Payment(FAILED)`.
    - `AnonymizeParticipantBr01Command` (`CMD-COMP-05`) fija `clubOrTeam: null` y correo `@anon.oak.invalid`.
-   - Brechas menores detectadas en P3 de `P1-009` e incorporadas a `SEC-CTRL-*`: `AuditLogEntry.properties.metadataSafe.not.anyOf` (`18` claves actuales, faltan `5` alias PII -> `SEC-CTRL-07`) y `EVT-COM-02.actorRole` (`ORG_OWNER` únicamente -> añadir `ORG_MANAGER`, `SEC-CTRL-08`).
+   - Brechas P3 detectadas en `P1-009` (**remediadas en contrato `P1-MNT-02` -> `PEER_REVIEW`**): `AuditLogEntry.properties.metadataSafe.not.anyOf` ampliado de `18` a **`23`** llaves (`+5` alias PII: `dni`, `athleteEmail`, `participantEmail`, `participantName`, `emergency_contact`, `SEC-CTRL-07`) + requisito de scrubber recursivo en `P2-009`, y `EVT-COM-02.actorRole` actualizado a **`["ORG_OWNER", "ORG_MANAGER"]`** (`SEC-CTRL-08`).
 
-### 2.3 Desfase de Etiquetas Granulares `x-oak-slo.rateLimitPolicy` (`P1-009-REV-01` / `SEC-CTRL-03`)
+### 2.3 Desfase de Etiquetas Granulares `x-oak-slo.rateLimitPolicy` (`P1-009-REV-01` / `SEC-CTRL-03` — Cerrado en `P1-MNT-02`)
 
-`oak-api.v1.json` define **`23` etiquetas granulares** de rate limiting sobre las `56` operaciones, mientras que `API_AND_EVENT_CONTRACTS.md §3.3` documenta actualmente solo agrupaciones generales. En `P1-013` debe sincronizarse §3.3 con la tabla exacta verificada:
+En `P1-011`, `oak-api.v1.json` definía **`23` etiquetas granulares** de rate limiting sobre las `56` operaciones (`20` con `429` / `36` sin `429`), mientras `API_AND_EVENT_CONTRACTS.md §3.3` documentaba agrupaciones generales. En **`P1-MNT-02` (`PEER_REVIEW`)** se completó `429` `$ref TooManyRequests` en **`56/56`** operaciones y se sincronizó 1:1 la tabla de las `23` etiquetas en `API_AND_EVENT_CONTRACTS.md §3.3` (la tabla inferior conserva el desglose heredado de `P1-011` para trazabilidad):
 
 | Etiqueta `x-oak-slo.rateLimitPolicy` | Ops      | `429` actual | `429` faltante | Operaciones (`operationId`)                                                                                                                                                                                                                                      | Acción `SEC-CTRL`                           |
 | ------------------------------------ | -------- | ------------ | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
@@ -177,6 +177,25 @@ Ninguna de estas `13` acciones queda sin owner o sin gate verificable. Su cierre
 | **SEC-CTRL-11** | `P1-011-SQL-RLS`    | `HIGH` (`P1`)   | Blindaje SQL en migración inicial: `ENABLE` + `FORCE ROW LEVEL SECURITY` en `17` tablas, rol `oak_app_runtime` sin `BYPASSRLS` bajo `withRlsContext`, FK compuesta en `EventPrivateOps`, `REVOKE UPDATE/DELETE` en `AuditLog`/`ConsentRecord`, `CHECK (document_type IS NULL AND document_number IS NULL)` y `CHECK (reserved_count <= capacity_limit)`. | `backend-datos`        | **`P2-002`**     | `P2-006`, `P2-010`                     |
 | **SEC-CTRL-12** | `P1-011-APP-GUARD`  | `HIGH` (`P1`)   | Reglas ESLint bloqueando `supabase.from`/`pg` en `src/app` y `src/components`, confinamiento de `admin-client.ts`, `src/shared/env.ts` fail-closed (`sk_live_` sin `D3`, `OAK_ALLOW_DEMO_SEED` en `production`), validación `Origin`/`Host` CSRF y `Cache-Control: no-store` en rutas privadas.                                                          | `devops-release`       | **`P2-010`**     | `P2-001`, `P2-004`, `P2-005`           |
 | **SEC-CTRL-13** | `P1-011-RUNTIME-IO` | `HIGH` (`P1`)   | Verificación HMAC `stripe-signature` sobre `rawBody` antes de parsear, magic bytes + strip EXIF + bloqueo SVG en `EventMedia`, `SafeCsvCell` (`'`) + `AuditLog` en export CSV, `auth_time <= 15 min` en RGPD y MFA `aal2` + `reason` obligatorio en `/soporte`.                                                                                          | `backend-datos`        | **`P4-006`**     | `P4-012`, `P5-002`, `P5-008`, `P7-005` |
+
+### 6.1 Nota de Cierre Contractual y Trazabilidad (`P1-MNT-02` -> `PEER_REVIEW`)
+
+En la tarea auxiliar **`P1-MNT-02`** (`owner: arquitecto-seguridad`, `reviewer: auditor-no-funcional`, `guardian: release-guardian`) quedan **implementados en contrato (`CONTRACT_IMPLEMENTED_PEER_REVIEW` en `docs/security/security-controls-audit.v1.json`)** para revisión independiente antes/en `P1-013` los **`8`** controles contractuales asignados:
+
+- **`SEC-CTRL-01` (`P1-009-REV-01` HIGH):** `cancelMyRegistration` en `oak-api.v1.json` incluye `$ref BadRequest` (`400`), `$ref UnprocessableEntity` (`422`) y `$ref TooManyRequests` (`429`).
+- **`SEC-CTRL-02` (`P1-009-REV-01` MEDIUM):** **`56/56`** operaciones con `x-oak-slo.rateLimitPolicy` en `oak-api.v1.json` incluyen `429` `$ref #/components/responses/TooManyRequests` (`Retry-After`).
+- **`SEC-CTRL-03` (`P1-009-REV-01` MEDIUM):** `API_AND_EVENT_CONTRACTS.md §3.3` enumera en paridad `1:1` las **`23` etiquetas granulares** `x-oak-slo.rateLimitPolicy` sobre las `56` operaciones.
+- **`SEC-CTRL-06` (`P1-008-OBS-03` MEDIUM):** `DATA_CLASSIFICATION_RETENTION.md §6.2` queda alineado con `BR-01` (`club_or_team = NULL`, `email = deleted-<reg_id>@anon.oak.invalid`, `full_name = Participante Anonimizado`); al modificar un artefacto `P0-006`/`G0`, se solicita explícitamente **revalidación de continuidad `G0`** a `release-guardian` (DDL `P2-002` y test `P7-007` permanecen con `backend-datos`).
+- **`SEC-CTRL-07` (`P1-009-P3-01` MEDIUM):** `AuditLogEntry.properties.metadataSafe.not.anyOf` en `oak-events.v1.json` amplía a **`23` llaves** (`+5` alias PII: `dni`, `athleteEmail`, `participantEmail`, `participantName`, `emergency_contact`) y `API_AND_EVENT_CONTRACTS.md §8.2` fija el requisito obligatorio de scrubber recursivo profundo en `P2-009`.
+- **`SEC-CTRL-08` (`P1-009-P3-02` LOW):** `EVT-COM-02` (`ORGANIZER_BRIEFING`) en `oak-events.v1.json` declara explícitamente `actorRole: ["ORG_OWNER", "ORG_MANAGER"]` en paridad con `UC-COM-02/03`.
+- **`SEC-CTRL-09` (`P1-009-P3-03` MEDIUM):** `API_AND_EVENT_CONTRACTS.md §6–§7` y `oak-api.v1.json` (`x-oak-rbac.allowedRoles` / `deniedRoles`) congelan segregación estricta (`403` para `ADMIN` en endpoints personales de atleta/favoritos/trayectoria/`/pro`, explicitación de `"ADMIN"` en `48/56` `deniedRoles`, con `47/47` operaciones HTTP RBAC declarando `403` `$ref` y `processStripeWebhook` declarando `401 WEBHOOK_SIGNATURE_INVALID`).
+- **`SEC-CTRL-10` (`P1-009-P3-04` MEDIUM):** `SafeInternalReturnTo` endurecido en `oak-api.v1.json` (regex JSON Schema ECMA-262 válido) y `API_AND_EVENT_CONTRACTS.md §5.3` (pre-normalización `lowercase` sobre copias inspeccionadas, `decodeURIComponent` único estricto, rechazo de `%2F%2F`, `%252f%252f`, `HTTPS:`, `JAVASCRIPT:`, `/\`, CRLF, `?EMAIL=` y `?email%3Da` en `P2-004`, preservando `'/'` exacto y valores query válidos).
+
+Los **`5`** controles de implementación SQL/runtime permanecen en **`OPEN_ACTION_REQUIRED`** asignados sin cambios a sus fases objetivo:
+
+- **`P2-002` (`backend-datos`):** `SEC-CTRL-04` (índice único parcial `provider_payment_intent_id` con `AND status <> 'FAILED'`) y `SEC-CTRL-11` (`ENABLE` + `FORCE RLS` en `17` tablas, `oak_app_runtime`, `EventPrivateOps` FK compuesta, `REVOKE UPDATE/DELETE`, `CHECK` `blocked_by_D1_09` y aforo).
+- **`P2-010` (`devops-release`):** `SEC-CTRL-12` (ESLint UI->BD, confinamiento `admin-client.ts`, `env.ts` fail-closed, CSRF `Origin`/`Host` y `no-store`).
+- **`P4-006` (`backend-datos`):** `SEC-CTRL-05` (`charge.refunded` Rama B sin mutar `Payment(FAILED)`) y `SEC-CTRL-13` (HMAC `rawBody`, magic bytes + strip EXIF sin SVG en media, `SafeCsvCell`, re-auth `15 min` RGPD y MFA `aal2` + `reason` `/soporte`).
 
 ---
 

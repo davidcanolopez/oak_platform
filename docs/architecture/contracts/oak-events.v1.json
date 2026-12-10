@@ -153,7 +153,7 @@
       "eventType": "ORGANIZER_BRIEFING",
       "version": "1.0.0",
       "module": "communications",
-      "actorRole": "ORG_OWNER",
+      "actorRole": ["ORG_OWNER", "ORG_MANAGER"],
       "idempotencyKeyRule": "briefing:<batch_id>:<recipient_user_id>",
       "lockStrategy": "Exige previewDigest + confirmación explícita + membresía ACTIVE org; reintentos omiten destinatarios SENT",
       "schemaRef": "#/$defs/CommunicationOutboxRecord",
@@ -723,7 +723,12 @@
               { "required": ["refresh_token"] },
               { "required": ["stripeSignature"] },
               { "required": ["stripe_signature"] },
-              { "required": ["token"] }
+              { "required": ["token"] },
+              { "required": ["dni"] },
+              { "required": ["athleteEmail"] },
+              { "required": ["participantEmail"] },
+              { "required": ["participantName"] },
+              { "required": ["emergency_contact"] }
             ]
           }
         }

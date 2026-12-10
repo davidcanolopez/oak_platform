@@ -125,6 +125,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/TooManyRequests" },
           "503": { "$ref": "#/components/responses/ServiceUnavailable" }
         }
       }
@@ -414,7 +415,8 @@
             }
           },
           "401": { "$ref": "#/components/responses/Unauthorized" },
-          "403": { "$ref": "#/components/responses/Forbidden" }
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -461,7 +463,8 @@
                 "schema": { "$ref": "#/components/schemas/ActorSessionResponse" }
               }
             }
-          }
+          },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -544,7 +547,7 @@
         "x-oak-slo": { "p95Ms": 500, "rateLimitPolicy": "athlete-read-60rpm" },
         "x-oak-rbac": {
           "allowedRoles": ["ATHLETE", "ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS"],
+          "deniedRoles": ["ANONYMOUS", "ADMIN"],
           "tenantScope": "OWN_USER_ID",
           "mfaRequired": false,
           "rlsPolicy": "auth_uid_eq_user_id"
@@ -571,7 +574,8 @@
             }
           },
           "401": { "$ref": "#/components/responses/Unauthorized" },
-          "403": { "$ref": "#/components/responses/Forbidden" }
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       },
       "put": {
@@ -586,7 +590,7 @@
         "x-oak-slo": { "p95Ms": 500, "rateLimitPolicy": "athlete-write-20rpm" },
         "x-oak-rbac": {
           "allowedRoles": ["ATHLETE", "ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS"],
+          "deniedRoles": ["ANONYMOUS", "ADMIN"],
           "tenantScope": "OWN_USER_ID",
           "mfaRequired": false,
           "rlsPolicy": "auth_uid_eq_user_id"
@@ -642,7 +646,7 @@
         "x-oak-slo": { "p95Ms": 500, "rateLimitPolicy": "athlete-read-60rpm" },
         "x-oak-rbac": {
           "allowedRoles": ["ATHLETE", "ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS"],
+          "deniedRoles": ["ANONYMOUS", "ADMIN"],
           "tenantScope": "OWN_USER_ID",
           "mfaRequired": false,
           "rlsPolicy": "auth_uid_eq_user_id"
@@ -669,7 +673,8 @@
             }
           },
           "401": { "$ref": "#/components/responses/Unauthorized" },
-          "403": { "$ref": "#/components/responses/Forbidden" }
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       },
       "post": {
@@ -684,7 +689,7 @@
         "x-oak-slo": { "p95Ms": 500, "rateLimitPolicy": "athlete-write-20rpm" },
         "x-oak-rbac": {
           "allowedRoles": ["ATHLETE", "ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS"],
+          "deniedRoles": ["ANONYMOUS", "ADMIN"],
           "tenantScope": "OWN_USER_ID",
           "mfaRequired": false,
           "rlsPolicy": "auth_uid_eq_user_id_insert_only"
@@ -740,7 +745,7 @@
         "x-oak-slo": { "p95Ms": 500, "rateLimitPolicy": "gdpr-export-3rph-user" },
         "x-oak-rbac": {
           "allowedRoles": ["ATHLETE", "ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS"],
+          "deniedRoles": ["ANONYMOUS", "ADMIN"],
           "tenantScope": "OWN_USER_ID",
           "mfaRequired": false,
           "recentAuthMinutes": 15,
@@ -787,7 +792,7 @@
         "x-oak-slo": { "p95Ms": 500, "rateLimitPolicy": "gdpr-delete-2rph-user" },
         "x-oak-rbac": {
           "allowedRoles": ["ATHLETE", "ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS"],
+          "deniedRoles": ["ANONYMOUS", "ADMIN"],
           "tenantScope": "OWN_USER_ID",
           "mfaRequired": false,
           "recentAuthMinutes": 15,
@@ -962,7 +967,7 @@
         "x-oak-slo": { "p95Ms": 500, "rateLimitPolicy": "athlete-read-60rpm" },
         "x-oak-rbac": {
           "allowedRoles": ["ATHLETE", "ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS"],
+          "deniedRoles": ["ANONYMOUS", "ADMIN"],
           "tenantScope": "OWN_USER_ID",
           "mfaRequired": false,
           "rlsPolicy": "auth_uid_eq_user_id"
@@ -993,7 +998,9 @@
             }
           },
           "401": { "$ref": "#/components/responses/Unauthorized" },
-          "422": { "$ref": "#/components/responses/UnprocessableEntity" }
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -1008,7 +1015,7 @@
         "x-oak-slo": { "p95Ms": 500, "rateLimitPolicy": "athlete-write-30rpm" },
         "x-oak-rbac": {
           "allowedRoles": ["ATHLETE", "ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS"],
+          "deniedRoles": ["ANONYMOUS", "ADMIN"],
           "tenantScope": "OWN_USER_ID",
           "mfaRequired": false,
           "rlsPolicy": "auth_uid_eq_user_id_published_event_only"
@@ -1054,7 +1061,7 @@
         "x-oak-slo": { "p95Ms": 500, "rateLimitPolicy": "athlete-write-30rpm" },
         "x-oak-rbac": {
           "allowedRoles": ["ATHLETE", "ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS"],
+          "deniedRoles": ["ANONYMOUS", "ADMIN"],
           "tenantScope": "OWN_USER_ID",
           "mfaRequired": false,
           "rlsPolicy": "auth_uid_eq_user_id"
@@ -1085,7 +1092,8 @@
             }
           },
           "401": { "$ref": "#/components/responses/Unauthorized" },
-          "403": { "$ref": "#/components/responses/Forbidden" }
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -1100,7 +1108,7 @@
         "x-oak-slo": { "p95Ms": 500, "rateLimitPolicy": "athlete-read-60rpm" },
         "x-oak-rbac": {
           "allowedRoles": ["ATHLETE", "ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS"],
+          "deniedRoles": ["ANONYMOUS", "ADMIN"],
           "tenantScope": "OWN_USER_ID",
           "mfaRequired": false,
           "rlsPolicy": "auth_uid_eq_user_id_read_only"
@@ -1130,7 +1138,9 @@
             }
           },
           "401": { "$ref": "#/components/responses/Unauthorized" },
-          "422": { "$ref": "#/components/responses/UnprocessableEntity" }
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -1145,7 +1155,7 @@
         "x-oak-slo": { "p95Ms": 500, "rateLimitPolicy": "athlete-read-60rpm" },
         "x-oak-rbac": {
           "allowedRoles": ["ATHLETE", "ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS"],
+          "deniedRoles": ["ANONYMOUS", "ADMIN"],
           "tenantScope": "OWN_USER_ID",
           "mfaRequired": false,
           "rlsPolicy": "auth_uid_eq_user_id_read_only"
@@ -1175,7 +1185,9 @@
             }
           },
           "401": { "$ref": "#/components/responses/Unauthorized" },
-          "422": { "$ref": "#/components/responses/UnprocessableEntity" }
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -1192,7 +1204,7 @@
         "x-oak-slo": { "p95Ms": 500, "rateLimitPolicy": "registration-write-20rpm" },
         "x-oak-rbac": {
           "allowedRoles": ["ATHLETE", "ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS"],
+          "deniedRoles": ["ANONYMOUS", "ADMIN"],
           "tenantScope": "OWN_USER_ID",
           "mfaRequired": false,
           "rlsPolicy": "auth_uid_eq_user_id"
@@ -1250,7 +1262,7 @@
         "x-oak-slo": { "p95Ms": 500, "rateLimitPolicy": "athlete-read-60rpm" },
         "x-oak-rbac": {
           "allowedRoles": ["ATHLETE", "ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS"],
+          "deniedRoles": ["ANONYMOUS", "ADMIN"],
           "tenantScope": "OWN_REGISTRATION_USER_ID",
           "mfaRequired": false,
           "rlsPolicy": "auth_uid_eq_registration_user_id"
@@ -1282,7 +1294,8 @@
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" },
-          "410": { "$ref": "#/components/responses/GoneDraftOrInvitationExpired" }
+          "410": { "$ref": "#/components/responses/GoneDraftOrInvitationExpired" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -1297,7 +1310,7 @@
         "x-oak-slo": { "p95Ms": 500, "rateLimitPolicy": "registration-write-20rpm" },
         "x-oak-rbac": {
           "allowedRoles": ["ATHLETE", "ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS"],
+          "deniedRoles": ["ANONYMOUS", "ADMIN"],
           "tenantScope": "OWN_REGISTRATION_USER_ID",
           "mfaRequired": false,
           "rlsPolicy": "auth_uid_eq_registration_user_id"
@@ -1341,7 +1354,8 @@
           "404": { "$ref": "#/components/responses/NotFound" },
           "409": { "$ref": "#/components/responses/Conflict" },
           "410": { "$ref": "#/components/responses/GoneDraftOrInvitationExpired" },
-          "422": { "$ref": "#/components/responses/UnprocessableEntity" }
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -1358,7 +1372,7 @@
         "x-oak-slo": { "p95Ms": 500, "rateLimitPolicy": "registration-write-20rpm" },
         "x-oak-rbac": {
           "allowedRoles": ["ATHLETE", "ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS"],
+          "deniedRoles": ["ANONYMOUS", "ADMIN"],
           "tenantScope": "OWN_REGISTRATION_USER_ID",
           "mfaRequired": false,
           "rlsPolicy": "auth_uid_eq_registration_user_id"
@@ -1402,7 +1416,8 @@
           "404": { "$ref": "#/components/responses/NotFound" },
           "409": { "$ref": "#/components/responses/Conflict" },
           "410": { "$ref": "#/components/responses/GoneDraftOrInvitationExpired" },
-          "422": { "$ref": "#/components/responses/PolicyLockedOrValidationError" }
+          "422": { "$ref": "#/components/responses/PolicyLockedOrValidationError" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -1419,7 +1434,7 @@
         "x-oak-slo": { "p95Ms": 500, "rateLimitPolicy": "registration-write-20rpm" },
         "x-oak-rbac": {
           "allowedRoles": ["ATHLETE", "ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS"],
+          "deniedRoles": ["ANONYMOUS", "ADMIN"],
           "tenantScope": "OWN_REGISTRATION_USER_ID",
           "mfaRequired": false,
           "rlsPolicy": "auth_uid_eq_registration_user_id"
@@ -1463,7 +1478,8 @@
           "404": { "$ref": "#/components/responses/NotFound" },
           "409": { "$ref": "#/components/responses/Conflict" },
           "410": { "$ref": "#/components/responses/GoneDraftOrInvitationExpired" },
-          "422": { "$ref": "#/components/responses/UnprocessableEntity" }
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -1478,7 +1494,7 @@
         "x-oak-slo": { "p95Ms": 800, "rateLimitPolicy": "checkout-10rpm-user" },
         "x-oak-rbac": {
           "allowedRoles": ["ATHLETE", "ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS"],
+          "deniedRoles": ["ANONYMOUS", "ADMIN"],
           "tenantScope": "OWN_REGISTRATION_USER_ID",
           "mfaRequired": false,
           "rlsPolicy": "auth_uid_eq_registration_user_id_for_update"
@@ -1541,7 +1557,7 @@
         "x-oak-slo": { "p95Ms": 500, "rateLimitPolicy": "registration-write-20rpm" },
         "x-oak-rbac": {
           "allowedRoles": ["ATHLETE", "ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS"],
+          "deniedRoles": ["ANONYMOUS", "ADMIN"],
           "tenantScope": "OWN_REGISTRATION_USER_ID",
           "mfaRequired": false,
           "rlsPolicy": "auth_uid_eq_registration_user_id"
@@ -1579,10 +1595,13 @@
               }
             }
           },
+          "400": { "$ref": "#/components/responses/BadRequest" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" },
-          "409": { "$ref": "#/components/responses/Conflict" }
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -1600,7 +1619,7 @@
         "x-oak-slo": { "p95Ms": 2000, "rateLimitPolicy": "checkout-10rpm-user" },
         "x-oak-rbac": {
           "allowedRoles": ["ATHLETE", "ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS"],
+          "deniedRoles": ["ANONYMOUS", "ADMIN"],
           "tenantScope": "OWN_REGISTRATION_USER_ID",
           "mfaRequired": false,
           "rlsPolicy": "auth_uid_eq_registration_user_id_for_update"
@@ -1662,7 +1681,7 @@
         "x-oak-slo": { "p95Ms": 500, "rateLimitPolicy": "athlete-read-60rpm" },
         "x-oak-rbac": {
           "allowedRoles": ["ATHLETE", "ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS"],
+          "deniedRoles": ["ANONYMOUS", "ADMIN"],
           "tenantScope": "OWN_REGISTRATION_USER_ID",
           "mfaRequired": false,
           "rlsPolicy": "auth_uid_eq_registration_user_id"
@@ -1693,7 +1712,8 @@
           },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -1711,7 +1731,7 @@
         "x-oak-slo": { "p95Ms": 500, "rateLimitPolicy": "invite-accept-10rpm-ip" },
         "x-oak-rbac": {
           "allowedRoles": ["ATHLETE", "ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS"],
+          "deniedRoles": ["ANONYMOUS", "ADMIN"],
           "tenantScope": "INVITATION_TOKEN_SHA256_SINGLE_USE",
           "mfaRequired": false,
           "rlsPolicy": "constant_time_token_hash_tx_cleanup_email"
@@ -1772,7 +1792,7 @@
         "x-oak-slo": { "p95Ms": 500, "rateLimitPolicy": "invite-accept-10rpm-ip" },
         "x-oak-rbac": {
           "allowedRoles": ["ATHLETE", "ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS"],
+          "deniedRoles": ["ANONYMOUS", "ADMIN"],
           "tenantScope": "INVITATION_TOKEN_SHA256_SINGLE_USE",
           "mfaRequired": false,
           "rlsPolicy": "constant_time_token_hash_tx_cleanup_email"
@@ -1830,7 +1850,14 @@
         "x-oak-slo": { "p95Ms": 500, "rateLimitPolicy": "pro-read-60rpm" },
         "x-oak-rbac": {
           "allowedRoles": ["ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS", "ATHLETE", "INVITED", "REVOKED", "CROSS_TENANT_ORG"],
+          "deniedRoles": [
+            "ANONYMOUS",
+            "ATHLETE",
+            "ADMIN",
+            "INVITED",
+            "REVOKED",
+            "CROSS_TENANT_ORG"
+          ],
           "tenantScope": "ORGANIZATION_ID_ACTIVE_MEMBERSHIP",
           "mfaRequired": false,
           "rlsPolicy": "active_org_member_eq_organization_id"
@@ -1863,7 +1890,8 @@
           },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
-          "422": { "$ref": "#/components/responses/UnprocessableEntity" }
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -1883,6 +1911,7 @@
             "ATHLETE",
             "ORG_MANAGER",
             "ORG_VIEWER",
+            "ADMIN",
             "INVITED",
             "REVOKED",
             "CROSS_TENANT_ORG"
@@ -1928,7 +1957,8 @@
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "409": { "$ref": "#/components/responses/Conflict" },
-          "422": { "$ref": "#/components/responses/UnprocessableEntity" }
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -1948,6 +1978,7 @@
             "ATHLETE",
             "ORG_MANAGER",
             "ORG_VIEWER",
+            "ADMIN",
             "INVITED",
             "REVOKED",
             "CROSS_TENANT_ORG"
@@ -1985,7 +2016,8 @@
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" },
-          "409": { "$ref": "#/components/responses/Conflict" }
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -2005,6 +2037,7 @@
             "ATHLETE",
             "ORG_MANAGER",
             "ORG_VIEWER",
+            "ADMIN",
             "INVITED",
             "REVOKED",
             "CROSS_TENANT_ORG"
@@ -2052,7 +2085,8 @@
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "409": { "$ref": "#/components/responses/Conflict" },
-          "422": { "$ref": "#/components/responses/UnprocessableEntity" }
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -2067,7 +2101,14 @@
         "x-oak-slo": { "p95Ms": 500, "rateLimitPolicy": "pro-read-60rpm" },
         "x-oak-rbac": {
           "allowedRoles": ["ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS", "ATHLETE", "INVITED", "REVOKED", "CROSS_TENANT_ORG"],
+          "deniedRoles": [
+            "ANONYMOUS",
+            "ATHLETE",
+            "ADMIN",
+            "INVITED",
+            "REVOKED",
+            "CROSS_TENANT_ORG"
+          ],
           "tenantScope": "ORGANIZATION_ID_ACTIVE_MEMBERSHIP",
           "mfaRequired": false,
           "rlsPolicy": "active_org_member_eq_organization_id"
@@ -2097,7 +2138,8 @@
             }
           },
           "401": { "$ref": "#/components/responses/Unauthorized" },
-          "403": { "$ref": "#/components/responses/Forbidden" }
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -2112,7 +2154,14 @@
         "x-oak-slo": { "p95Ms": 500, "rateLimitPolicy": "pro-read-60rpm" },
         "x-oak-rbac": {
           "allowedRoles": ["ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS", "ATHLETE", "INVITED", "REVOKED", "CROSS_TENANT_ORG"],
+          "deniedRoles": [
+            "ANONYMOUS",
+            "ATHLETE",
+            "ADMIN",
+            "INVITED",
+            "REVOKED",
+            "CROSS_TENANT_ORG"
+          ],
           "tenantScope": "ORGANIZATION_ID_ACTIVE_MEMBERSHIP",
           "mfaRequired": false,
           "rlsPolicy": "active_org_member_eq_organization_id"
@@ -2146,7 +2195,8 @@
           },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
-          "422": { "$ref": "#/components/responses/UnprocessableEntity" }
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       },
       "post": {
@@ -2165,6 +2215,7 @@
             "ANONYMOUS",
             "ATHLETE",
             "ORG_VIEWER",
+            "ADMIN",
             "INVITED",
             "REVOKED",
             "CROSS_TENANT_ORG"
@@ -2210,7 +2261,8 @@
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "409": { "$ref": "#/components/responses/Conflict" },
-          "422": { "$ref": "#/components/responses/UnprocessableEntity" }
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -2227,7 +2279,14 @@
         "x-oak-slo": { "p95Ms": 500, "rateLimitPolicy": "pro-read-60rpm" },
         "x-oak-rbac": {
           "allowedRoles": ["ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS", "ATHLETE", "INVITED", "REVOKED", "CROSS_TENANT_ORG"],
+          "deniedRoles": [
+            "ANONYMOUS",
+            "ATHLETE",
+            "ADMIN",
+            "INVITED",
+            "REVOKED",
+            "CROSS_TENANT_ORG"
+          ],
           "tenantScope": "EVENT_OWNING_ORG_ACTIVE_MEMBERSHIP",
           "mfaRequired": false,
           "rlsPolicy": "event_and_event_private_ops_force_rls"
@@ -2258,7 +2317,8 @@
           },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       },
       "patch": {
@@ -2277,6 +2337,7 @@
             "ANONYMOUS",
             "ATHLETE",
             "ORG_VIEWER",
+            "ADMIN",
             "INVITED",
             "REVOKED",
             "CROSS_TENANT_ORG"
@@ -2323,7 +2384,8 @@
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "409": { "$ref": "#/components/responses/Conflict" },
-          "422": { "$ref": "#/components/responses/UnprocessableEntity" }
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -2340,7 +2402,14 @@
         "x-oak-slo": { "p95Ms": 500, "rateLimitPolicy": "pro-read-60rpm" },
         "x-oak-rbac": {
           "allowedRoles": ["ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS", "ATHLETE", "INVITED", "REVOKED", "CROSS_TENANT_ORG"],
+          "deniedRoles": [
+            "ANONYMOUS",
+            "ATHLETE",
+            "ADMIN",
+            "INVITED",
+            "REVOKED",
+            "CROSS_TENANT_ORG"
+          ],
           "tenantScope": "EVENT_OWNING_ORG_ACTIVE_MEMBERSHIP",
           "mfaRequired": false,
           "rlsPolicy": "active_org_member_eq_event_org_never_loads_private_ops"
@@ -2371,7 +2440,8 @@
           },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -2392,6 +2462,7 @@
             "ANONYMOUS",
             "ATHLETE",
             "ORG_VIEWER",
+            "ADMIN",
             "INVITED",
             "REVOKED",
             "CROSS_TENANT_ORG"
@@ -2439,7 +2510,8 @@
           "404": { "$ref": "#/components/responses/NotFound" },
           "413": { "$ref": "#/components/responses/PayloadTooLarge" },
           "415": { "$ref": "#/components/responses/UnsupportedMediaType" },
-          "422": { "$ref": "#/components/responses/UnprocessableEntity" }
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -2458,6 +2530,7 @@
             "ANONYMOUS",
             "ATHLETE",
             "ORG_VIEWER",
+            "ADMIN",
             "INVITED",
             "REVOKED",
             "CROSS_TENANT_ORG"
@@ -2495,7 +2568,8 @@
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "409": { "$ref": "#/components/responses/Conflict" },
-          "422": { "$ref": "#/components/responses/ChecklistIncompleteUnprocessable" }
+          "422": { "$ref": "#/components/responses/ChecklistIncompleteUnprocessable" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -2514,6 +2588,7 @@
             "ANONYMOUS",
             "ATHLETE",
             "ORG_VIEWER",
+            "ADMIN",
             "INVITED",
             "REVOKED",
             "CROSS_TENANT_ORG"
@@ -2550,7 +2625,8 @@
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" },
-          "409": { "$ref": "#/components/responses/Conflict" }
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -2569,6 +2645,7 @@
             "ANONYMOUS",
             "ATHLETE",
             "ORG_VIEWER",
+            "ADMIN",
             "INVITED",
             "REVOKED",
             "CROSS_TENANT_ORG"
@@ -2605,7 +2682,8 @@
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" },
-          "409": { "$ref": "#/components/responses/Conflict" }
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -2624,6 +2702,7 @@
             "ANONYMOUS",
             "ATHLETE",
             "ORG_VIEWER",
+            "ADMIN",
             "INVITED",
             "REVOKED",
             "CROSS_TENANT_ORG"
@@ -2660,7 +2739,8 @@
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" },
-          "409": { "$ref": "#/components/responses/Conflict" }
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -2681,6 +2761,7 @@
             "ANONYMOUS",
             "ATHLETE",
             "ORG_VIEWER",
+            "ADMIN",
             "INVITED",
             "REVOKED",
             "CROSS_TENANT_ORG"
@@ -2727,7 +2808,8 @@
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "409": { "$ref": "#/components/responses/Conflict" },
-          "422": { "$ref": "#/components/responses/UnprocessableEntity" }
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -2744,7 +2826,14 @@
         "x-oak-slo": { "p95Ms": 500, "rateLimitPolicy": "pro-read-60rpm" },
         "x-oak-rbac": {
           "allowedRoles": ["ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS", "ATHLETE", "INVITED", "REVOKED", "CROSS_TENANT_ORG"],
+          "deniedRoles": [
+            "ANONYMOUS",
+            "ATHLETE",
+            "ADMIN",
+            "INVITED",
+            "REVOKED",
+            "CROSS_TENANT_ORG"
+          ],
           "tenantScope": "EVENT_OWNING_ORG_ACTIVE_MEMBERSHIP",
           "mfaRequired": false,
           "rlsPolicy": "active_org_member_eq_event_org"
@@ -2781,7 +2870,8 @@
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" },
-          "422": { "$ref": "#/components/responses/UnprocessableEntity" }
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -2802,6 +2892,7 @@
             "ANONYMOUS",
             "ATHLETE",
             "ORG_VIEWER",
+            "ADMIN",
             "INVITED",
             "REVOKED",
             "CROSS_TENANT_ORG"
@@ -2858,7 +2949,14 @@
         "x-oak-slo": { "p95Ms": 500, "rateLimitPolicy": "pro-read-60rpm" },
         "x-oak-rbac": {
           "allowedRoles": ["ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS", "ATHLETE", "INVITED", "REVOKED", "CROSS_TENANT_ORG"],
+          "deniedRoles": [
+            "ANONYMOUS",
+            "ATHLETE",
+            "ADMIN",
+            "INVITED",
+            "REVOKED",
+            "CROSS_TENANT_ORG"
+          ],
           "tenantScope": "EVENT_OWNING_ORG_ACTIVE_MEMBERSHIP",
           "mfaRequired": false,
           "rlsPolicy": "active_org_member_eq_event_org"
@@ -2890,7 +2988,8 @@
           },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -2905,7 +3004,14 @@
         "x-oak-slo": { "p95Ms": 500, "rateLimitPolicy": "pro-read-60rpm" },
         "x-oak-rbac": {
           "allowedRoles": ["ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS", "ATHLETE", "INVITED", "REVOKED", "CROSS_TENANT_ORG"],
+          "deniedRoles": [
+            "ANONYMOUS",
+            "ATHLETE",
+            "ADMIN",
+            "INVITED",
+            "REVOKED",
+            "CROSS_TENANT_ORG"
+          ],
           "tenantScope": "EVENT_OWNING_ORG_ACTIVE_MEMBERSHIP",
           "mfaRequired": false,
           "rlsPolicy": "active_org_member_eq_event_org_read_only"
@@ -2939,7 +3045,8 @@
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" },
-          "422": { "$ref": "#/components/responses/UnprocessableEntity" }
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -2954,7 +3061,14 @@
         "x-oak-slo": { "p95Ms": 500, "rateLimitPolicy": "pro-read-60rpm" },
         "x-oak-rbac": {
           "allowedRoles": ["ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"],
-          "deniedRoles": ["ANONYMOUS", "ATHLETE", "INVITED", "REVOKED", "CROSS_TENANT_ORG"],
+          "deniedRoles": [
+            "ANONYMOUS",
+            "ATHLETE",
+            "ADMIN",
+            "INVITED",
+            "REVOKED",
+            "CROSS_TENANT_ORG"
+          ],
           "tenantScope": "EVENT_OWNING_ORG_ACTIVE_MEMBERSHIP",
           "mfaRequired": false,
           "rlsPolicy": "active_org_member_eq_event_org"
@@ -2988,7 +3102,8 @@
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" },
-          "422": { "$ref": "#/components/responses/UnprocessableEntity" }
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -3009,6 +3124,7 @@
             "ANONYMOUS",
             "ATHLETE",
             "ORG_VIEWER",
+            "ADMIN",
             "INVITED",
             "REVOKED",
             "CROSS_TENANT_ORG"
@@ -3054,7 +3170,8 @@
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" },
-          "422": { "$ref": "#/components/responses/UnprocessableEntity" }
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -3073,6 +3190,7 @@
             "ANONYMOUS",
             "ATHLETE",
             "ORG_VIEWER",
+            "ADMIN",
             "INVITED",
             "REVOKED",
             "CROSS_TENANT_ORG"
@@ -3140,6 +3258,7 @@
             "ANONYMOUS",
             "ATHLETE",
             "ORG_VIEWER",
+            "ADMIN",
             "INVITED",
             "REVOKED",
             "CROSS_TENANT_ORG"
@@ -3899,14 +4018,23 @@
         "type": "string",
         "minLength": 1,
         "maxLength": 512,
-        "description": "Ruta interna segura de mismo origen validada tras una sola decodificación URL (fail-closed a /mis-retos). Acepta exactamente '/' o rutas internas permitidas sin esquemas externos, //, \\, .., @, bucles auth ni PII.",
+        "description": "Ruta interna segura de mismo origen validada con normalización lowercase previa sobre copias inspeccionadas y una sola decodificación URL (fail-closed a /mis-retos). Acepta exactamente '/' o rutas internas permitidas rechazando %2F%2F, %252f%252f, esquemas mixtos (HTTPS:, JAVASCRIPT:), //, /\\, .., @, CRLF, bucles auth y parámetros PII (?EMAIL=, ?email%3Da tras singleDecodeOnly), preservando valores query válidos (p. ej. nivel=MEDIO).",
+        "x-oak-runtime-validation": {
+          "ruleId": "SEC-CTRL-10",
+          "preNormalizeLowercaseInspectionCopies": true,
+          "singleDecodeOnly": true,
+          "rejectDoubleEncoding": true,
+          "preserveExactRootSlash": true,
+          "preserveValidQueryValues": true,
+          "fallbackDefault": "/mis-retos"
+        },
         "allOf": [
           {
             "pattern": "^(\\/|\\/(explorar(\\?[^\\\\\\r\\n@]*)?|retos\\/[a-z0-9]+(?:-[a-z0-9]+)*(\\?intent=fav)?|inscripciones\\/[0-9a-fA-F-]{36}\\/(modalidad|datos|revision|pago|resultado)(\\?[^\\\\\\r\\n@]*)?|mis-retos(\\/favoritos)?(\\?[^\\\\\\r\\n@]*)?|trayectoria(\\?[^\\\\\\r\\n@]*)?|perfil(\\?[^\\\\\\r\\n@]*)?|pro(\\/eventos(\\/nuevo|\\/[0-9a-fA-F-]{36}(\\/(participantes|comunicaciones|analitica))?)?)?(\\?[^\\\\\\r\\n@]*)?|soporte))$"
           },
           {
             "not": {
-              "pattern": "(^\\/\\/|\\\\|\\.\\.|@|https?:|javascript:|data:|vbscript:|mailto:|%2f%2f|%5c|%0d|%0a|(?:^|[?&])(email|dni|phone|token)=)"
+              "pattern": "(\\/\\/|\\\\|\\.\\.|@|[Hh][Tt][Tt][Pp][Ss]?(?::|%3[Aa])|[Jj][Aa][Vv][Aa][Ss][Cc][Rr][Ii][Pp][Tt](?::|%3[Aa])|[Dd][Aa][Tt][Aa](?::|%3[Aa])|[Vv][Bb][Ss][Cc][Rr][Ii][Pp][Tt](?::|%3[Aa])|[Mm][Aa][Ii][Ll][Tt][Oo](?::|%3[Aa])|%2[Ff]%2[Ff]|%25|%5[Cc]|%0[0-9a-fA-F]|%1[0-9a-fA-F]|%7[Ff]|[\\x00-\\x1f\\x7f]|(?:^|[?&])(?:[Ee][Mm][Aa][Ii][Ll]|[Dd][Nn][Ii]|[Pp][Hh][Oo][Nn][Ee]|[Tt][Oo][Kk][Ee][Nn]|[Tt][Ee][Ll][Ee][Ff][Oo][Nn][Oo]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd])(?:=|%3[Dd])|^\\/(?:[Ee][Nn][Tt][Rr][Aa][Rr]|[Rr][Ee][Gg][Ii][Ss][Tt][Rr][Oo]|[Rr][Ee][Cc][Uu][Pp][Ee][Rr][Aa][Rr]-[Aa][Cc][Cc][Ee][Ss][Oo]|[Aa][Pp][Ii](?:\\/|\\?|$)))"
             }
           }
         ],
