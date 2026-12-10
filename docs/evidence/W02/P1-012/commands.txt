@@ -1,0 +1,133 @@
+# Registro reproducible de comandos y verificaciones — P1-012 (Puerta D1)
+# Rama: feat/p1-012-d1-approval (base master @ 81a0a6f9450224cfefce1af85656bab0ba04600f)
+# Shell de referencia: Windows PowerShell / Node v24.16.0 / pnpm v10.34.9
+
+## 1. Creación de rama aislada e instalación congelada
+
+git checkout -b feat/p1-012-d1-approval 81a0a6f9450224cfefce1af85656bab0ba04600f
+# => exit 0 | Switched to a new branch 'feat/p1-012-d1-approval'
+
+corepack pnpm install --frozen-lockfile
+# => exit 0 | Packages: +1070 (reused 1070, downloaded 0), Done using pnpm v10.34.9
+
+## 2. Normalización Prettier en nuevos Markdown y checks del repositorio (post-última edición)
+
+corepack pnpm exec prettier --check --ignore-path .gitignore docs/agentic/packets/P1-012.md docs/evidence/W02/P1-012/summary.md docs/evidence/W02/P1-012/approvals.md
+# => exit 0 | All matched files use Prettier code style!
+
+corepack pnpm run format:check
+# => exit 0 | reports/static/prettier.log: All matched files use Prettier code style!
+
+corepack pnpm run lint
+# => exit 0 | reports/static/eslint.json: 20 files, 0 errors, 0 warnings
+
+corepack pnpm run typecheck
+# => exit 0 | reports/static/tsc.log: tsc --noEmit 0 errors
+
+corepack pnpm run test:unit
+# => exit 0 | reports/unit/junit.xml: 5 test files passed, 32/32 tests passed
+
+corepack pnpm run build
+# => exit 0 | reports/build/next-build.log: Next.js 16.4.6 (Turbopack), routes /, /_not-found, /api/health
+
+corepack pnpm run security:sca
+# => exit 0 | reports/security/sca-audit.json: [SCA] PASS (high=0, critical=0, moderate=13, low=1)
+
+corepack pnpm run security:secrets
+# => exit 0 | reports/security/secret-scan.json: [SECRET_SCAN] PASS (files=219, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH)
+
+## 3. Verificación programática read-only: sites/** SHA-256 (19/19), LF sin BOM, 0 BANNED_DECK_TERMS, 0 PII/.invalid y Fases 0 y 2..8 intactas
+
+@'
+import fs from "node:fs";
+import crypto from "node:crypto";
+import assert from "node:assert/strict";
+import { execSync } from "node:child_process";
+import { assertNoBannedMockData } from "./data/fixtures/schema.ts";
+
+const allowed = [
+  "docs/agentic/DECISION_LOG.md",
+  "docs/agentic/TASK_BOARD.md",
+  "docs/agentic/packets/P1-012.md",
+  "docs/evidence/W02/P1-012/summary.md",
+  "docs/evidence/W02/P1-012/commands.txt",
+  "docs/evidence/W02/P1-012/approvals.md",
+];
+
+// 3.1 LF sin BOM, assertNoBannedMockData(), 0 PII / solo .invalid y 0 placeholders
+const secretRegexes = [
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
+  /\b(?:sk|pk|rk)_live_[A-Za-z0-9]{8,}\b/,
+  /\b(?:sk_test|rk_test|whsec)_[A-Za-z0-9]{8,}\b/,
+  /\bsbp_[A-Za-z0-9_]{16,}\b/,
+  /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\./,
+];
+for (const f of allowed) {
+  const buf = fs.readFileSync(f);
+  assert.equal(buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf, false, `BOM en ${f}`);
+  const txt = buf.toString("utf8");
+  assert.equal(txt.includes("\r"), false, `CRLF en ${f}`);
+  assertNoBannedMockData(txt);
+  const emails = txt.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) ?? [];
+  const bad = emails.filter((e) => !e.toLowerCase().endsWith(".invalid"));
+  assert.deepEqual(bad, [], `Email no .invalid en ${f}: ${bad.join(", ")}`);
+  for (const rx of secretRegexes) {
+    assert.equal(rx.test(txt), false, `Patron secreto en ${f}`);
+  }
+}
+
+// 3.2 DECISION_LOG.md y TASK_BOARD.md (Fases 0 y 2..8 intactas)
+const dlog = fs.readFileSync("docs/agentic/DECISION_LOG.md", "utf8");
+assert.ok(dlog.includes("| D1 | Brand and UX contract |"));
+assert.ok(dlog.includes("| APPROVED | User (David) | 2026-12-04 |"));
+for (const id of [
+  "D1-01", "D1-02", "D1-03", "D1-04", "D1-05", "D1-06", "D1-07",
+  "D1-08", "D1-09", "D1-10", "D1-11", "D1-12", "D1-13", "D1-14",
+]) {
+  assert.ok(dlog.includes(id), `Falta ${id} en DECISION_LOG.md`);
+}
+
+const baseBoard = execSync("git show 81a0a6f9450224cfefce1af85656bab0ba04600f:docs/agentic/TASK_BOARD.md", { encoding: "utf8" });
+const currBoard = fs.readFileSync("docs/agentic/TASK_BOARD.md", "utf8");
+const m0 = "### Fase 0. Bootstrap y control de ejecución";
+const m1 = "### Fase 1. Contrato de producto, marca y arquitectura";
+const m2 = "### Fase 2. Fundaciones técnicas e identidad";
+assert.equal(
+  currBoard.slice(currBoard.indexOf(m0), currBoard.indexOf(m1)),
+  baseBoard.slice(baseBoard.indexOf(m0), baseBoard.indexOf(m1)),
+  "Fase 0 modificada"
+);
+assert.equal(
+  currBoard.slice(currBoard.indexOf(m2)),
+  baseBoard.slice(baseBoard.indexOf(m2)),
+  "Fases 2..8 modificadas"
+);
+
+// 3.3 sites/** SHA-256 (19/19 MATCH contra docs/evidence/W01/P0-001/sha256-sites.txt)
+const shaLines = fs.readFileSync("docs/evidence/W01/P0-001/sha256-sites.txt", "utf8")
+  .split("\n").map((l) => l.trim()).filter((l) => l.startsWith("MATCH "));
+assert.equal(shaLines.length, 19);
+let matched = 0;
+for (const line of shaLines) {
+  const m = line.match(/^MATCH\s+([0-9A-Fa-f]{64})\s+\d+\s+(.+)$/);
+  assert.ok(m);
+  const actual = crypto.createHash("sha256").update(fs.readFileSync(m[2].replace(/\\/g, "/"))).digest("hex");
+  assert.equal(actual, m[1].toLowerCase(), `SHA-256 mismatch en ${m[2]}`);
+  matched++;
+}
+
+console.log(JSON.stringify({ status: "PASS", filesChecked: allowed.length, crlfBom: 0, bannedTerms: 0, nonInvalidEmails: 0, phases0And2To8Intact: true, sitesMatch: `${matched}/19` }));
+'@ | corepack pnpm exec tsx -
+# => exit 0 | {"status":"PASS","filesChecked":6,"crlfBom":0,"bannedTerms":0,"nonInvalidEmails":0,"phases0And2To8Intact":true,"sitesMatch":"19/19"}
+
+## 4. Commit, push y apertura de PR hacia master (sin fusionar)
+
+git status --short
+git diff --name-only 81a0a6f9450224cfefce1af85656bab0ba04600f
+git add docs/agentic/DECISION_LOG.md docs/agentic/TASK_BOARD.md docs/agentic/packets/P1-012.md docs/evidence/W02/P1-012/summary.md docs/evidence/W02/P1-012/commands.txt docs/evidence/W02/P1-012/approvals.md
+git commit -m "docs(P1-012): record user Gate D1 approval (2026-12-04)"
+git rev-parse HEAD
+git push -u origin feat/p1-012-d1-approval
+gh pr create --base master --head feat/p1-012-d1-approval --title "docs(P1-012): record user Gate D1 approval" --body "..."
+gh pr checks --watch
+
