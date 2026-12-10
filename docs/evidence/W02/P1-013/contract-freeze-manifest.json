@@ -1,0 +1,805 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "schemaVersion": "1.0.0",
+  "freezeId": "CONTRACT_FREEZE_V1",
+  "taskId": "P1-013",
+  "title": "Congelar Product + Brand + Architecture Contract V1",
+  "status": "PEER_REVIEW",
+  "owner": "release-guardian",
+  "reviewer": "auditor-no-funcional",
+  "branch": "feat/p1-013-contract-freeze",
+  "baseBranch": "master",
+  "baseSha": "8793e30d2608cc23bebf7b5be12f88aa06c1646b",
+  "frozenDateUtc": "2026-12-10",
+  "governanceBaseline": {
+    "d0": {
+      "status": "APPROVED",
+      "approvedBy": "User (David)",
+      "date": "2026-11-20",
+      "favouritesIncluded": true,
+      "exclusionsCount": 15,
+      "stripeMode": "test"
+    },
+    "d1": {
+      "status": "APPROVED",
+      "approvedBy": "User (David)",
+      "date": "2026-12-04",
+      "validatedItems": "D1-01..D1-14",
+      "taskId": "P1-012",
+      "prNumber": 20,
+      "mergeSha": "73af501d5ab8016e377469df730a471b315d4565"
+    },
+    "g0": {
+      "status": "PASS",
+      "initialVerifiedDate": "2026-11-20",
+      "initialMasterSha": "5f80ec76942f5073597d43b3e22ec0d8dd384c0f",
+      "continuityRevalidatedDate": "2026-12-10",
+      "continuityMasterSha": "8793e30d2608cc23bebf7b5be12f88aa06c1646b",
+      "continuityTrigger": "P1-MNT-02 SEC-CTRL-06 (DATA_CLASSIFICATION_RETENTION.md §6.2)",
+      "requirementsPassed": "14/14",
+      "activeBaselineScriptsPassed": "9/9",
+      "futureFailClosedScripts": "21/21",
+      "sitesImmutableMatched": "19/19"
+    },
+    "phase1AcceptedTasks": [
+      {
+        "taskId": "P1-001",
+        "commitSha": "9a5d8ac9765f0364dada5cb7d123c98ff5ce1ae4",
+        "prNumber": 6,
+        "mergeSha": "db0bfd9499cb32817e1b7a19fb2a76859a520f38"
+      },
+      {
+        "taskId": "P1-002",
+        "commitSha": "f800dee8a088effaee8289404e7211952bdb6612",
+        "prNumber": 8,
+        "mergeSha": "cdebd34cc0674f26e8d868437003862b88fb07dd"
+      },
+      {
+        "taskId": "P1-003",
+        "commitSha": "e172db0929482cf83b1078942f1e7f262bb260ec",
+        "prNumber": 10,
+        "mergeSha": "07915003f52af1607353d9b629cdefbfeba118f3"
+      },
+      {
+        "taskId": "P1-004",
+        "commitSha": "ac9201d5e53fe306241f896a0317dec7629f3cf4",
+        "prNumber": 9,
+        "mergeSha": "3551da0201e3c9f42a6c5717058f999229516545"
+      },
+      {
+        "taskId": "P1-005",
+        "commitSha": "69bfb063d1627297f8d48a2982622d60f9c9f510",
+        "prNumber": 7,
+        "mergeSha": "1a22dacb468d141d0e0707540be2d02abda743df"
+      },
+      {
+        "taskId": "P1-006",
+        "commitSha": "54539457b264d75b04c3e78815c62794bd5ac4d8",
+        "prNumber": 11,
+        "mergeSha": "b94307ea0f251fd8696f66941dd87aa16272dd7a"
+      },
+      {
+        "taskId": "P1-007",
+        "commitSha": "0e57c2e31f5f94ffe3af47855172ff8f90854c1f",
+        "prNumber": 13,
+        "mergeSha": "5beccb1ccac20dea0011e128ddd836ced4bd8be8"
+      },
+      {
+        "taskId": "P1-008",
+        "commitSha": "e599dd3b7c016ea75a8f7e49db6fafb2f0e2ab6c",
+        "prNumber": 12,
+        "mergeSha": "5dd0d3a7bbdc98a4f35be99b4738985eeb541c27"
+      },
+      {
+        "taskId": "P1-009",
+        "commitSha": "42ddfb7c4811db8f730e69d04d6989b4a0c40433",
+        "prNumber": 14,
+        "mergeSha": "195596b76c9ce1d7bfa2dc91b83865f1d3093607"
+      },
+      {
+        "taskId": "P1-010",
+        "commitSha": "5ce16e00dc58a1145e3798f6080e1e1cbd99e933",
+        "prNumber": 16,
+        "mergeSha": "7c9c620e1229a4cb6983bed8c684b23b490f8b89"
+      },
+      {
+        "taskId": "P1-011",
+        "commitSha": "44dae19a21ca78ea419f60379554101f9f12c0c6",
+        "prNumber": 15,
+        "mergeSha": "c0daf796113a898d412536a78092d494bea5c341"
+      },
+      {
+        "taskId": "P1-012",
+        "commitSha": "7232b1396ae1e32b61082840bed4ad53c4d951e8",
+        "prNumber": 20,
+        "mergeSha": "73af501d5ab8016e377469df730a471b315d4565"
+      },
+      {
+        "taskId": "P1-MNT-01",
+        "commitSha": "99e7a50c17e688d0496ba84ddafcb9ad5c19f9c9",
+        "prNumber": 17,
+        "mergeSha": "0ca50faae51fb5af38ccacd6a3b944b9468575e2"
+      },
+      {
+        "taskId": "P1-MNT-02",
+        "commitSha": "f5a1429d38679220368781485b1b016a273a0f1e",
+        "prNumber": 19,
+        "mergeSha": "8793e30d2608cc23bebf7b5be12f88aa06c1646b"
+      }
+    ],
+    "freezeTask": {
+      "taskId": "P1-013",
+      "status": "PEER_REVIEW",
+      "owner": "release-guardian",
+      "reviewer": "auditor-no-funcional",
+      "phase2UnlockCondition": "PEER_REVIEW PASS de auditor-no-funcional y merge a master"
+    }
+  },
+  "ratifications": {
+    "requirementsMatrixSection1_1": {
+      "ratifiedBy": "release-guardian",
+      "sourceDocument": "docs/qa/REQUIREMENTS_TO_TESTS_MATRIX.md",
+      "section": "1.1",
+      "nfrEquivalenceMapping": [
+        {
+          "matrixNfr": "NFR-01",
+          "baselineNfrs": ["Baseline NFR-01", "Baseline NFR-02"],
+          "priority": "P0"
+        },
+        {
+          "matrixNfr": "NFR-02",
+          "baselineNfrs": ["Baseline NFR-09"],
+          "priority": "P0"
+        },
+        {
+          "matrixNfr": "NFR-03",
+          "baselineNfrs": ["Baseline NFR-04"],
+          "priority": "P0"
+        },
+        {
+          "matrixNfr": "NFR-04",
+          "baselineNfrs": ["Baseline NFR-04"],
+          "priority": "P0"
+        },
+        {
+          "matrixNfr": "NFR-05",
+          "baselineNfrs": ["Baseline NFR-04"],
+          "priority": "P0"
+        },
+        {
+          "matrixNfr": "NFR-06",
+          "baselineNfrs": ["Baseline NFR-05"],
+          "priority": "P0"
+        },
+        {
+          "matrixNfr": "NFR-07",
+          "baselineNfrs": ["Baseline NFR-08"],
+          "priority": "P0"
+        },
+        {
+          "matrixNfr": "NFR-08",
+          "baselineNfrs": ["Baseline NFR-03"],
+          "priority": "P0"
+        },
+        {
+          "matrixNfr": "NFR-09",
+          "baselineNfrs": ["Baseline NFR-06", "Baseline NFR-07"],
+          "priority": "P1"
+        },
+        {
+          "matrixNfr": "NFR-10",
+          "baselineNfrs": ["Baseline NFR-08"],
+          "priority": "P0"
+        }
+      ],
+      "acPriorityRatifications": [
+        {
+          "id": "AC-J05-03",
+          "templatePriority": "P1",
+          "ratifiedPriority": "P0",
+          "normativeSources": [
+            "REQUIREMENTS_BASELINE.md",
+            "V1_SCOPE_AND_EXCLUSIONS.md",
+            "FUNCTIONAL_ACCEPTANCE_CRITERIA.md"
+          ]
+        },
+        {
+          "id": "AC-J03-05",
+          "templatePriority": "P0",
+          "ratifiedPriority": "P1",
+          "normativeSources": [
+            "REQUIREMENTS_BASELINE.md",
+            "V1_SCOPE_AND_EXCLUSIONS.md",
+            "FUNCTIONAL_ACCEPTANCE_CRITERIA.md"
+          ]
+        },
+        {
+          "id": "AC-J04-03",
+          "templatePriority": "P0",
+          "ratifiedPriority": "P1",
+          "normativeSources": [
+            "REQUIREMENTS_BASELINE.md",
+            "V1_SCOPE_AND_EXCLUSIONS.md",
+            "FUNCTIONAL_ACCEPTANCE_CRITERIA.md"
+          ]
+        }
+      ]
+    },
+    "securityControlsClosure": {
+      "remediatedInTask": "P1-MNT-02",
+      "remediatedMergeSha": "8793e30d2608cc23bebf7b5be12f88aa06c1646b",
+      "closedStatusInAudit": "CLOSED_AT_P1_013",
+      "closedControls": [
+        {
+          "id": "SEC-CTRL-01",
+          "severity": "HIGH",
+          "downstreamGates": ["P2-010", "P4-002"]
+        },
+        {
+          "id": "SEC-CTRL-02",
+          "severity": "MEDIUM",
+          "downstreamGates": ["P2-010"]
+        },
+        {
+          "id": "SEC-CTRL-03",
+          "severity": "MEDIUM",
+          "downstreamGates": ["P2-010"]
+        },
+        {
+          "id": "SEC-CTRL-06",
+          "severity": "MEDIUM",
+          "downstreamGates": ["P2-002", "P7-007"]
+        },
+        {
+          "id": "SEC-CTRL-07",
+          "severity": "MEDIUM",
+          "downstreamGates": ["P2-009", "P2-010"]
+        },
+        {
+          "id": "SEC-CTRL-08",
+          "severity": "LOW",
+          "downstreamGates": ["P5-011"]
+        },
+        {
+          "id": "SEC-CTRL-09",
+          "severity": "MEDIUM",
+          "downstreamGates": ["P2-005", "P2-010"]
+        },
+        {
+          "id": "SEC-CTRL-10",
+          "severity": "MEDIUM",
+          "downstreamGates": ["P2-004", "P2-010"]
+        }
+      ]
+    }
+  },
+  "openObligationsPhase2Plus": {
+    "secControlsOpenActionRequired": [
+      {
+        "id": "SEC-CTRL-04",
+        "status": "OPEN_ACTION_REQUIRED",
+        "owner": "backend-datos",
+        "targetTask": "P2-002",
+        "downstreamGates": ["P4-006"]
+      },
+      {
+        "id": "SEC-CTRL-11",
+        "status": "OPEN_ACTION_REQUIRED",
+        "owner": "backend-datos",
+        "targetTask": "P2-002",
+        "downstreamGates": ["P2-006", "P2-010"]
+      },
+      {
+        "id": "SEC-CTRL-12",
+        "status": "OPEN_ACTION_REQUIRED",
+        "owner": "devops-release",
+        "targetTask": "P2-010",
+        "downstreamGates": ["P2-001", "P2-004", "P2-005"]
+      },
+      {
+        "id": "SEC-CTRL-05",
+        "status": "OPEN_ACTION_REQUIRED",
+        "owner": "backend-datos",
+        "targetTask": "P4-006",
+        "downstreamGates": ["P4-011", "P4-012"]
+      },
+      {
+        "id": "SEC-CTRL-13",
+        "status": "OPEN_ACTION_REQUIRED",
+        "owner": "backend-datos",
+        "targetTask": "P4-006",
+        "downstreamGates": ["P4-012", "P5-002", "P5-008", "P7-005"]
+      }
+    ],
+    "prototypeAccessibilityFindings": [
+      {
+        "id": "P1-007 P2-02",
+        "specId": "SPEC-05",
+        "testCaseId": "TC-UNIT-A11Y-H1-01",
+        "targetTasks": ["P2-007"],
+        "gates": ["G4", "G5"],
+        "requirement": "Unicidad de <h1> (h1Count === 1) en estados loading/delayed/error/offline y vista 403 ORG_VIEWER /comunicaciones"
+      },
+      {
+        "id": "P1-007 P3-02",
+        "specId": "SPEC-06",
+        "testCaseId": "TC-UNIT-A11Y-ANA-01",
+        "targetTasks": ["P2-007", "P5-010"],
+        "gates": ["G4", "G5"],
+        "requirement": "Tabla HTML semantica equivalente sincronizada con grafico SVG en /pro/eventos/:eventId/analitica"
+      }
+    ],
+    "d1MandatoryAssetsBeforeP2007": [
+      {
+        "id": "D1-03",
+        "targetTask": "P2-007",
+        "requirement": "Masters SVG definitivos del logotipo, area de respeto y favicon"
+      },
+      {
+        "id": "D1-04",
+        "targetTask": "P2-007",
+        "requirement": "Ficheros binarios locales .woff2 (Sora/Inter subsetted <= 120 KB, sin Google Fonts CDN) y registro de licencias"
+      },
+      {
+        "id": "D1-12",
+        "targetTask": "P2-007",
+        "requirement": "Fotografia definitiva con rights log y pipeline AVIF/WebP responsive"
+      }
+    ],
+    "activeBrandAndPolicyConstraints": [
+      "oak.color.muted.700 (#4D6258) restringido a surface.raised (cream.100, 4.8515:1) y texto no denso; prohibido texto denso/pequeno sobre sand.300 (4.4954:1)",
+      "blocked_by_D1_09 activo en todas las capas (422 POLICY_LOCKED_BY_D1_09; cero DNI/NIE/pasaporte, menores o datos clinicos)",
+      "ORG_VIEWER en solo lectura (403 FORBIDDEN en export CSV y briefing)",
+      "Idioma UI es-ES con promesa maestra \"Your next challenge starts here.\" y firma \"Overcome. Achieve. Keep going.\" preservadas en ingles en /"
+    ]
+  },
+  "frozenSummary": {
+    "totalFrozenFiles": 48,
+    "byCategory": {
+      "product": 3,
+      "brand": 11,
+      "architecture": 3,
+      "contracts": 2,
+      "qa": 4,
+      "security": 4,
+      "governance": 2,
+      "sites": 19
+    },
+    "sitesMatchedCount": 19,
+    "modifiedInP1013Count": 2
+  },
+  "frozenArtifacts": [
+    {
+      "path": "docs/product/FUNCTIONAL_ACCEPTANCE_CRITERIA.md",
+      "category": "product",
+      "sha256": "4e403a8d24b79d44052d93b13829b8fa01885ca248349fcc2bf1f098533190a9",
+      "sizeBytes": 184084,
+      "sourceTask": "P1-003",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "7d2a75cc55e503d25c3f4c8e2c7709c3798a2532"
+    },
+    {
+      "path": "docs/product/PERSONAS_AND_DATA_CATALOG.md",
+      "category": "product",
+      "sha256": "a2dd12bfa9127980047b94ebce83e8db7f5a4b141baa2041a4954f7b77a5d64b",
+      "sizeBytes": 134804,
+      "sourceTask": "P1-002",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "f800dee8a088effaee8289404e7211952bdb6612"
+    },
+    {
+      "path": "docs/product/V1_SCOPE_AND_EXCLUSIONS.md",
+      "category": "product",
+      "sha256": "861d32a372c31e1c5cb8530c19c7ee78a82345b846ac365d6e16697cd28d54c9",
+      "sizeBytes": 61411,
+      "sourceTask": "P1-001",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "9a5d8ac9765f0364dada5cb7d123c98ff5ce1ae4"
+    },
+    {
+      "path": "docs/brand/BRAND_UX_CONTRACT.md",
+      "category": "brand",
+      "sha256": "8090c1082a8460324b788e29de4671817a3d68ec0997f3bdc49a92c52ab94af1",
+      "sizeBytes": 40275,
+      "sourceTask": "P0-001 / D1 (P1-012)",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "87f92a1fd786fe2494bba4c7c8ec89c220b14ee7"
+    },
+    {
+      "path": "docs/brand/CANONICAL_TOKENS_AND_CONTRAST.md",
+      "category": "brand",
+      "sha256": "e534833b2ed41afc44e09639649400bc5c8a49b963ff8b19c54d50a56511575f",
+      "sizeBytes": 26209,
+      "sourceTask": "P1-005",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "12ad0c94371f3643cf7183397919decbd0e0689b"
+    },
+    {
+      "path": "docs/brand/COMPONENT_AND_STATE_INVENTORY.md",
+      "category": "brand",
+      "sha256": "357c16d5426a0bb995875f197dcfad00dbfafe17d6ddfd106a6961d22f2db289",
+      "sizeBytes": 126604,
+      "sourceTask": "P1-006",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "54539457b264d75b04c3e78815c62794bd5ac4d8"
+    },
+    {
+      "path": "docs/brand/CONTRAST_MATRIX.md",
+      "category": "brand",
+      "sha256": "ff6b4d0df3cc2d9d7937271368c5f0125a3ca558545bb4464b033da63031745f",
+      "sizeBytes": 31811,
+      "sourceTask": "P1-005",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "12ad0c94371f3643cf7183397919decbd0e0689b"
+    },
+    {
+      "path": "docs/brand/G0_BRAND_UX_BASELINE.md",
+      "category": "brand",
+      "sha256": "da52c5587f78403e22afd813243d027e86744d9f5690426d18f889b79c308017",
+      "sizeBytes": 31889,
+      "sourceTask": "P0-011",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "470ed338a9836c6667228e0affac58e43d474422"
+    },
+    {
+      "path": "docs/brand/INFORMATION_ARCHITECTURE_AND_ROUTES.md",
+      "category": "brand",
+      "sha256": "c946d9753c7ec03d459d22246d48fa8606739656ada40f71293e429a19b9877f",
+      "sizeBytes": 91175,
+      "sourceTask": "P1-004",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "ac9201d5e53fe306241f896a0317dec7629f3cf4"
+    },
+    {
+      "path": "docs/brand/PROTOTYPE_WALKTHROUGH.md",
+      "category": "brand",
+      "sha256": "b4724dd6e8f165c8fb85561d295dd93c5aae18efdf860f180ed1a593162047ed",
+      "sizeBytes": 21107,
+      "sourceTask": "P1-007",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "98f076d3eefe7125e4912c2da3d736476c4f6fdf"
+    },
+    {
+      "path": "docs/brand/prototype/index.html",
+      "category": "brand",
+      "sha256": "056e9031afaf29d08a88614961639a939e8b78b947a023f60e748a90b4a68ba0",
+      "sizeBytes": 957,
+      "sourceTask": "P1-007",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "98f076d3eefe7125e4912c2da3d736476c4f6fdf"
+    },
+    {
+      "path": "docs/brand/prototype/prototype.js",
+      "category": "brand",
+      "sha256": "8863579fc0e50389ccf6fe46e5e132da22d7c946268dbc4101f81b67f64b617c",
+      "sizeBytes": 257844,
+      "sourceTask": "P1-007",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "98f076d3eefe7125e4912c2da3d736476c4f6fdf"
+    },
+    {
+      "path": "docs/brand/prototype/styles.css",
+      "category": "brand",
+      "sha256": "c3764f86ffefe85fec8a8807c5f81ccfca82b6d9d9557386e51ecf4ad2da53b7",
+      "sizeBytes": 41792,
+      "sourceTask": "P1-007",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "98f076d3eefe7125e4912c2da3d736476c4f6fdf"
+    },
+    {
+      "path": "docs/brand/tokens.oak.v1.json",
+      "category": "brand",
+      "sha256": "01d8cde36c9c64e63c582f1b8168d71b8dd03a1878cdcc953f4c20a1c9794a17",
+      "sizeBytes": 87765,
+      "sourceTask": "P1-005",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "12ad0c94371f3643cf7183397919decbd0e0689b"
+    },
+    {
+      "path": "docs/architecture/SYSTEM_ARCHITECTURE.md",
+      "category": "architecture",
+      "sha256": "922ca1f0c3c65dda95b2623980dc1ebdb07b0acbb5334d91ba73b110350be815",
+      "sizeBytes": 18815,
+      "sourceTask": "P0-003",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "1a041b8288c6900fdc285d5e1a4da1cc91d556a9"
+    },
+    {
+      "path": "docs/architecture/DOMAIN_MODEL_AND_INVARIANTS.md",
+      "category": "architecture",
+      "sha256": "e25b55239a286f54077f5c08380b0d0e7dec0bc14492a1d33d331118af0ef61b",
+      "sizeBytes": 179734,
+      "sourceTask": "P1-008",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "e599dd3b7c016ea75a8f7e49db6fafb2f0e2ab6c"
+    },
+    {
+      "path": "docs/architecture/API_AND_EVENT_CONTRACTS.md",
+      "category": "architecture",
+      "sha256": "7da0c9ceb45f13892f826f658b97e7489113a23a95cd23b0963367d298309b63",
+      "sizeBytes": 130497,
+      "sourceTask": "P1-009 / P1-MNT-02",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "7fd203876ceb0acc265c68de963ef82354d6eadc"
+    },
+    {
+      "path": "docs/architecture/contracts/oak-api.v1.json",
+      "category": "contracts",
+      "sha256": "6e73138ec6a7e8fb449394ce55b41b72b1bd9e174953f439bdd02d6713cdf868",
+      "sizeBytes": 246555,
+      "sourceTask": "P1-009 / P1-MNT-02",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "7fd203876ceb0acc265c68de963ef82354d6eadc"
+    },
+    {
+      "path": "docs/architecture/contracts/oak-events.v1.json",
+      "category": "contracts",
+      "sha256": "09b39e56612c66bb83776718615a6bf00ccacd3aeff106392fe4faaca99a0fea",
+      "sizeBytes": 44127,
+      "sourceTask": "P1-009 / P1-MNT-02",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "cefae148d9f7e7256306a370be69fc2a2cac8198"
+    },
+    {
+      "path": "docs/qa/TEST_STRATEGY.md",
+      "category": "qa",
+      "sha256": "a568833f70d350854b6d2cfd75f9101a04e5d2505b068495ef861e6c0a51388b",
+      "sizeBytes": 26836,
+      "sourceTask": "P0-007",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "224a30aac6d366525c2ef2167f67a6c17b01cf9d"
+    },
+    {
+      "path": "docs/qa/BROWSER_VIEWPORT_MATRIX.md",
+      "category": "qa",
+      "sha256": "566609dbadc1c7751db2a83b5cdf2142a26251854fc5173711a3be8d3af2c5a5",
+      "sizeBytes": 17351,
+      "sourceTask": "P0-007",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "224a30aac6d366525c2ef2167f67a6c17b01cf9d"
+    },
+    {
+      "path": "docs/qa/REQUIREMENTS_TO_TESTS_MATRIX.md",
+      "category": "qa",
+      "sha256": "04ef3074d81abfc5f7b6dc38044a1fea8cbfaeae6703bf6262051e4962438bfc",
+      "sizeBytes": 355307,
+      "sourceTask": "P1-010",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "6b71a2a4e6d3638c4ce75b411167028d18f53639"
+    },
+    {
+      "path": "docs/qa/requirements-traceability.v1.json",
+      "category": "qa",
+      "sha256": "bfcc97bab7cd8b26aaf0b75fb91a021b69789918940a54fdf633840cf48c4b87",
+      "sizeBytes": 442233,
+      "sourceTask": "P1-010",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "6b71a2a4e6d3638c4ce75b411167028d18f53639"
+    },
+    {
+      "path": "docs/security/DATA_CLASSIFICATION_RETENTION.md",
+      "category": "security",
+      "sha256": "6cf55b1da16812d61de20475bee0951b162b5cf6b91e2a4a3b6509e3abb2e81a",
+      "sizeBytes": 52835,
+      "sourceTask": "P0-006 / P1-MNT-02",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "7fd203876ceb0acc265c68de963ef82354d6eadc"
+    },
+    {
+      "path": "docs/security/THREAT_MODEL.md",
+      "category": "security",
+      "sha256": "5a1679cc2cfa610795da94af69be51aee2637c83df2ebc83a0cfc2af19cecfac",
+      "sizeBytes": 33397,
+      "sourceTask": "P0-006",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "133fd75e42e24858b9ad60a1f9d5351f01bbcb3c"
+    },
+    {
+      "path": "docs/security/THREAT_MODEL_V1_REVIEW.md",
+      "category": "security",
+      "sha256": "e18e20c26e16b8392af63bae008f3cc14b7af1f555ed2495c1be750e9444097b",
+      "sizeBytes": 63654,
+      "sourceTask": "P1-011 / P1-MNT-02",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "7fd203876ceb0acc265c68de963ef82354d6eadc"
+    },
+    {
+      "path": "docs/security/security-controls-audit.v1.json",
+      "category": "security",
+      "sha256": "b9ec904bf4f249683a3a23ed600646bb16f643b5850f76dcef4d9ff6c5ab7d62",
+      "sizeBytes": 178710,
+      "sourceTask": "P1-011 / P1-MNT-02 / P1-013",
+      "modifiedInP1013": true,
+      "lastMasterCommitSha": "cefae148d9f7e7256306a370be69fc2a2cac8198"
+    },
+    {
+      "path": "docs/agentic/DECISION_LOG.md",
+      "category": "governance",
+      "sha256": "895e33d676a193a23d427203c7da8e357f7c17718cd4dd87d09aed74122511a5",
+      "sizeBytes": 3450,
+      "sourceTask": "P0-002 / P1-012",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "7232b1396ae1e32b61082840bed4ad53c4d951e8"
+    },
+    {
+      "path": "docs/agentic/GATE_STATUS.md",
+      "category": "governance",
+      "sha256": "f0a08492a950fb213d062ea6f14adf304fd3781cb5edd3bbcc338f1a199886e4",
+      "sizeBytes": 14370,
+      "sourceTask": "P0-010 / P1-013",
+      "modifiedInP1013": true,
+      "lastMasterCommitSha": "cf658044854126689841190788dfcc83e671cf68"
+    },
+    {
+      "path": "sites/oak-brand-deck/.openai/hosting.json",
+      "category": "sites",
+      "sha256": "0108e58f6ff101f4c4d93939a45e0895c15b718e3eb8f979612ac5f6fdedfe3b",
+      "sizeBytes": 106,
+      "sourceTask": "P0-001 (immutable deck)",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "87f92a1fd786fe2494bba4c7c8ec89c220b14ee7"
+    },
+    {
+      "path": "sites/oak-brand-deck/dist/assets/oak-community.png",
+      "category": "sites",
+      "sha256": "70f5cbc27d6677fb8797d73c36b7a7b65c204e9702c901015e9c9344d30a5983",
+      "sizeBytes": 2650696,
+      "sourceTask": "P0-001 (immutable deck)",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "87f92a1fd786fe2494bba4c7c8ec89c220b14ee7"
+    },
+    {
+      "path": "sites/oak-brand-deck/dist/assets/oak-cyclist.png",
+      "category": "sites",
+      "sha256": "18b18a780057953ef14556b5468ff79d982f82929ab09f7a8eb1b66e7b3a6db7",
+      "sizeBytes": 3077806,
+      "sourceTask": "P0-001 (immutable deck)",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "87f92a1fd786fe2494bba4c7c8ec89c220b14ee7"
+    },
+    {
+      "path": "sites/oak-brand-deck/dist/assets/oak-logo.png",
+      "category": "sites",
+      "sha256": "6b96e813fc665fb6b2cc13cd10587056170be35f837dad4d745a5b0a4cc09f90",
+      "sizeBytes": 953997,
+      "sourceTask": "P0-001 (immutable deck)",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "87f92a1fd786fe2494bba4c7c8ec89c220b14ee7"
+    },
+    {
+      "path": "sites/oak-brand-deck/dist/assets/oak-mark.svg",
+      "category": "sites",
+      "sha256": "e56c161d76a79e4975477352917649d14787e89321cf8f5ba6fbb44a25b56d9b",
+      "sizeBytes": 530,
+      "sourceTask": "P0-001 (immutable deck)",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "87f92a1fd786fe2494bba4c7c8ec89c220b14ee7"
+    },
+    {
+      "path": "sites/oak-brand-deck/dist/assets/oak-runner.png",
+      "category": "sites",
+      "sha256": "9caa213e41bc5c098502f40eac40203ed21bea6c5b1a69ddf67d5d3890425227",
+      "sizeBytes": 2521210,
+      "sourceTask": "P0-001 (immutable deck)",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "87f92a1fd786fe2494bba4c7c8ec89c220b14ee7"
+    },
+    {
+      "path": "sites/oak-brand-deck/dist/assets/topography.svg",
+      "category": "sites",
+      "sha256": "56957e93350569e8550d89fec66c10e4dcdf2f8e8e67146fd7ee89e436e35bbb",
+      "sizeBytes": 1025,
+      "sourceTask": "P0-001 (immutable deck)",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "87f92a1fd786fe2494bba4c7c8ec89c220b14ee7"
+    },
+    {
+      "path": "sites/oak-brand-deck/dist/index.html",
+      "category": "sites",
+      "sha256": "5dfcfd6d2140ba1312afe9e5c0a7ca4d5429e7822d39b2de0ecb8efa951c8154",
+      "sizeBytes": 18866,
+      "sourceTask": "P0-001 (immutable deck)",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "87f92a1fd786fe2494bba4c7c8ec89c220b14ee7"
+    },
+    {
+      "path": "sites/oak-brand-deck/dist/script.js",
+      "category": "sites",
+      "sha256": "bb04e917e63e91220902cdc462a72358eeb9f0da01dc7e0543cf5c467d2a9045",
+      "sizeBytes": 2754,
+      "sourceTask": "P0-001 (immutable deck)",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "87f92a1fd786fe2494bba4c7c8ec89c220b14ee7"
+    },
+    {
+      "path": "sites/oak-brand-deck/dist/styles.css",
+      "category": "sites",
+      "sha256": "8fd8477a63a10d52d6f849b7c71a2d2a76d2ac2994c474839d583b1ff6abee23",
+      "sizeBytes": 28538,
+      "sourceTask": "P0-001 (immutable deck)",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "87f92a1fd786fe2494bba4c7c8ec89c220b14ee7"
+    },
+    {
+      "path": "sites/oak-web-design-deck/dist/assets/oak-community.png",
+      "category": "sites",
+      "sha256": "70f5cbc27d6677fb8797d73c36b7a7b65c204e9702c901015e9c9344d30a5983",
+      "sizeBytes": 2650696,
+      "sourceTask": "P0-001 (immutable deck)",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "87f92a1fd786fe2494bba4c7c8ec89c220b14ee7"
+    },
+    {
+      "path": "sites/oak-web-design-deck/dist/assets/oak-cyclist.png",
+      "category": "sites",
+      "sha256": "18b18a780057953ef14556b5468ff79d982f82929ab09f7a8eb1b66e7b3a6db7",
+      "sizeBytes": 3077806,
+      "sourceTask": "P0-001 (immutable deck)",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "87f92a1fd786fe2494bba4c7c8ec89c220b14ee7"
+    },
+    {
+      "path": "sites/oak-web-design-deck/dist/assets/oak-logo.png",
+      "category": "sites",
+      "sha256": "6b96e813fc665fb6b2cc13cd10587056170be35f837dad4d745a5b0a4cc09f90",
+      "sizeBytes": 953997,
+      "sourceTask": "P0-001 (immutable deck)",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "87f92a1fd786fe2494bba4c7c8ec89c220b14ee7"
+    },
+    {
+      "path": "sites/oak-web-design-deck/dist/assets/oak-mark.svg",
+      "category": "sites",
+      "sha256": "e56c161d76a79e4975477352917649d14787e89321cf8f5ba6fbb44a25b56d9b",
+      "sizeBytes": 530,
+      "sourceTask": "P0-001 (immutable deck)",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "87f92a1fd786fe2494bba4c7c8ec89c220b14ee7"
+    },
+    {
+      "path": "sites/oak-web-design-deck/dist/assets/oak-runner.png",
+      "category": "sites",
+      "sha256": "9caa213e41bc5c098502f40eac40203ed21bea6c5b1a69ddf67d5d3890425227",
+      "sizeBytes": 2521210,
+      "sourceTask": "P0-001 (immutable deck)",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "87f92a1fd786fe2494bba4c7c8ec89c220b14ee7"
+    },
+    {
+      "path": "sites/oak-web-design-deck/dist/assets/topography.svg",
+      "category": "sites",
+      "sha256": "56957e93350569e8550d89fec66c10e4dcdf2f8e8e67146fd7ee89e436e35bbb",
+      "sizeBytes": 1025,
+      "sourceTask": "P0-001 (immutable deck)",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "87f92a1fd786fe2494bba4c7c8ec89c220b14ee7"
+    },
+    {
+      "path": "sites/oak-web-design-deck/dist/index.html",
+      "category": "sites",
+      "sha256": "2a1aeca8c93bb3fae3a635c039a3423c655e48a4026adaad7295cea715827583",
+      "sizeBytes": 29206,
+      "sourceTask": "P0-001 (immutable deck)",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "87f92a1fd786fe2494bba4c7c8ec89c220b14ee7"
+    },
+    {
+      "path": "sites/oak-web-design-deck/dist/script.js",
+      "category": "sites",
+      "sha256": "fabadc01a07bf93dd190c986b4956fc7514e05b92d1e5220a05ce1ebec8ea19e",
+      "sizeBytes": 2644,
+      "sourceTask": "P0-001 (immutable deck)",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "87f92a1fd786fe2494bba4c7c8ec89c220b14ee7"
+    },
+    {
+      "path": "sites/oak-web-design-deck/dist/styles.css",
+      "category": "sites",
+      "sha256": "3e91b9f72a951e879322951a7e2e4af2a41824ab307a76369665b8c517da189f",
+      "sizeBytes": 46470,
+      "sourceTask": "P0-001 (immutable deck)",
+      "modifiedInP1013": false,
+      "lastMasterCommitSha": "87f92a1fd786fe2494bba4c7c8ec89c220b14ee7"
+    }
+  ]
+}

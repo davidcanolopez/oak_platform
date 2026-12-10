@@ -1,0 +1,133 @@
+# Registro reproducible de comandos, verificaciones y salidas reales — P1-013 (Contract Freeze V1)
+# Rama: feat/p1-013-contract-freeze (desde master @ 8793e30d2608cc23bebf7b5be12f88aa06c1646b)
+# Entorno: Windows PowerShell / Node v24.16.0 / Corepack / pnpm v10.34.9
+# Fecha de ejecucion post-edicion final: 2026-12-10
+
+## 1. Preparacion de rama aislada e instalacion congelada
+
+```powershell
+git checkout -b feat/p1-013-contract-freeze 8793e30d2608cc23bebf7b5be12f88aa06c1646b
+# Switched to a new branch 'feat/p1-013-contract-freeze'
+# HEAD: 8793e30d2608cc23bebf7b5be12f88aa06c1646b
+
+corepack pnpm install --frozen-lockfile
+# Lockfile is up to date, resolution step is skipped
+# Packages: +1070 (reused 1070, downloaded 0), Done in 1m 1.2s using pnpm v10.34.9
+# EXIT:0
+```
+
+## 2. Comando unico PowerShell de verificacion integral (post-edicion final de los 8 entregables previos a commands.txt)
+
+Comando ejecutado:
+- `tsx -`: verificacion de los 8 entregables (LF sin BOM, `assertNoBannedMockData()`, 0 correos no-`.invalid`), parseo JSON de 6 artefactos (`contract-freeze-manifest.json`, `security-controls-audit.v1.json`, `oak-api.v1.json`, `oak-events.v1.json`, `requirements-traceability.v1.json`, `tokens.oak.v1.json`), SHA-256 reales `48/48` entre disco, `contract-freeze-manifest.json` y `CONTRACT_FREEZE_V1.md`, `8` `CLOSED_AT_P1_013` y `5` `OPEN_ACTION_REQUIRED` (`0` `CONTRACT_IMPLEMENTED_PEER_REVIEW`), `TASK_BOARD.md` (`8793e30...`, `116` tareas, 3 notas P3 PR #18 corregidas, `0` `PENDIENTE_D1_P1-013`, `90` `PENDIENTE_P1-013` en Fases 2..8 con `PROPUESTA` y dependencias intactas), `GATE_STATUS.md` (`G0 PASS 2026-12-10`, `G1 BLOCKED` con `D1 = APPROVED (2026-12-04)`, `G2..G7 BLOCKED`), y `sites/** 19/19 MATCH`.
+- `corepack pnpm exec prettier --check --ignore-path .gitignore` sobre los 8 entregables JSON/MD.
+- `corepack pnpm run format:check`
+- `corepack pnpm run lint`
+- `corepack pnpm run typecheck`
+- `corepack pnpm run test:unit`
+- `corepack pnpm run build`
+- `corepack pnpm run security:sca`
+- `corepack pnpm run security:secrets`
+
+### Salidas reales capturadas (literales):
+
+```text
+=== 1. tsx contract-freeze, JSON, SHA-256 48/48, board/gate/audit, sites 19/19, assertNoBannedMockData, LF/BOM, .invalid ===
+{"status":"PASS","deliverablesChecked":8,"jsonValidated":6,"frozenArtifactsVerified":"48/48","closedAtP1013":8,"openActionRequired":5,"pendingP1013Count":90,"sitesMatch":"19/19","apiSchemas":96,"evCatalog":13,"traceAc":44,"tokensSet":"oak.canonical.v1"}
+EXIT:0
+=== 2. prettier --check (P1-013 deliverables) ===
+Checking formatting...
+All matched files use Prettier code style!
+EXIT:0
+=== 3. format:check ===
+
+> oak-platform@0.1.0 format:check C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P1-013-Contract-Freeze-Owner-release-guardian-f9b83e4f
+> node scripts/ci/run-and-capture.mjs --out reports/static/prettier.log -- corepack pnpm exec prettier --check .
+
+Checking formatting...
+All matched files use Prettier code style!
+EXIT:0
+=== 4. lint ===
+
+> oak-platform@0.1.0 lint C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P1-013-Contract-Freeze-Owner-release-guardian-f9b83e4f
+> corepack pnpm exec eslint . --max-warnings=0 --format json --output-file reports/static/eslint.json
+
+EXIT:0
+=== 5. typecheck ===
+
+> oak-platform@0.1.0 typecheck C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P1-013-Contract-Freeze-Owner-release-guardian-f9b83e4f
+> node scripts/ci/run-and-capture.mjs --out reports/static/tsc.log -- corepack pnpm exec tsc --noEmit
+
+EXIT:0
+=== 6. test:unit ===
+
+> oak-platform@0.1.0 test:unit C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P1-013-Contract-Freeze-Owner-release-guardian-f9b83e4f
+> corepack pnpm exec vitest run --project unit --reporter=default --reporter=junit --outputFile=reports/unit/junit.xml
+
+
+ RUN  v5.1.1 C:/Users/David/.gemini/antigravity/worktrees/5694b646-a82e-460a-82fd-3b847981abc6/subagent-P1-013-Contract-Freeze-Owner-release-guardian-f9b83e4f
+
+ ✓  unit  tests/unit/brand-tokens.test.ts (6 tests) 57ms
+ ✓  unit  tests/unit/health.test.ts (1 test) 18ms
+ ✓  unit  tests/unit/env.test.ts (9 tests) 22ms
+ ✓  unit  tests/unit/fixtures.test.ts (14 tests) 290ms
+ ✓  unit  tests/unit/page.test.tsx (2 tests) 84ms
+
+ Test Files  5 passed (5)
+      Tests  32 passed (32)
+   Start at  17:18:40
+   Duration  4.53s (environment 79%, import 10%, transform 8%, tests 3%, worker 1%)
+
+JUNIT report written to C:/Users/David/.gemini/antigravity/worktrees/5694b646-a82e-460a-82fd-3b847981abc6/subagent-P1-013-Contract-Freeze-Owner-release-guardian-f9b83e4f/reports/unit/junit.xml
+EXIT:0
+=== 7. build ===
+
+> oak-platform@0.1.0 build C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P1-013-Contract-Freeze-Owner-release-guardian-f9b83e4f
+> node scripts/ci/run-and-capture.mjs --out reports/build/next-build.log -- corepack pnpm exec next build
+
+▲ Next.js 16.4.6 (Turbopack)
+✓ Running next.config.ts took 368ms
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 5.2s
+  Running TypeScript ...
+  Finished TypeScript in 5.3s ...
+  Collecting page data using 5 workers ...
+  Generating static pages using 5 workers (0/3) ...
+✓ Generating static pages using 5 workers (3/3) in 1404ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ƒ /api/health
+
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+EXIT:0
+=== 8. security:sca ===
+
+> oak-platform@0.1.0 security:sca C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P1-013-Contract-Freeze-Owner-release-guardian-f9b83e4f
+> corepack pnpm exec tsx scripts/security/run-sca.ts --report reports/security/sca-audit.json
+
+[SCA] PASS (high=0, critical=0, moderate=13, low=1) -> reports/security/sca-audit.json
+EXIT:0
+=== 9. security:secrets ===
+
+> oak-platform@0.1.0 security:secrets C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P1-013-Contract-Freeze-Owner-release-guardian-f9b83e4f
+> node scripts/security/secret-scan.mjs
+
+[SECRET_SCAN] PASS (files=228, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH) -> reports/security/secret-scan.json
+EXIT:0
+```
+
+## 3. Verificacion posterior a la persistencia de commands.txt (integridad, Prettier, secretos y diff)
+
+Comandos ejecutados tras escribir este archivo sin modificar ningun otro artefacto:
+- Verificacion LF sin BOM, `assertNoBannedMockData()`, 0 correos no-`.invalid` y `48/48` SHA-256 sobre los 9 entregables (incluido `docs/evidence/W02/P1-013/commands.txt`) + `sites/** 19/19 MATCH`
+- `corepack pnpm exec prettier --check --ignore-path .gitignore` (entregables MD/JSON) + `corepack pnpm run format:check`
+- `corepack pnpm run security:secrets`
+- `git status --short` y `git diff --name-only 8793e30d2608cc23bebf7b5be12f88aa06c1646b` (9/9 `allowed_paths`)
+- Tras `commit` y `push`: `gh pr create --base master --head feat/p1-013-contract-freeze` (sin fusionar) y `gh pr checks <pr> --watch`
