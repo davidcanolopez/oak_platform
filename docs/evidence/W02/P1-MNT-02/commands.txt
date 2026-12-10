@@ -1,0 +1,249 @@
+# Registro reproducible de comandos y verificaciones — P1-MNT-02
+# Rama: feat/p1-mnt-02-sec-ctrl-contracts (base master @ 81a0a6f9450224cfefce1af85656bab0ba04600f)
+# Shell de referencia: Windows PowerShell / Node v24.16.0 / pnpm v10.34.9
+
+## 1. Preparacion de worktree e instalacion congelada
+
+git checkout -b feat/p1-mnt-02-sec-ctrl-contracts 81a0a6f9450224cfefce1af85656bab0ba04600f
+corepack pnpm install --frozen-lockfile
+
+## 2. Normalizacion Prettier (LF sin BOM) sobre entregables .md y .json
+
+corepack pnpm exec prettier --write --ignore-path .gitignore docs/architecture/contracts/oak-api.v1.json docs/architecture/contracts/oak-events.v1.json docs/architecture/API_AND_EVENT_CONTRACTS.md docs/security/DATA_CLASSIFICATION_RETENTION.md docs/security/security-controls-audit.v1.json docs/security/THREAT_MODEL_V1_REVIEW.md docs/agentic/packets/P1-MNT-02.md docs/evidence/W02/P1-MNT-02/summary.md docs/evidence/W02/P1-MNT-02/approvals.md
+corepack pnpm exec prettier --check --ignore-path .gitignore docs/architecture/contracts/oak-api.v1.json docs/architecture/contracts/oak-events.v1.json docs/architecture/API_AND_EVENT_CONTRACTS.md docs/security/DATA_CLASSIFICATION_RETENTION.md docs/security/security-controls-audit.v1.json docs/security/THREAT_MODEL_V1_REVIEW.md docs/agentic/packets/P1-MNT-02.md docs/evidence/W02/P1-MNT-02/summary.md docs/evidence/W02/P1-MNT-02/approvals.md
+
+## 3. Verificacion programatica de SEC-CTRL-01..03, SEC-CTRL-06..10, higiene y sites/**
+
+@'
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+import assert from 'node:assert/strict';
+
+const deliverables = [
+  'docs/architecture/contracts/oak-api.v1.json',
+  'docs/architecture/contracts/oak-events.v1.json',
+  'docs/architecture/API_AND_EVENT_CONTRACTS.md',
+  'docs/security/DATA_CLASSIFICATION_RETENTION.md',
+  'docs/security/security-controls-audit.v1.json',
+  'docs/security/THREAT_MODEL_V1_REVIEW.md',
+  'docs/agentic/packets/P1-MNT-02.md',
+  'docs/evidence/W02/P1-MNT-02/summary.md',
+  'docs/evidence/W02/P1-MNT-02/commands.txt',
+  'docs/evidence/W02/P1-MNT-02/approvals.md',
+];
+
+const crlfOrBom = [];
+const nonInvalidEmails = [];
+const secretHits = [];
+const secretRegexes = [
+  new RegExp('-----BEGIN [A-Z ]*PRIVATE KEY-----'),
+  new RegExp('\\b(?:sk|pk|rk)_live_[A-Za-z0-9]{8,}\\b'),
+  new RegExp('\\b(?:sk_test|rk_test|whsec)_[A-Za-z0-9]{8,}\\b'),
+  new RegExp('\\bsbp_[A-Za-z0-9_]{16,}\\b'),
+  new RegExp('\\beyJ[A-Za-z0-9_-]{10,}\\.eyJ[A-Za-z0-9_-]{10,}\\.'),
+  new RegExp('postgres(?:ql)?://[^\\s"\']+:[^\\s"\']+@'),
+];
+
+for (const file of deliverables) {
+  const buf = fs.readFileSync(file);
+  const hasBom = buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf;
+  const text = buf.toString('utf8');
+  const hasCr = text.includes('\r');
+  if (hasBom || hasCr) crlfOrBom.push({ file, hasBom, hasCr });
+  const emails = text.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) ?? [];
+  for (const email of emails) {
+    if (!email.endsWith('.invalid')) nonInvalidEmails.push({ file, email });
+  }
+  for (const rx of secretRegexes) {
+    if (rx.test(text)) secretHits.push({ file, pattern: rx.source });
+  }
+}
+assert.deepEqual(crlfOrBom, [], 'CRLF or BOM detected');
+assert.deepEqual(nonInvalidEmails, [], 'Non-.invalid email detected');
+assert.deepEqual(secretHits, [], 'Secret pattern detected');
+
+const api = JSON.parse(fs.readFileSync('docs/architecture/contracts/oak-api.v1.json', 'utf8'));
+const ev = JSON.parse(fs.readFileSync('docs/architecture/contracts/oak-events.v1.json', 'utf8'));
+const audit = JSON.parse(fs.readFileSync('docs/security/security-controls-audit.v1.json', 'utf8'));
+const contractsMd = fs.readFileSync('docs/architecture/API_AND_EVENT_CONTRACTS.md', 'utf8');
+const retentionMd = fs.readFileSync('docs/security/DATA_CLASSIFICATION_RETENTION.md', 'utf8');
+const reviewMd = fs.readFileSync('docs/security/THREAT_MODEL_V1_REVIEW.md', 'utf8');
+const packetMd = fs.readFileSync('docs/agentic/packets/P1-MNT-02.md', 'utf8');
+const summaryMd = fs.readFileSync('docs/evidence/W02/P1-MNT-02/summary.md', 'utf8');
+const approvalsMd = fs.readFileSync('docs/evidence/W02/P1-MNT-02/approvals.md', 'utf8');
+
+function resolvePtr(root, ptr) {
+  assert.ok(ptr.startsWith('#/'), `External ref not allowed: ${ptr}`);
+  const parts = ptr.slice(2).split('/').map((s) => s.replace(/~1/g, '/').replace(/~0/g, '~'));
+  let cur = root;
+  for (const p of parts) {
+    assert.ok(cur != null && typeof cur === 'object' && p in cur, `Broken $ref ${ptr} at ${p}`);
+    cur = cur[p];
+  }
+}
+function checkRefs(node, root, acc = { count: 0 }) {
+  if (Array.isArray(node)) { for (const x of node) checkRefs(x, root, acc); return acc; }
+  if (node && typeof node === 'object') {
+    for (const [k, v] of Object.entries(node)) {
+      if (k === '$ref' && typeof v === 'string') { acc.count++; resolvePtr(root, v); }
+      else checkRefs(v, root, acc);
+    }
+  }
+  return acc;
+}
+const apiRefs = checkRefs(api, api);
+const evRefs = checkRefs(ev, ev);
+
+// SEC-CTRL-01, SEC-CTRL-02, SEC-CTRL-09
+const httpMethods = new Set(['get', 'post', 'put', 'patch', 'delete']);
+const apiOps = new Map();
+for (const [p, item] of Object.entries(api.paths)) {
+  for (const [m, op] of Object.entries(item)) {
+    if (!httpMethods.has(m)) continue;
+    apiOps.set(op.operationId, { path: p, method: m.toUpperCase(), op });
+    assert.ok(op['x-oak-slo']?.rateLimitPolicy);
+    assert.equal(op.responses?.['429']?.$ref, '#/components/responses/TooManyRequests');
+    if (op.operationId === 'cancelMyRegistration') {
+      assert.equal(op.responses['400']?.$ref, '#/components/responses/BadRequest');
+      assert.equal(op.responses['422']?.$ref, '#/components/responses/UnprocessableEntity');
+      assert.equal(op.responses['429']?.$ref, '#/components/responses/TooManyRequests');
+    }
+    const inAllowed = op['x-oak-rbac'].allowedRoles.includes('ADMIN');
+    const inDenied = op['x-oak-rbac'].deniedRoles.includes('ADMIN');
+    assert.notEqual(inAllowed, inDenied, `ADMIN ambiguity on ${op.operationId}`);
+    if (
+      p.startsWith('/api/v1/athlete/') ||
+      p.startsWith('/api/v1/catalog/favourites') ||
+      p.startsWith('/api/v1/journey/') ||
+      p.startsWith('/api/v1/registrations/') ||
+      p.startsWith('/api/v1/pro/') ||
+      p === '/pro/invitacion'
+    ) {
+      assert.equal(inAllowed, false);
+      assert.equal(inDenied, true);
+    }
+  }
+}
+assert.equal(apiOps.size, 56);
+
+// SEC-CTRL-03
+const rlLabels = [...new Set([...apiOps.values()].map((x) => x.op['x-oak-slo'].rateLimitPolicy))];
+assert.equal(rlLabels.length, 23);
+const sec33Start = contractsMd.indexOf('### 3.3 ');
+const sec4Start = contractsMd.indexOf('## 4. ');
+const sec33 = contractsMd.slice(sec33Start, sec4Start);
+for (const lbl of rlLabels) assert.ok(sec33.includes(lbl), `Missing label ${lbl} in §3.3`);
+for (const opId of apiOps.keys()) assert.ok(sec33.includes(opId), `Missing opId ${opId} in §3.3`);
+
+// SEC-CTRL-06
+const sec62 = retentionMd.slice(retentionMd.indexOf('### 6.2 '));
+for (const tok of ['BR-01', 'club_or_team = NULL', 'deleted-<reg_id>@anon.oak.invalid', 'Participante Anonimizado', 'revalidación de continuidad `G0`']) {
+  assert.ok(sec62.includes(tok), `Missing ${tok} in retention §6.2`);
+}
+assert.ok(packetMd.includes('revalidación de continuidad') && summaryMd.includes('revalidación de continuidad') && approvalsMd.includes('revalidación de continuidad'));
+
+// SEC-CTRL-07 & SEC-CTRL-08
+const notKeys = ev.$defs.AuditLogEntry.properties.metadataSafe.not.anyOf.flatMap((x) => x.required);
+assert.equal(notKeys.length, 23);
+for (const alias of ['dni', 'athleteEmail', 'participantEmail', 'participantName', 'emergency_contact']) {
+  assert.ok(notKeys.includes(alias), `Missing alias ${alias}`);
+}
+assert.ok(contractsMd.includes('scrubber recursivo profundo') && contractsMd.includes('P2-009'));
+const evtCom02 = ev['x-oak-event-catalog'].find((e) => e.eventId === 'EVT-COM-02');
+assert.deepEqual(evtCom02.actorRole, ['ORG_OWNER', 'ORG_MANAGER']);
+
+// SEC-CTRL-09 in §6
+const sec6Authz = contractsMd.slice(contractsMd.indexOf('## 6. '), contractsMd.indexOf('## 7. '));
+assert.equal(sec6Authz.includes('403/200'), false);
+
+// SEC-CTRL-10
+const sr = api.components.schemas.SafeInternalReturnTo;
+const allowRe = new RegExp(sr.allOf[0].pattern);
+const denyRe = new RegExp(sr.allOf[1].not.pattern);
+const allowReU = new RegExp(sr.allOf[0].pattern, 'u');
+const denyReU = new RegExp(sr.allOf[1].not.pattern, 'u');
+const isSafe = (v) => typeof v === 'string' && v.length >= sr.minLength && v.length <= sr.maxLength && allowRe.test(v) && !denyRe.test(v) && allowReU.test(v) && !denyReU.test(v);
+for (const good of ['/', '/explorar', '/explorar?nivel=MEDIO', '/retos/trail-sierra-norte?intent=fav', '/mis-retos/favoritos']) {
+  assert.equal(isSafe(good), true, `Expected safe: ${good}`);
+}
+for (const bad of ['//evil.invalid', '/\\evil.invalid', '%2F%2Fevil.invalid', '%252f%252fevil.invalid', 'HTTPS://evil.invalid', 'JAVASCRIPT:alert(1)', '/explorar\r\n', '/explorar?a=1%0D%0A', '/explorar?EMAIL=a@b.invalid', '/explorar?EMAIL=abc', '/ENTRAR']) {
+  assert.equal(isSafe(bad), false, `Expected unsafe: ${bad}`);
+}
+
+// security-controls-audit.v1.json & THREAT_MODEL_V1_REVIEW.md parity
+assert.equal(audit.surfaceSummary.apiOperationsWith429Ref, 56);
+assert.equal(audit.surfaceSummary.apiOperationsMissing429Ref, 0);
+assert.equal(audit.apiOperationsAudit.length, 56);
+for (const row of audit.apiOperationsAudit) {
+  const real = apiOps.get(row.operationId).op;
+  assert.equal(row.has429Ref, true);
+  assert.deepEqual(row.missing400Or422, []);
+  assert.deepEqual(row.deniedRoles, real['x-oak-rbac'].deniedRoles);
+}
+for (const rl of audit.rateLimitPolicyRegistry) {
+  assert.equal(rl.documentedGranularlyInSection3_3, true);
+  assert.deepEqual(rl.operationsMissing429Ref, []);
+  assert.deepEqual(rl.operationsWith429Ref, rl.operationIds);
+}
+assert.deepEqual(audit.eventsAudit.find((e) => e.eventId === 'EVT-COM-02').actorRole, ['ORG_OWNER', 'ORG_MANAGER']);
+const remSet = new Set(['SEC-CTRL-01', 'SEC-CTRL-02', 'SEC-CTRL-03', 'SEC-CTRL-06', 'SEC-CTRL-07', 'SEC-CTRL-08', 'SEC-CTRL-09', 'SEC-CTRL-10']);
+for (const sc of audit.secControlsBacklog) {
+  if (remSet.has(sc.id)) assert.equal(sc.status, 'CONTRACT_IMPLEMENTED_PEER_REVIEW');
+  else assert.equal(sc.status, 'OPEN_ACTION_REQUIRED');
+}
+assert.ok(reviewMd.includes('6.1 Nota de Cierre Contractual') && reviewMd.includes('CONTRACT_IMPLEMENTED_PEER_REVIEW'));
+
+// sites/** 19/19 MATCH
+const shaLines = fs.readFileSync('docs/evidence/W01/P0-001/sha256-sites.txt', 'utf8')
+  .split('\n').map((l) => l.trim()).filter((l) => l.startsWith('MATCH '));
+assert.equal(shaLines.length, 19);
+let sitesMatched = 0;
+for (const line of shaLines) {
+  const m = line.match(/^MATCH\s+([0-9A-Fa-f]{64})\s+\d+\s+(.+)$/);
+  assert.ok(m);
+  const actual = crypto.createHash('sha256').update(fs.readFileSync(m[2].replace(/\\/g, '/'))).digest('hex');
+  assert.equal(actual, m[1].toLowerCase(), `SHA mismatch ${m[2]}`);
+  sitesMatched++;
+}
+
+console.log(JSON.stringify({
+  status: 'PASS',
+  deliverables: deliverables.length,
+  opsWith429: '56/56',
+  cancelMyRegistrationResponses: Object.keys(apiOps.get('cancelMyRegistration').op.responses),
+  rateLimitLabelsInSec3_3: '23/23',
+  apiRefsResolved: apiRefs.count,
+  evRefsResolved: evRefs.count,
+  metadataSafeNotAnyOfCount: notKeys.length,
+  evtCom02ActorRole: evtCom02.actorRole,
+  safeInternalReturnTo: 'PASS',
+  secControlsRemediated: 8,
+  secControlsStillOpen: 5,
+  nonInvalidEmails: 0,
+  secretHits: 0,
+  crlfOrBom: 0,
+  sitesMatch: `${sitesMatched}/19`,
+}, null, 2));
+'@ | node --input-type=module -
+
+corepack pnpm exec tsx -e "import fs from 'node:fs'; import { assertNoBannedMockData } from './data/fixtures/schema.ts'; const files = ['docs/architecture/contracts/oak-api.v1.json','docs/architecture/contracts/oak-events.v1.json','docs/architecture/API_AND_EVENT_CONTRACTS.md','docs/security/DATA_CLASSIFICATION_RETENTION.md','docs/security/security-controls-audit.v1.json','docs/security/THREAT_MODEL_V1_REVIEW.md','docs/agentic/packets/P1-MNT-02.md','docs/evidence/W02/P1-MNT-02/summary.md','docs/evidence/W02/P1-MNT-02/commands.txt','docs/evidence/W02/P1-MNT-02/approvals.md']; for (const f of files) { assertNoBannedMockData(fs.readFileSync(f, 'utf8'), f); } console.log(JSON.stringify({ assertNoBannedMockData: 'PASS', filesChecked: files.length }));"
+
+## 4. Comprobaciones locales del repositorio
+
+corepack pnpm run format:check
+corepack pnpm run lint
+corepack pnpm run typecheck
+corepack pnpm run test:unit
+corepack pnpm run build
+corepack pnpm run security:sca
+corepack pnpm run security:secrets
+
+## 5. Flujo Git / PR (sin fusionar)
+
+git status --short
+git diff --name-only origin/master..HEAD
+git commit -m "fix(contracts): close SEC-CTRL-01..03 and SEC-CTRL-06..10 prior to P1-013"
+git push -u origin feat/p1-mnt-02-sec-ctrl-contracts
+$env:PATH = "C:\Program Files\GitHub CLI;$env:PATH"
+gh pr create --base master --head feat/p1-mnt-02-sec-ctrl-contracts --title "fix(contracts): close SEC-CTRL-01..03 and SEC-CTRL-06..10 prior to P1-013" --body "..."
+gh pr checks --watch
