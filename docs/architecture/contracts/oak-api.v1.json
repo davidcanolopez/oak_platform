@@ -998,6 +998,7 @@
             }
           },
           "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
           "422": { "$ref": "#/components/responses/UnprocessableEntity" },
           "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
@@ -1137,6 +1138,7 @@
             }
           },
           "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
           "422": { "$ref": "#/components/responses/UnprocessableEntity" },
           "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
@@ -1183,6 +1185,7 @@
             }
           },
           "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
           "422": { "$ref": "#/components/responses/UnprocessableEntity" },
           "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
@@ -4015,7 +4018,7 @@
         "type": "string",
         "minLength": 1,
         "maxLength": 512,
-        "description": "Ruta interna segura de mismo origen validada con normalización lowercase previa sobre copias inspeccionadas y una sola decodificación URL (fail-closed a /mis-retos). Acepta exactamente '/' o rutas internas permitidas rechazando %2F%2F, %252f%252f, esquemas mixtos (HTTPS:, JAVASCRIPT:), //, /\\, .., @, CRLF, bucles auth y parámetros PII (?EMAIL=), preservando valores query válidos (p. ej. nivel=MEDIO).",
+        "description": "Ruta interna segura de mismo origen validada con normalización lowercase previa sobre copias inspeccionadas y una sola decodificación URL (fail-closed a /mis-retos). Acepta exactamente '/' o rutas internas permitidas rechazando %2F%2F, %252f%252f, esquemas mixtos (HTTPS:, JAVASCRIPT:), //, /\\, .., @, CRLF, bucles auth y parámetros PII (?EMAIL=, ?email%3Da tras singleDecodeOnly), preservando valores query válidos (p. ej. nivel=MEDIO).",
         "x-oak-runtime-validation": {
           "ruleId": "SEC-CTRL-10",
           "preNormalizeLowercaseInspectionCopies": true,
@@ -4031,7 +4034,7 @@
           },
           {
             "not": {
-              "pattern": "(\\/\\/|\\\\|\\.\\.|@|[Hh][Tt][Tt][Pp][Ss]?(?::|%3[Aa])|[Jj][Aa][Vv][Aa][Ss][Cc][Rr][Ii][Pp][Tt](?::|%3[Aa])|[Dd][Aa][Tt][Aa](?::|%3[Aa])|[Vv][Bb][Ss][Cc][Rr][Ii][Pp][Tt](?::|%3[Aa])|[Mm][Aa][Ii][Ll][Tt][Oo](?::|%3[Aa])|%2[Ff]%2[Ff]|%25|%5[Cc]|%0[0-9a-fA-F]|%1[0-9a-fA-F]|%7[Ff]|[\\x00-\\x1f\\x7f]|(?:^|[?&])(?:[Ee][Mm][Aa][Ii][Ll]|[Dd][Nn][Ii]|[Pp][Hh][Oo][Nn][Ee]|[Tt][Oo][Kk][Ee][Nn]|[Tt][Ee][Ll][Ee][Ff][Oo][Nn][Oo]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd])=|^\\/(?:[Ee][Nn][Tt][Rr][Aa][Rr]|[Rr][Ee][Gg][Ii][Ss][Tt][Rr][Oo]|[Rr][Ee][Cc][Uu][Pp][Ee][Rr][Aa][Rr]-[Aa][Cc][Cc][Ee][Ss][Oo]|[Aa][Pp][Ii](?:\\/|\\?|$)))"
+              "pattern": "(\\/\\/|\\\\|\\.\\.|@|[Hh][Tt][Tt][Pp][Ss]?(?::|%3[Aa])|[Jj][Aa][Vv][Aa][Ss][Cc][Rr][Ii][Pp][Tt](?::|%3[Aa])|[Dd][Aa][Tt][Aa](?::|%3[Aa])|[Vv][Bb][Ss][Cc][Rr][Ii][Pp][Tt](?::|%3[Aa])|[Mm][Aa][Ii][Ll][Tt][Oo](?::|%3[Aa])|%2[Ff]%2[Ff]|%25|%5[Cc]|%0[0-9a-fA-F]|%1[0-9a-fA-F]|%7[Ff]|[\\x00-\\x1f\\x7f]|(?:^|[?&])(?:[Ee][Mm][Aa][Ii][Ll]|[Dd][Nn][Ii]|[Pp][Hh][Oo][Nn][Ee]|[Tt][Oo][Kk][Ee][Nn]|[Tt][Ee][Ll][Ee][Ff][Oo][Nn][Oo]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd])(?:=|%3[Dd])|^\\/(?:[Ee][Nn][Tt][Rr][Aa][Rr]|[Rr][Ee][Gg][Ii][Ss][Tt][Rr][Oo]|[Rr][Ee][Cc][Uu][Pp][Ee][Rr][Aa][Rr]-[Aa][Cc][Cc][Ee][Ss][Oo]|[Aa][Pp][Ii](?:\\/|\\?|$)))"
             }
           }
         ],

@@ -302,9 +302,10 @@
 
     delivery_report:
       outcome: "DELIVERED_FOR_PEER_REVIEW"
+      remediated_at_utc: "2026-12-10"
       candidate_sha: "VER_GIT_REV_PARSE_HEAD (informado en handoff; un commit no puede autoreferenciar su propio SHA)"
       commits:
-        - "fix(contracts): remediate SEC-CTRL-01..03 and SEC-CTRL-06..10 prior to P1-013 (en rama feat/p1-mnt-02-sec-ctrl-contracts tras commit final)"
+        - "Ronda 1 + Ronda 2 en rama feat/p1-mnt-02-sec-ctrl-contracts (SHA final informado en handoff)"
       files_created:
         - "docs/agentic/packets/P1-MNT-02.md"
         - "docs/evidence/W02/P1-MNT-02/summary.md"
@@ -320,27 +321,23 @@
       files_deleted: []
       acceptance_criteria_met:
         - "AC-01: SEC-CTRL-01 (cancelMyRegistration con $ref 400 BadRequest, 422 UnprocessableEntity y 429 TooManyRequests), SEC-CTRL-02 (56/56 operaciones con rateLimitPolicy incluyen 429 $ref TooManyRequests con cabecera Retry-After) y SEC-CTRL-03 (23/23 etiquetas granulares sincronizadas 1:1 en API_AND_EVENT_CONTRACTS.md §3.3)."
-        - "AC-02: SEC-CTRL-06 (BR-01 alineado en DATA_CLASSIFICATION_RETENTION.md §6.2 con solicitud explícita de revalidación de continuidad G0 a release-guardian), SEC-CTRL-07 (AuditLogEntry.metadataSafe.not.anyOf ampliado a 23 llaves + requisito de scrubber recursivo profundo P2-009 en §8.2), SEC-CTRL-08 (EVT-COM-02 actorRole [ORG_OWNER, ORG_MANAGER]), SEC-CTRL-09 (segregación estricta ADMIN 403 en §6 y 48/56 deniedRoles en oak-api.v1.json) y SEC-CTRL-10 (SafeInternalReturnTo endurecido con regex JSON Schema ECMA-262 válido y algoritmo de pre-normalización lowercase + decodificación única en §5.3 preservando '/' exacto)."
-        - "AC-03: security-controls-audit.v1.json y THREAT_MODEL_V1_REVIEW.md actualizados reflejando SEC-CTRL-01..03 y 06..10 implementados en contrato para PEER_REVIEW y SEC-CTRL-04/05/11/12/13 abiertos hacia P2-002/P2-010/P4-006; checks locales, parser contractual, assertNoBannedMockData(), 0 PII/.invalid, 0 CRLF/BOM y sites/** 19/19 MATCH en verde."
+        - "AC-02: SEC-CTRL-06 (BR-01 alineado en DATA_CLASSIFICATION_RETENTION.md §6.2 el 2026-12-10 con solicitud explícita de revalidación de continuidad G0 a release-guardian), SEC-CTRL-07 (AuditLogEntry.metadataSafe.not.anyOf ampliado a 23 llaves + requisito de scrubber recursivo profundo P2-009 en §8.2), SEC-CTRL-08 (EVT-COM-02 actorRole [ORG_OWNER, ORG_MANAGER]), SEC-CTRL-09 (segregación estricta ADMIN 403 en §6, UC-ATH-02 y UC-JRN-01/02; 48/56 deniedRoles en oak-api.v1.json con 47/47 endpoints HTTP protegidos por RBAC declarando 403 $ref y processStripeWebhook declarando 401 WEBHOOK_SIGNATURE_INVALID) y SEC-CTRL-10 (SafeInternalReturnTo endurecido con regex JSON Schema ECMA-262 válido que rechaza también ?email%3Da + pre-normalización lowercase y singleDecodeOnly trazado a P2-004 en §5.3)."
+        - "AC-03: security-controls-audit.v1.json y THREAT_MODEL_V1_REVIEW.md actualizados reflejando SEC-CTRL-01..03 y 06..10 implementados en contrato para PEER_REVIEW y SEC-CTRL-04/05/11/12/13 abiertos hacia P2-002/P2-010/P4-006; remediación completa de P1-MNT-02-REV-01..03 con salidas reales y códigos EXIT:0 post-edición en commands.txt."
       commands_executed:
-        - command: "corepack pnpm install --frozen-lockfile"
+        - command: "Script Node/TSX único de validación contractual (56/56 429, 47/47 403 en deniedRoles HTTP + 401 webhook, SafeInternalReturnTo incl. ?email%3Da, metadataSafe 23 llaves, EVT-COM-02, matriz ADMIN/UC-ATH-02/UC-JRN-01..02, fecha 2026-12-10), assertNoBannedMockData(), sites/** 19/19 MATCH y LF/sin BOM"
           exit_code: 0
-          result: "PASS — dependencias congeladas instaladas limpiamente."
+          result: "PASS — salidas reales y EXIT:0 capturados tras la edición contractual final en docs/evidence/W02/P1-MNT-02/commands.txt."
           artifact: "docs/evidence/W02/P1-MNT-02/commands.txt"
-        - command: "Script Node/TSX de verificación contractual + higiene + assertNoBannedMockData() + sites/** 19/19 MATCH"
+        - command: "corepack pnpm exec prettier --check --ignore-path .gitignore (entregables JSON/MD) && format:check && lint && typecheck && test:unit && build && security:sca && security:secrets"
           exit_code: 0
-          result: "PASS — detalles y salidas reales registrados tras la última edición en commands.txt."
-          artifact: "docs/evidence/W02/P1-MNT-02/commands.txt"
-        - command: "corepack pnpm exec prettier --check --ignore-path .gitignore (10 entregables) && corepack pnpm run format:check && corepack pnpm run lint && corepack pnpm run typecheck && corepack pnpm run test:unit && corepack pnpm run build && corepack pnpm run security:sca && corepack pnpm run security:secrets"
-          exit_code: 0
-          result: "PASS — salidas reales registradas en commands.txt; PR CI se ejecuta tras push con gh pr checks --watch."
+          result: "PASS — salidas reales y EXIT:0 capturados en docs/evidence/W02/P1-MNT-02/commands.txt; PR #19 CI en GitHub Actions verificado con gh pr checks 19 --watch."
           artifact: "docs/evidence/W02/P1-MNT-02/commands.txt"
       coverage:
         lines: "NO_APLICA en src/ (sin cambios de código; test:unit baseline 32/32 ejecutado)"
         branches: "NO_APLICA en src/ (cobertura contractual 8/8 SEC-CTRL asignados = 100%)"
-        diff: "100% de los 8 SEC-CTRL contractuales verificados por parser y trazados en security-controls-audit.v1.json."
+        diff: "100% de los 8 SEC-CTRL contractuales y hallazgos P1-MNT-02-REV-01..03 verificados por parser y trazados."
       defects_found:
-        - "NINGUNO"
+        - "Ronda 1 PEER_REVIEW FAIL (auditor-no-funcional): P1-MNT-02-REV-01, P1-MNT-02-REV-02 y P1-MNT-02-REV-03 — todos remediados en Ronda 2 (2026-12-10)."
       deviations:
         - "NINGUNA (alcance acotado a los 10 allowed_paths; revalidación de continuidad G0 solicitada explícitamente por edición de DATA_CLASSIFICATION_RETENTION.md §6.2)."
       residual_risks:

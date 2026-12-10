@@ -1,24 +1,15 @@
-# Registro reproducible de comandos y verificaciones — P1-MNT-02
+# Registro reproducible de comandos, verificaciones y salidas reales — P1-MNT-02 (Ronda 2)
 # Rama: feat/p1-mnt-02-sec-ctrl-contracts (base master @ 81a0a6f9450224cfefce1af85656bab0ba04600f)
-# Shell de referencia: Windows PowerShell / Node v24.16.0 / pnpm v10.34.9
+# Fecha de ejecucion post-edicion final: 2026-12-10 (Windows PowerShell / Node v24.16.0 / pnpm v10.34.9)
 
-## 1. Preparacion de worktree e instalacion congelada
+## 1. Script Node/ESM de verificacion contractual e higiene (SEC-CTRL-01..03, 06..10 + REV-01..03)
 
-git checkout -b feat/p1-mnt-02-sec-ctrl-contracts 81a0a6f9450224cfefce1af85656bab0ba04600f
-corepack pnpm install --frozen-lockfile
-
-## 2. Normalizacion Prettier (LF sin BOM) sobre entregables .md y .json
-
-corepack pnpm exec prettier --write --ignore-path .gitignore docs/architecture/contracts/oak-api.v1.json docs/architecture/contracts/oak-events.v1.json docs/architecture/API_AND_EVENT_CONTRACTS.md docs/security/DATA_CLASSIFICATION_RETENTION.md docs/security/security-controls-audit.v1.json docs/security/THREAT_MODEL_V1_REVIEW.md docs/agentic/packets/P1-MNT-02.md docs/evidence/W02/P1-MNT-02/summary.md docs/evidence/W02/P1-MNT-02/approvals.md
-corepack pnpm exec prettier --check --ignore-path .gitignore docs/architecture/contracts/oak-api.v1.json docs/architecture/contracts/oak-events.v1.json docs/architecture/API_AND_EVENT_CONTRACTS.md docs/security/DATA_CLASSIFICATION_RETENTION.md docs/security/security-controls-audit.v1.json docs/security/THREAT_MODEL_V1_REVIEW.md docs/agentic/packets/P1-MNT-02.md docs/evidence/W02/P1-MNT-02/summary.md docs/evidence/W02/P1-MNT-02/approvals.md
-
-## 3. Verificacion programatica de SEC-CTRL-01..03, SEC-CTRL-06..10, higiene y sites/**
-
-@'
+```js
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import assert from 'node:assert/strict';
 
+const checkCmd = process.argv.includes('--with-cmd');
 const deliverables = [
   'docs/architecture/contracts/oak-api.v1.json',
   'docs/architecture/contracts/oak-events.v1.json',
@@ -28,8 +19,8 @@ const deliverables = [
   'docs/security/THREAT_MODEL_V1_REVIEW.md',
   'docs/agentic/packets/P1-MNT-02.md',
   'docs/evidence/W02/P1-MNT-02/summary.md',
-  'docs/evidence/W02/P1-MNT-02/commands.txt',
   'docs/evidence/W02/P1-MNT-02/approvals.md',
+  ...(checkCmd ? ['docs/evidence/W02/P1-MNT-02/commands.txt'] : []),
 ];
 
 const crlfOrBom = [];
@@ -94,9 +85,15 @@ function checkRefs(node, root, acc = { count: 0 }) {
 const apiRefs = checkRefs(api, api);
 const evRefs = checkRefs(ev, ev);
 
-// SEC-CTRL-01, SEC-CTRL-02, SEC-CTRL-09
 const httpMethods = new Set(['get', 'post', 'put', 'patch', 'delete']);
 const apiOps = new Map();
+let adminAllowedCount = 0;
+let adminDeniedCount = 0;
+let adminDeniedHttp403Count = 0;
+let deniedRolesTotal = 0;
+let deniedRoles403RefCount = 0;
+const valid403Refs = new Set(['#/components/responses/Forbidden', '#/components/responses/RecentReauthRequired']);
+
 for (const [p, item] of Object.entries(api.paths)) {
   for (const [m, op] of Object.entries(item)) {
     if (!httpMethods.has(m)) continue;
@@ -108,9 +105,13 @@ for (const [p, item] of Object.entries(api.paths)) {
       assert.equal(op.responses['422']?.$ref, '#/components/responses/UnprocessableEntity');
       assert.equal(op.responses['429']?.$ref, '#/components/responses/TooManyRequests');
     }
-    const inAllowed = op['x-oak-rbac'].allowedRoles.includes('ADMIN');
-    const inDenied = op['x-oak-rbac'].deniedRoles.includes('ADMIN');
+    const allowed = op['x-oak-rbac'].allowedRoles;
+    const denied = op['x-oak-rbac'].deniedRoles;
+    const inAllowed = allowed.includes('ADMIN');
+    const inDenied = denied.includes('ADMIN');
     assert.notEqual(inAllowed, inDenied, `ADMIN ambiguity on ${op.operationId}`);
+    if (inAllowed) adminAllowedCount++;
+    if (inDenied) adminDeniedCount++;
     if (
       p.startsWith('/api/v1/athlete/') ||
       p.startsWith('/api/v1/catalog/favourites') ||
@@ -122,27 +123,45 @@ for (const [p, item] of Object.entries(api.paths)) {
       assert.equal(inAllowed, false);
       assert.equal(inDenied, true);
     }
+    if (denied.length > 0) {
+      deniedRolesTotal++;
+      if (op.operationId === 'processStripeWebhook') {
+        assert.equal(op.responses?.['401']?.$ref, '#/components/responses/WebhookSignatureInvalid');
+      } else {
+        const ref403 = op.responses?.['403']?.$ref;
+        assert.ok(valid403Refs.has(ref403), `Missing valid 403 $ref on ${op.operationId}: ${ref403}`);
+        deniedRoles403RefCount++;
+        if (inDenied) adminDeniedHttp403Count++;
+      }
+    }
   }
 }
 assert.equal(apiOps.size, 56);
+assert.equal(adminAllowedCount, 8);
+assert.equal(adminDeniedCount, 48);
+assert.equal(adminDeniedHttp403Count, 47);
+assert.equal(deniedRolesTotal, 50);
+assert.equal(deniedRoles403RefCount, 49);
 
-// SEC-CTRL-03
+for (const opId of ['listMyFavourites', 'getMyChallengesDashboard', 'getMyTrajectorySummary']) {
+  assert.equal(apiOps.get(opId).op.responses['403']?.$ref, '#/components/responses/Forbidden', `Missing 403 on ${opId}`);
+}
+
 const rlLabels = [...new Set([...apiOps.values()].map((x) => x.op['x-oak-slo'].rateLimitPolicy))];
 assert.equal(rlLabels.length, 23);
-const sec33Start = contractsMd.indexOf('### 3.3 ');
-const sec4Start = contractsMd.indexOf('## 4. ');
-const sec33 = contractsMd.slice(sec33Start, sec4Start);
+const sec33 = contractsMd.slice(contractsMd.indexOf('### 3.3 '), contractsMd.indexOf('## 4. '));
 for (const lbl of rlLabels) assert.ok(sec33.includes(lbl), `Missing label ${lbl} in §3.3`);
 for (const opId of apiOps.keys()) assert.ok(sec33.includes(opId), `Missing opId ${opId} in §3.3`);
 
-// SEC-CTRL-06
+assert.ok(retentionMd.includes('2026-12-10'), 'Missing 2026-12-10 in DATA_CLASSIFICATION_RETENTION.md');
 const sec62 = retentionMd.slice(retentionMd.indexOf('### 6.2 '));
-for (const tok of ['BR-01', 'club_or_team = NULL', 'deleted-<reg_id>@anon.oak.invalid', 'Participante Anonimizado', 'revalidación de continuidad `G0`']) {
+for (const tok of ['BR-01', 'club_or_team = NULL', 'deleted-<reg_id>@anon.oak.invalid', 'Participante Anonimizado', 'revalidación de continuidad `G0`', '2026-12-10']) {
   assert.ok(sec62.includes(tok), `Missing ${tok} in retention §6.2`);
 }
-assert.ok(packetMd.includes('revalidación de continuidad') && summaryMd.includes('revalidación de continuidad') && approvalsMd.includes('revalidación de continuidad'));
+assert.ok(packetMd.includes('2026-12-10') && packetMd.includes('revalidación de continuidad'));
+assert.ok(summaryMd.includes('2026-12-10') && summaryMd.includes('revalidación de continuidad'));
+assert.ok(approvalsMd.includes('2026-12-10') && approvalsMd.includes('revalidación de continuidad'));
 
-// SEC-CTRL-07 & SEC-CTRL-08
 const notKeys = ev.$defs.AuditLogEntry.properties.metadataSafe.not.anyOf.flatMap((x) => x.required);
 assert.equal(notKeys.length, 23);
 for (const alias of ['dni', 'athleteEmail', 'participantEmail', 'participantName', 'emergency_contact']) {
@@ -152,11 +171,18 @@ assert.ok(contractsMd.includes('scrubber recursivo profundo') && contractsMd.inc
 const evtCom02 = ev['x-oak-event-catalog'].find((e) => e.eventId === 'EVT-COM-02');
 assert.deepEqual(evtCom02.actorRole, ['ORG_OWNER', 'ORG_MANAGER']);
 
-// SEC-CTRL-09 in §6
 const sec6Authz = contractsMd.slice(contractsMd.indexOf('## 6. '), contractsMd.indexOf('## 7. '));
 assert.equal(sec6Authz.includes('403/200'), false);
+assert.ok(sec6Authz.includes('processStripeWebhook') && sec6Authz.includes('401 WEBHOOK_SIGNATURE_INVALID'));
 
-// SEC-CTRL-10
+const sec7 = contractsMd.slice(contractsMd.indexOf('## 7. '));
+const ucAth02 = sec7.split('\n').find((l) => l.includes('`UC-ATH-02`'));
+const ucJrn01 = sec7.split('\n').find((l) => l.includes('`UC-JRN-01`'));
+const ucJrn02 = sec7.split('\n').find((l) => l.includes('`UC-JRN-02`'));
+assert.ok(ucAth02.includes('`401`, `403`, `422`, `429`'));
+assert.ok(ucJrn01.includes('`ADMIN` -> `403`') && ucJrn01.includes('`401`, `403`, `422`, `429`'));
+assert.ok(ucJrn02.includes('`ADMIN` -> `403`') && ucJrn02.includes('`401`, `403`, `422`, `429`'));
+
 const sr = api.components.schemas.SafeInternalReturnTo;
 const allowRe = new RegExp(sr.allOf[0].pattern);
 const denyRe = new RegExp(sr.allOf[1].not.pattern);
@@ -166,11 +192,11 @@ const isSafe = (v) => typeof v === 'string' && v.length >= sr.minLength && v.len
 for (const good of ['/', '/explorar', '/explorar?nivel=MEDIO', '/retos/trail-sierra-norte?intent=fav', '/mis-retos/favoritos']) {
   assert.equal(isSafe(good), true, `Expected safe: ${good}`);
 }
-for (const bad of ['//evil.invalid', '/\\evil.invalid', '%2F%2Fevil.invalid', '%252f%252fevil.invalid', 'HTTPS://evil.invalid', 'JAVASCRIPT:alert(1)', '/explorar\r\n', '/explorar?a=1%0D%0A', '/explorar?EMAIL=a@b.invalid', '/explorar?EMAIL=abc', '/ENTRAR']) {
+for (const bad of ['//evil.invalid', '/\\evil.invalid', '%2F%2Fevil.invalid', '%252f%252fevil.invalid', 'HTTPS://evil.invalid', 'JAVASCRIPT:alert(1)', '/explorar\r\n', '/explorar?a=1%0D%0A', '/explorar?EMAIL=a@b.invalid', '/explorar?EMAIL=abc', '/explorar?email%3Da', '/ENTRAR']) {
   assert.equal(isSafe(bad), false, `Expected unsafe: ${bad}`);
 }
+assert.ok(contractsMd.includes('?email%3Da') && contractsMd.includes('singleDecodeOnly') && contractsMd.includes('P2-004'));
 
-// security-controls-audit.v1.json & THREAT_MODEL_V1_REVIEW.md parity
 assert.equal(audit.surfaceSummary.apiOperationsWith429Ref, 56);
 assert.equal(audit.surfaceSummary.apiOperationsMissing429Ref, 0);
 assert.equal(audit.apiOperationsAudit.length, 56);
@@ -193,7 +219,6 @@ for (const sc of audit.secControlsBacklog) {
 }
 assert.ok(reviewMd.includes('6.1 Nota de Cierre Contractual') && reviewMd.includes('CONTRACT_IMPLEMENTED_PEER_REVIEW'));
 
-// sites/** 19/19 MATCH
 const shaLines = fs.readFileSync('docs/evidence/W01/P0-001/sha256-sites.txt', 'utf8')
   .split('\n').map((l) => l.trim()).filter((l) => l.startsWith('MATCH '));
 assert.equal(shaLines.length, 19);
@@ -208,15 +233,21 @@ for (const line of shaLines) {
 
 console.log(JSON.stringify({
   status: 'PASS',
-  deliverables: deliverables.length,
+  deliverablesChecked: deliverables.length,
   opsWith429: '56/56',
   cancelMyRegistrationResponses: Object.keys(apiOps.get('cancelMyRegistration').op.responses),
+  adminAllowedOps: adminAllowedCount,
+  adminDeniedOps: adminDeniedCount,
+  adminDeniedHttp403Ref: `${adminDeniedHttp403Count}/47`,
+  allNonWebhookDeniedRoles403Ref: `${deniedRoles403RefCount}/49`,
+  deniedRolesTotalOps: deniedRolesTotal,
+  webhookSignature401Ref: apiOps.get('processStripeWebhook').op.responses['401'].$ref,
   rateLimitLabelsInSec3_3: '23/23',
   apiRefsResolved: apiRefs.count,
   evRefsResolved: evRefs.count,
   metadataSafeNotAnyOfCount: notKeys.length,
   evtCom02ActorRole: evtCom02.actorRole,
-  safeInternalReturnTo: 'PASS',
+  safeInternalReturnTo: 'PASS (incl. ?email%3Da & singleDecodeOnly)',
   secControlsRemediated: 8,
   secControlsStillOpen: 5,
   nonInvalidEmails: 0,
@@ -224,26 +255,165 @@ console.log(JSON.stringify({
   crlfOrBom: 0,
   sitesMatch: `${sitesMatched}/19`,
 }, null, 2));
-'@ | node --input-type=module -
+```
 
-corepack pnpm exec tsx -e "import fs from 'node:fs'; import { assertNoBannedMockData } from './data/fixtures/schema.ts'; const files = ['docs/architecture/contracts/oak-api.v1.json','docs/architecture/contracts/oak-events.v1.json','docs/architecture/API_AND_EVENT_CONTRACTS.md','docs/security/DATA_CLASSIFICATION_RETENTION.md','docs/security/security-controls-audit.v1.json','docs/security/THREAT_MODEL_V1_REVIEW.md','docs/agentic/packets/P1-MNT-02.md','docs/evidence/W02/P1-MNT-02/summary.md','docs/evidence/W02/P1-MNT-02/commands.txt','docs/evidence/W02/P1-MNT-02/approvals.md']; for (const f of files) { assertNoBannedMockData(fs.readFileSync(f, 'utf8'), f); } console.log(JSON.stringify({ assertNoBannedMockData: 'PASS', filesChecked: files.length }));"
+## 2. Comandos exactos ejecutados tras la ultima edicion de contratos y paquete
 
-## 4. Comprobaciones locales del repositorio
+- prettier --write --ignore-path .gitignore sobre los 9 entregables .json/.md
+- node p1-mnt-02-verify-r2.mjs
+- corepack pnpm exec tsx (assertNoBannedMockData)
+- corepack pnpm exec prettier --check --ignore-path .gitignore (9 entregables .json/.md)
+- corepack pnpm run format:check
+- corepack pnpm run lint
+- corepack pnpm run typecheck
+- corepack pnpm run test:unit
+- corepack pnpm run build
+- corepack pnpm run security:sca
+- corepack pnpm run security:secrets
 
-corepack pnpm run format:check
-corepack pnpm run lint
-corepack pnpm run typecheck
-corepack pnpm run test:unit
-corepack pnpm run build
-corepack pnpm run security:sca
-corepack pnpm run security:secrets
+## 3. Salidas reales capturadas y codigos de salida (post-edicion contractual)
 
-## 5. Flujo Git / PR (sin fusionar)
+```text
+=== 1. node p1-mnt-02-verify-r2.mjs ===
+{
+  "status": "PASS",
+  "deliverablesChecked": 9,
+  "opsWith429": "56/56",
+  "cancelMyRegistrationResponses": [
+    "200",
+    "400",
+    "401",
+    "403",
+    "404",
+    "409",
+    "422",
+    "429"
+  ],
+  "adminAllowedOps": 8,
+  "adminDeniedOps": 48,
+  "adminDeniedHttp403Ref": "47/47",
+  "allNonWebhookDeniedRoles403Ref": "49/49",
+  "deniedRolesTotalOps": 50,
+  "webhookSignature401Ref": "#/components/responses/WebhookSignatureInvalid",
+  "rateLimitLabelsInSec3_3": "23/23",
+  "apiRefsResolved": 954,
+  "evRefsResolved": 88,
+  "metadataSafeNotAnyOfCount": 23,
+  "evtCom02ActorRole": [
+    "ORG_OWNER",
+    "ORG_MANAGER"
+  ],
+  "safeInternalReturnTo": "PASS (incl. ?email%3Da & singleDecodeOnly)",
+  "secControlsRemediated": 8,
+  "secControlsStillOpen": 5,
+  "nonInvalidEmails": 0,
+  "secretHits": 0,
+  "crlfOrBom": 0,
+  "sitesMatch": "19/19"
+}
+EXIT:0
 
-git status --short
-git diff --name-only origin/master..HEAD
-git commit -m "fix(contracts): close SEC-CTRL-01..03 and SEC-CTRL-06..10 prior to P1-013"
-git push -u origin feat/p1-mnt-02-sec-ctrl-contracts
-$env:PATH = "C:\Program Files\GitHub CLI;$env:PATH"
-gh pr create --base master --head feat/p1-mnt-02-sec-ctrl-contracts --title "fix(contracts): close SEC-CTRL-01..03 and SEC-CTRL-06..10 prior to P1-013" --body "..."
-gh pr checks --watch
+=== 2. tsx assertNoBannedMockData (9 entregables) ===
+{"assertNoBannedMockData":"PASS","filesChecked":9}
+EXIT:0
+
+=== 3. prettier --check --ignore-path .gitignore (9 entregables) ===
+Checking formatting...
+All matched files use Prettier code style!
+EXIT:0
+
+=== 4. corepack pnpm run format:check ===
+
+> oak-platform@0.1.0 format:check C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P1-MNT-02-Contract-Hardening-Owner-arquitecto-seguridad-c6f17d5e
+> node scripts/ci/run-and-capture.mjs --out reports/static/prettier.log -- corepack pnpm exec prettier --check .
+
+Checking formatting...
+All matched files use Prettier code style!
+EXIT:0
+
+=== 5. corepack pnpm run lint ===
+
+> oak-platform@0.1.0 lint C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P1-MNT-02-Contract-Hardening-Owner-arquitecto-seguridad-c6f17d5e
+> corepack pnpm exec eslint . --max-warnings=0 --format json --output-file reports/static/eslint.json
+EXIT:0
+
+=== 6. corepack pnpm run typecheck ===
+
+> oak-platform@0.1.0 typecheck C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P1-MNT-02-Contract-Hardening-Owner-arquitecto-seguridad-c6f17d5e
+> node scripts/ci/run-and-capture.mjs --out reports/static/tsc.log -- corepack pnpm exec tsc --noEmit
+EXIT:0
+
+=== 7. corepack pnpm run test:unit ===
+
+> oak-platform@0.1.0 test:unit C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P1-MNT-02-Contract-Hardening-Owner-arquitecto-seguridad-c6f17d5e
+> corepack pnpm exec vitest run --project unit --reporter=default --reporter=junit --outputFile=reports/unit/junit.xml
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.1 [39m[90mC:/Users/David/.gemini/antigravity/worktrees/5694b646-a82e-460a-82fd-3b847981abc6/subagent-P1-MNT-02-Contract-Hardening-Owner-arquitecto-seguridad-c6f17d5e[39m
+
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/brand-tokens.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 49[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/health.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 19[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/env.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 31[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/fixtures.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 427[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/page.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 112[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m5 passed[39m[22m[90m (5)[39m
+[2m      Tests [22m [1m[32m32 passed[39m[22m[90m (32)[39m
+[2m   Start at [22m 16:49:16
+[2m   Duration [22m 5.14s[2m (environment 85%, import 10%, tests 3%, transform 1%, worker 1%)[22m
+
+JUNIT report written to C:/Users/David/.gemini/antigravity/worktrees/5694b646-a82e-460a-82fd-3b847981abc6/subagent-P1-MNT-02-Contract-Hardening-Owner-arquitecto-seguridad-c6f17d5e/reports/unit/junit.xml
+EXIT:0
+
+=== 8. corepack pnpm run build ===
+
+> oak-platform@0.1.0 build C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P1-MNT-02-Contract-Hardening-Owner-arquitecto-seguridad-c6f17d5e
+> node scripts/ci/run-and-capture.mjs --out reports/build/next-build.log -- corepack pnpm exec next build
+
+▲ Next.js 16.4.6 (Turbopack)
+✓ Running next.config.ts took 335ms
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 2.3s
+  Running TypeScript ...
+  Finished TypeScript in 5.6s ...
+  Collecting page data using 5 workers ...
+  Generating static pages using 5 workers (0/3) ...
+✓ Generating static pages using 5 workers (3/3) in 2.0s
+  Finalizing page optimization ...
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ƒ /api/health
+
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+EXIT:0
+
+=== 9. corepack pnpm run security:sca ===
+
+> oak-platform@0.1.0 security:sca C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P1-MNT-02-Contract-Hardening-Owner-arquitecto-seguridad-c6f17d5e
+> corepack pnpm exec tsx scripts/security/run-sca.ts --report reports/security/sca-audit.json
+
+[SCA] PASS (high=0, critical=0, moderate=13, low=1) -> reports/security/sca-audit.json
+EXIT:0
+
+=== 10. corepack pnpm run security:secrets ===
+
+> oak-platform@0.1.0 security:secrets C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P1-MNT-02-Contract-Hardening-Owner-arquitecto-seguridad-c6f17d5e
+> node scripts/security/secret-scan.mjs
+
+[SECRET_SCAN] PASS (files=219, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH) -> reports/security/secret-scan.json
+EXIT:0
+
+```
+
+## 4. Comprobacion posterior a la escritura de commands.txt (integridad, secretos, formato y alcance)
+
+Ejecutado inmediatamente despues de persistir commands.txt sin modificar ningun otro archivo:
+- node verify --with-cmd (10/10 entregables incl. commands.txt: LF sin BOM, 0 PII/.invalid, 0 secretos, 19/19 sites/**)
+- assertNoBannedMockData() sobre 10/10 entregables (incl. commands.txt)
+- corepack pnpm run format:check && corepack pnpm run security:secrets
+- git diff --name-only master (estricto 10 allowed_paths)
