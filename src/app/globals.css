@@ -1,6 +1,21 @@
 @import "tailwindcss";
 @import "../styles/tokens.css";
 
+@theme inline {
+  --font-sans: var(--oak-font-interface);
+  --font-display: var(--oak-font-display);
+  --color-oak-canvas: var(--oak-surface-canvas);
+  --color-oak-raised: var(--oak-surface-raised);
+  --color-oak-brand: var(--oak-surface-brand);
+  --color-oak-inverse: var(--oak-surface-inverse);
+  --color-oak-ink: var(--oak-text-primary);
+  --color-oak-muted: var(--oak-text-secondary);
+  --color-oak-cream: var(--oak-text-inverse);
+  --color-oak-orange: var(--oak-action-primary-bg);
+  --color-oak-lime: var(--oak-progress-bg);
+  --color-oak-sky: var(--oak-info-bg);
+}
+
 *,
 *::before,
 *::after {
@@ -12,30 +27,102 @@ body {
   margin: 0;
   padding: 0;
   min-height: 100%;
-  background-color: var(--oak-surface-placeholder);
-  color: var(--oak-text-placeholder);
-  font-family:
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
-  font-size: 16px;
-  line-height: 1.5;
+  background-color: var(--oak-surface-canvas);
+  color: var(--oak-text-primary);
+  font-family: var(--oak-font-interface);
+  font-size: var(--oak-type-body-size);
+  line-height: var(--oak-type-body-lh);
+  scroll-padding-top: 84px;
+  scroll-padding-bottom: 84px;
+}
+
+h1,
+h2,
+h3,
+.oak-font-display {
+  font-family: var(--oak-font-display);
 }
 
 :focus-visible {
-  outline: 3px solid var(--oak-focus-placeholder);
-  outline-offset: 2px;
+  outline: var(--oak-focus-ring-width) solid var(--oak-focus-on-light);
+  outline-offset: var(--oak-focus-ring-offset);
+}
+
+[data-oak-surface="dark"] :focus-visible,
+.oak-on-dark:focus-visible {
+  outline: var(--oak-focus-ring-width) solid var(--oak-focus-on-dark);
+  outline-offset: var(--oak-focus-ring-offset);
+}
+
+.oak-skip-link {
+  position: fixed;
+  top: var(--oak-space-2);
+  left: var(--oak-space-2);
+  z-index: var(--oak-z-toast);
+  display: inline-flex;
+  align-items: center;
+  min-width: var(--oak-touch-target-min);
+  min-height: var(--oak-touch-target-min);
+  padding: 0 var(--oak-space-4);
+  border: 2px solid var(--oak-border-control-strong-on-dark);
+  border-radius: var(--oak-radius-md);
+  background-color: var(--oak-surface-inverse);
+  color: var(--oak-text-inverse);
+  font-family: var(--oak-font-interface);
+  font-size: var(--oak-type-body-small-size);
+  font-weight: 600;
+  text-decoration: none;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.oak-skip-link:focus-visible {
+  clip-path: none;
+  overflow: visible;
+  outline: var(--oak-focus-ring-width) solid var(--oak-focus-on-dark);
+  outline-offset: var(--oak-focus-ring-offset);
+}
+
+@keyframes oak-skeleton-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.72;
+  }
+}
+
+@keyframes oak-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.oak-skeleton-pulse {
+  animation: oak-skeleton-pulse 1.4s ease-in-out infinite;
+}
+
+.oak-spinner {
+  animation: oak-spin 0.9s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --oak-motion-fast: 0ms;
+    --oak-motion-standard: 0ms;
+    --oak-motion-reveal: 0ms;
+    --oak-motion-route-max: 0ms;
+  }
+
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
+    animation-duration: 0ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    animation-name: none !important;
+    transition-duration: 0ms !important;
     scroll-behavior: auto !important;
   }
 }

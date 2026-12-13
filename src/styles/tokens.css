@@ -1,10 +1,246 @@
 /*
- * Placeholder tecnico minimo para Fase 0 (P0-004).
- * No congela tokens definitivos de Gate D1 (P1-005) ni define paletas de estado.
- * Par aprobado en BRAND_UX_CONTRACT.md §4.4: #17211B sobre #E3D4BB (11.34:1).
+ * OAK Design System — Canonical Tokens & Local WOFF2 Font Declarations (v1)
+ * Source of truth: docs/brand/tokens.oak.v1.json (oak.canonical.v1)
+ * Zero pure white or pure black, zero external font CDNs, zero legacy deck variables.
  */
+
+@font-face {
+  font-family: "Sora";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/sora/sora-latin-600-normal.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Sora";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/sora/sora-latin-700-normal.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url("/fonts/inter/inter-latin-wght-normal.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 :root {
-  --oak-surface-placeholder: #e3d4bb;
-  --oak-text-placeholder: #17211b;
-  --oak-focus-placeholder: #12372a;
+  /* Core primitives */
+  --oak-color-forest-950: #08291f;
+  --oak-color-forest-700: #12372a;
+  --oak-color-ground-900: #17211b;
+  --oak-color-lime-400: #b7f34a;
+  --oak-color-orange-500: #ff6b35;
+  --oak-color-sky-400: #28b7e9;
+  --oak-color-sand-300: #e3d4bb;
+  --oak-color-cream-100: #eadcc5;
+  --oak-color-muted-700: #4d6258;
+  --oak-color-line: rgba(18, 55, 42, 0.18);
+
+  /* D1-02 / D1-05 candidate primitives */
+  --oak-color-emerald-800: #115e3b;
+  --oak-color-emerald-300: #6de39c;
+  --oak-color-emerald-100: #d4e8d4;
+  --oak-color-emerald-950: #0e3b28;
+  --oak-color-amber-800: #734200;
+  --oak-color-amber-300: #f5c44e;
+  --oak-color-amber-100: #f3e2b5;
+  --oak-color-amber-950: #33250b;
+  --oak-color-crimson-800: #9e1c28;
+  --oak-color-crimson-300: #ff8f8f;
+  --oak-color-crimson-100: #f5d7d3;
+  --oak-color-crimson-950: #3b1519;
+  --oak-color-stone-700: #44544b;
+  --oak-color-stone-600: #5d6c63;
+  --oak-color-stone-400: #7a8e82;
+  --oak-color-stone-300: #9eb1a6;
+  --oak-color-stone-200: #d4c9b6;
+  --oak-color-stone-850: #1a372d;
+  --oak-color-sienna-700: #9a340e;
+  --oak-color-teal-700: #0b5d7c;
+  --oak-color-plum-700: #5d4585;
+  --oak-color-sage-700: #42574d;
+  --oak-color-sage-300: #a8bbb0;
+  --oak-color-line-dark: rgba(234, 220, 197, 0.18);
+
+  /* Base semantic colors */
+  --oak-surface-canvas: var(--oak-color-sand-300);
+  --oak-surface-raised: var(--oak-color-cream-100);
+  --oak-surface-brand: var(--oak-color-forest-700);
+  --oak-surface-inverse: var(--oak-color-forest-950);
+  --oak-surface-backdrop: rgba(8, 41, 31, 0.56);
+
+  --oak-text-primary: var(--oak-color-ground-900);
+  --oak-text-secondary: var(--oak-color-muted-700);
+  --oak-text-brand: var(--oak-color-forest-700);
+  --oak-text-inverse: var(--oak-color-cream-100);
+
+  --oak-action-primary-bg: var(--oak-color-orange-500);
+  --oak-action-primary-fg: var(--oak-color-ground-900);
+  --oak-action-secondary-fg: var(--oak-color-forest-700);
+
+  --oak-progress-bg: var(--oak-color-lime-400);
+  --oak-progress-fg: var(--oak-color-forest-700);
+
+  --oak-info-bg: var(--oak-color-sky-400);
+  --oak-info-fg: var(--oak-color-ground-900);
+
+  --oak-focus-on-light: var(--oak-color-forest-700);
+  --oak-focus-on-dark: var(--oak-color-lime-400);
+
+  /* Functional borders vs decorative dividers */
+  --oak-border-divider-decorative: var(--oak-color-line);
+  --oak-border-divider-on-dark: var(--oak-color-line-dark);
+  --oak-border-control-default: var(--oak-color-stone-600);
+  --oak-border-control-strong: var(--oak-color-forest-700);
+  --oak-border-control-on-dark: var(--oak-color-stone-400);
+  --oak-border-control-strong-on-dark: var(--oak-color-cream-100);
+
+  /* Semantic status tokens (D1-05) */
+  --oak-status-success-fg-on-light: var(--oak-color-emerald-800);
+  --oak-status-success-surface-light: var(--oak-color-emerald-100);
+  --oak-status-success-border-on-light: var(--oak-color-emerald-800);
+  --oak-status-success-fg-on-dark: var(--oak-color-emerald-300);
+  --oak-status-success-surface-dark: var(--oak-color-emerald-950);
+  --oak-status-success-border-on-dark: var(--oak-color-emerald-300);
+
+  --oak-status-warning-fg-on-light: var(--oak-color-amber-800);
+  --oak-status-warning-surface-light: var(--oak-color-amber-100);
+  --oak-status-warning-border-on-light: var(--oak-color-amber-800);
+  --oak-status-warning-fg-on-dark: var(--oak-color-amber-300);
+  --oak-status-warning-surface-dark: var(--oak-color-amber-950);
+  --oak-status-warning-border-on-dark: var(--oak-color-amber-300);
+
+  --oak-status-danger-fg-on-light: var(--oak-color-crimson-800);
+  --oak-status-danger-surface-light: var(--oak-color-crimson-100);
+  --oak-status-danger-border-on-light: var(--oak-color-crimson-800);
+  --oak-status-danger-fg-on-dark: var(--oak-color-crimson-300);
+  --oak-status-danger-surface-dark: var(--oak-color-crimson-950);
+  --oak-status-danger-border-on-dark: var(--oak-color-crimson-300);
+
+  --oak-status-disabled-fg-on-light: var(--oak-color-stone-700);
+  --oak-status-disabled-surface-light: var(--oak-color-stone-200);
+  --oak-status-disabled-border-on-light: var(--oak-color-stone-700);
+  --oak-status-disabled-fg-on-dark: var(--oak-color-stone-300);
+  --oak-status-disabled-surface-dark: var(--oak-color-stone-850);
+  --oak-status-disabled-border-on-dark: var(--oak-color-stone-300);
+
+  /* Visualization tokens (D1-05) */
+  --oak-viz-series-1-on-light: var(--oak-color-forest-700);
+  --oak-viz-series-2-on-light: var(--oak-color-sienna-700);
+  --oak-viz-series-3-on-light: var(--oak-color-teal-700);
+  --oak-viz-series-4-on-light: var(--oak-color-plum-700);
+  --oak-viz-axis-on-light: var(--oak-color-sage-700);
+  --oak-viz-series-1-on-dark: var(--oak-color-lime-400);
+  --oak-viz-series-2-on-dark: var(--oak-color-orange-500);
+  --oak-viz-series-3-on-dark: var(--oak-color-sky-400);
+  --oak-viz-series-4-on-dark: var(--oak-color-cream-100);
+  --oak-viz-axis-on-dark: var(--oak-color-sage-300);
+  --oak-viz-tooltip-bg: var(--oak-color-forest-950);
+  --oak-viz-tooltip-fg: var(--oak-color-cream-100);
+  --oak-viz-grid-on-light: var(--oak-color-line);
+  --oak-viz-grid-on-dark: var(--oak-color-line-dark);
+
+  /* Typography */
+  --oak-font-display: "Sora", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --oak-font-interface: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --oak-type-display-size: clamp(48px, 5vw, 72px);
+  --oak-type-display-lh: 0.98;
+  --oak-type-display-weight: 700;
+  --oak-type-display-tracking: -0.04em;
+
+  --oak-type-heading-xl-size: clamp(40px, 4vw, 48px);
+  --oak-type-heading-xl-lh: 1.05;
+  --oak-type-heading-xl-weight: 700;
+  --oak-type-heading-xl-tracking: -0.03em;
+
+  --oak-type-heading-lg-size: 32px;
+  --oak-type-heading-lg-lh: 1.1;
+  --oak-type-heading-lg-weight: 600;
+  --oak-type-heading-lg-tracking: -0.025em;
+
+  --oak-type-heading-md-size: 24px;
+  --oak-type-heading-md-lh: 1.2;
+  --oak-type-heading-md-weight: 600;
+  --oak-type-heading-md-tracking: -0.02em;
+
+  --oak-type-heading-sm-size: 20px;
+  --oak-type-heading-sm-lh: 1.25;
+  --oak-type-heading-sm-weight: 600;
+  --oak-type-heading-sm-tracking: -0.015em;
+
+  --oak-type-body-size: 16px;
+  --oak-type-body-lh: 1.5;
+  --oak-type-body-weight: 400;
+
+  --oak-type-body-small-size: 14px;
+  --oak-type-body-small-lh: 1.45;
+  --oak-type-body-small-weight: 400;
+
+  --oak-type-label-size: 12px;
+  --oak-type-label-lh: 1.25;
+  --oak-type-label-weight: 600;
+  --oak-type-label-tracking: 0.08em;
+
+  /* Spacing & Layout */
+  --oak-space-0: 0px;
+  --oak-space-1: 4px;
+  --oak-space-2: 8px;
+  --oak-space-3: 12px;
+  --oak-space-4: 16px;
+  --oak-space-5: 20px;
+  --oak-space-6: 24px;
+  --oak-space-8: 32px;
+  --oak-space-10: 40px;
+  --oak-space-12: 48px;
+  --oak-space-16: 64px;
+  --oak-space-20: 80px;
+  --oak-space-24: 96px;
+  --oak-container-max-width: 1320px;
+
+  /* Radius */
+  --oak-radius-none: 0px;
+  --oak-radius-sm: 4px;
+  --oak-radius-md: 8px;
+  --oak-radius-lg: 16px;
+  --oak-radius-xl: 24px;
+  --oak-radius-full: 9999px;
+
+  /* Elevation & z-index */
+  --oak-elevation-none: none;
+  --oak-elevation-sm: 0 2px 8px rgba(18, 55, 42, 0.08);
+  --oak-elevation-md: 0 8px 24px rgba(18, 55, 42, 0.12);
+  --oak-elevation-lg: 0 20px 48px rgba(8, 41, 31, 0.2);
+
+  --oak-z-base: 0;
+  --oak-z-sticky: 20;
+  --oak-z-overlay: 40;
+  --oak-z-modal: 50;
+  --oak-z-toast: 60;
+
+  /* Accessibility & Motion */
+  --oak-focus-ring-width: 3px;
+  --oak-focus-ring-offset: 2px;
+  --oak-touch-target-min: 48px;
+  --oak-touch-target-gap: 8px;
+
+  --oak-motion-fast: 160ms;
+  --oak-motion-standard: 240ms;
+  --oak-motion-reveal: 480ms;
+  --oak-motion-route-max: 1200ms;
+  --oak-motion-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 }
