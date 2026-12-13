@@ -36,7 +36,7 @@
     "deploy:preview": "node scripts/ci/fail-closed-gate.mjs --token DEPLOY_PREVIEW --phase P2-001 --report reports/ops/deploy-preview.json",
     "deploy:staging": "node scripts/ci/fail-closed-gate.mjs --token DEPLOY_STAGING --phase P5-013 --report reports/ops/deploy-staging.json",
     "test:smoke": "node scripts/ci/fail-closed-gate.mjs --token SMOKE_TEST --phase P5-013 --report reports/ops/smoke.json",
-    "ops:observability-check": "node scripts/ci/fail-closed-gate.mjs --token OBSERVABILITY_CHECK --phase P2-009/P7-008 --report reports/ops/observability.json",
+    "ops:observability-check": "corepack pnpm exec tsx scripts/ops/check-observability.ts --report reports/ops/observability.json",
     "ops:backup-restore-drill": "node scripts/ci/fail-closed-gate.mjs --token BACKUP_RESTORE_DRILL --phase P7-009 --report reports/ops/backup-restore.json",
     "ops:rollback-drill": "node scripts/ci/fail-closed-gate.mjs --token ROLLBACK_DRILL --phase P7-010 --report reports/ops/rollback.json"
   },
