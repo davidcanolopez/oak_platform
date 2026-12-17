@@ -1,0 +1,226 @@
+{
+  "fixtureVersion": "1.0.0",
+  "note": "Minimal 100% synthetic fixture with RFC 2606 .invalid emails and zero banned deck terms for P2-002 N-1 migration verification.",
+  "users": [
+    {
+      "id": "a0000000-0000-4000-8000-000000000001",
+      "email": "atleta.uno@test.oak.invalid",
+      "platformRole": "ATHLETE",
+      "mfaEnabled": false
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000002",
+      "email": "atleta.dos@test.oak.invalid",
+      "platformRole": "ATHLETE",
+      "mfaEnabled": false
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000003",
+      "email": "org1.owner@test.oak.invalid",
+      "platformRole": "ATHLETE",
+      "mfaEnabled": false
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000004",
+      "email": "org2.owner@test.oak.invalid",
+      "platformRole": "ATHLETE",
+      "mfaEnabled": false
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000005",
+      "email": "admin.soporte@test.oak.invalid",
+      "platformRole": "ADMIN",
+      "mfaEnabled": true
+    }
+  ],
+  "athleteProfile": {
+    "userId": "a0000000-0000-4000-8000-000000000001",
+    "fullName": "Corredor Sintetico Uno",
+    "municipality": "Cercedilla",
+    "preferredDisciplines": ["trail", "running"],
+    "preferredLevel": "MEDIO"
+  },
+  "organizations": [
+    {
+      "id": "b0000000-0000-4000-8000-000000000001",
+      "slug": "club-guadarrama-sintetico",
+      "displayName": "Club Deportivo Pinares de Guadarrama",
+      "municipality": "Guadarrama",
+      "publicContactEmail": "contacto-org1@test.oak.invalid"
+    },
+    {
+      "id": "b0000000-0000-4000-8000-000000000002",
+      "slug": "club-henares-sintetico",
+      "displayName": "Club Atletico Valle del Henares",
+      "municipality": "Alcala de Henares",
+      "publicContactEmail": "contacto-org2@test.oak.invalid"
+    }
+  ],
+  "memberships": [
+    {
+      "id": "c0000000-0000-4000-8000-000000000001",
+      "organizationId": "b0000000-0000-4000-8000-000000000001",
+      "userId": "a0000000-0000-4000-8000-000000000003",
+      "orgRole": "ORG_OWNER",
+      "status": "ACTIVE",
+      "acceptedAtUtc": "2026-12-01T10:00:00Z"
+    },
+    {
+      "id": "c0000000-0000-4000-8000-000000000002",
+      "organizationId": "b0000000-0000-4000-8000-000000000002",
+      "userId": "a0000000-0000-4000-8000-000000000004",
+      "orgRole": "ORG_OWNER",
+      "status": "ACTIVE",
+      "acceptedAtUtc": "2026-12-01T10:05:00Z"
+    },
+    {
+      "id": "c0000000-0000-4000-8000-000000000003",
+      "organizationId": "b0000000-0000-4000-8000-000000000001",
+      "userId": null,
+      "orgRole": "ORG_MANAGER",
+      "status": "INVITED",
+      "invitedEmail": "invitado.org1@test.oak.invalid",
+      "invitationTokenHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "invitationExpiresAtUtc": "2026-12-20T10:00:00Z"
+    }
+  ],
+  "events": [
+    {
+      "id": "d0000000-0000-4000-8000-000000000001",
+      "organizationId": "b0000000-0000-4000-8000-000000000001",
+      "slug": "subida-pinares-cercedilla",
+      "title": "Subida Pinares de Cercedilla",
+      "discipline": "trail",
+      "status": "PUBLISHED",
+      "municipality": "Cercedilla",
+      "locationName": "Dehesas de Cercedilla",
+      "startsAtUtc": "2027-05-10T08:00:00Z",
+      "registrationClosesAtUtc": "2027-05-07T21:59:59Z",
+      "publicContactEmail": "info-cercedilla@test.oak.invalid"
+    },
+    {
+      "id": "d0000000-0000-4000-8000-000000000002",
+      "organizationId": "b0000000-0000-4000-8000-000000000002",
+      "slug": "borrador-henares-10k",
+      "title": "Carrera Borrador del Henares",
+      "discipline": "running",
+      "status": "DRAFT",
+      "municipality": "Alcala de Henares",
+      "locationName": "Parque de los Cerros",
+      "startsAtUtc": "2027-06-14T08:30:00Z",
+      "registrationClosesAtUtc": "2027-06-11T21:59:59Z",
+      "publicContactEmail": "info-henares@test.oak.invalid"
+    }
+  ],
+  "eventPrivateOps": {
+    "eventId": "d0000000-0000-4000-8000-000000000001",
+    "organizationId": "b0000000-0000-4000-8000-000000000001",
+    "internalNotes": "Nota operativa interna de prueba sintetica",
+    "privateOpsContactEmail": "ops-privado@test.oak.invalid",
+    "commercialNotes": "Condiciones sinteticas internas"
+  },
+  "modality": {
+    "id": "e0000000-0000-4000-8000-000000000001",
+    "eventId": "d0000000-0000-4000-8000-000000000001",
+    "name": "Trail 18K Pinares",
+    "distanceMeters": 18000,
+    "elevationGainMeters": 650,
+    "level": "MEDIO",
+    "timeLimitMinutes": 210,
+    "capacityLimit": 50,
+    "reservedCount": 1
+  },
+  "priceTier": {
+    "id": "f0000000-0000-4000-8000-000000000001",
+    "eventModalityId": "e0000000-0000-4000-8000-000000000001",
+    "label": "Tarifa General",
+    "amountCents": 2200,
+    "managementFeeCents": 150,
+    "totalCents": 2350,
+    "validFromUtc": "2026-12-01T00:00:00Z",
+    "validUntilUtc": "2027-05-07T21:59:59Z",
+    "maxQuantity": 50
+  },
+  "eventMedia": {
+    "id": "f1000000-0000-4000-8000-000000000001",
+    "eventId": "d0000000-0000-4000-8000-000000000001",
+    "storagePath": "events/d0000000-0000-4000-8000-000000000001/hero.webp",
+    "mimeType": "image/webp",
+    "sizeBytes": 124000,
+    "widthPx": 1200,
+    "heightPx": 800,
+    "altText": "Sendero de pinar de montana en Cercedilla",
+    "rightsOwner": "Club Deportivo Pinares de Guadarrama"
+  },
+  "favourite": {
+    "userId": "a0000000-0000-4000-8000-000000000001",
+    "eventId": "d0000000-0000-4000-8000-000000000001"
+  },
+  "registration": {
+    "id": "f2000000-0000-4000-8000-000000000001",
+    "registrationCode": "OAK-DEMO-2027-0101",
+    "userId": "a0000000-0000-4000-8000-000000000001",
+    "eventId": "d0000000-0000-4000-8000-000000000001",
+    "eventModalityId": "e0000000-0000-4000-8000-000000000001",
+    "priceTierId": "f0000000-0000-4000-8000-000000000001",
+    "status": "CONFIRMED",
+    "unitAmountCents": 2200,
+    "feeCents": 150,
+    "totalCents": 2350,
+    "confirmedAtUtc": "2026-12-10T11:00:00Z",
+    "participant": {
+      "id": "f3000000-0000-4000-8000-000000000001",
+      "fullName": "Corredor Sintetico Uno",
+      "email": "atleta.uno@test.oak.invalid",
+      "clubOrTeam": "Club Sintetico Sierra"
+    }
+  },
+  "consentRecord": {
+    "id": "f4000000-0000-4000-8000-000000000001",
+    "userId": "a0000000-0000-4000-8000-000000000001",
+    "registrationId": "f2000000-0000-4000-8000-000000000001",
+    "purpose": "EVENT_REGULATION_ACCEPTANCE",
+    "consentVersion": "v1.0-synthetic",
+    "granted": true,
+    "actorId": "a0000000-0000-4000-8000-000000000001"
+  },
+  "payment": {
+    "id": "f5000000-0000-4000-8000-000000000001",
+    "registrationId": "f2000000-0000-4000-8000-000000000001",
+    "status": "SUCCEEDED",
+    "amountCents": 2350,
+    "idempotencyKey": "reg:f2000000-0000-4000-8000-000000000001:attempt:1",
+    "providerCheckoutSessionId": "cs_test_synthetic_0001",
+    "providerPaymentIntentId": "pi_test_synthetic_0001",
+    "succeededAtUtc": "2026-12-10T11:00:00Z"
+  },
+  "paymentWebhookEvent": {
+    "id": "f6000000-0000-4000-8000-000000000001",
+    "providerEventId": "evt_test_synthetic_0001",
+    "eventType": "checkout.session.completed",
+    "processingStatus": "PROCESSED",
+    "paymentId": "f5000000-0000-4000-8000-000000000001",
+    "processedAtUtc": "2026-12-10T11:00:01Z"
+  },
+  "communicationLog": {
+    "id": "f7000000-0000-4000-8000-000000000001",
+    "idempotencyKey": "confirm:f2000000-0000-4000-8000-000000000001",
+    "registrationId": "f2000000-0000-4000-8000-000000000001",
+    "eventId": "d0000000-0000-4000-8000-000000000001",
+    "recipientUserId": "a0000000-0000-4000-8000-000000000001",
+    "communicationType": "REGISTRATION_CONFIRMATION",
+    "status": "SENT",
+    "templateVersion": "v1",
+    "sentAtUtc": "2026-12-10T11:00:02Z"
+  },
+  "auditLog": {
+    "id": "f8000000-0000-4000-8000-000000000001",
+    "correlationId": "f9000000-0000-4000-8000-000000000001",
+    "actorId": "a0000000-0000-4000-8000-000000000003",
+    "actorRole": "ORG_OWNER",
+    "organizationId": "b0000000-0000-4000-8000-000000000001",
+    "action": "EVENT_PUBLISHED",
+    "resourceType": "event",
+    "resourceId": "d0000000-0000-4000-8000-000000000001"
+  }
+}
