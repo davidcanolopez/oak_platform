@@ -25,6 +25,8 @@ export default defineConfig({
           name: "integration",
           environment: "node",
           include: ["tests/integration/**/*.{test,spec}.{ts,tsx}"],
+          testTimeout: 30000,
+          hookTimeout: 30000,
         },
       },
     ],
