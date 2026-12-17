@@ -1,0 +1,191 @@
+=== 1. GIT BRANCH & ALLOWED_PATHS CHECK ===
+branch=feat/p2-007-design-system-primitives base=d54a306bd61d925771426ad72b41548ddbcbbed2
+ M src/app/globals.css
+ M src/app/layout.tsx
+ M src/app/page.tsx
+ M src/styles/tokens.css
+ M tests/unit/brand-tokens.test.ts
+ M tests/unit/page.test.tsx
+?? docs/agentic/packets/P2-007.md
+?? docs/brand/FONT_LICENSES_V1.md
+?? docs/brand/LOGO_USAGE_V1.md
+?? docs/evidence/W03/
+?? public/
+?? src/components/
+?? src/lib/
+?? tests/unit/ui-primitives.test.tsx
+EXIT_CODE: 0
+
+=== 2. FONT PAYLOAD, LF/NO-BOM, EMAILS, BANNED TERMS & SITES 19/19 ===
+woff2_bytes: sora600=15000 sora700=15128 inter=48256 total=78384 budget=122880
+sites_sha256_match=19/19
+STATIC_INVARIANTS_OK files_checked=42
+EXIT_CODE: 0
+
+=== 3. PRETTIER DOCS CHECK (--ignore-path .gitignore) ===
+Checking formatting...
+All matched files use Prettier code style!
+EXIT_CODE: 0
+
+=== 4. FORMAT CHECK (pnpm run format:check) ===
+
+> oak-platform@0.1.0 format:check C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-007-Design-System---Primitives-Owner-frontend-f7719b5f
+> node scripts/ci/run-and-capture.mjs --out reports/static/prettier.log -- corepack pnpm exec prettier --check .
+
+Checking formatting...
+All matched files use Prettier code style!
+EXIT_CODE: 0
+
+=== 5. LINT (pnpm run lint) ===
+
+> oak-platform@0.1.0 lint C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-007-Design-System---Primitives-Owner-frontend-f7719b5f
+> corepack pnpm exec eslint . --max-warnings=0 --format json --output-file reports/static/eslint.json
+EXIT_CODE: 0
+
+=== 6. TYPECHECK (pnpm run typecheck) ===
+
+> oak-platform@0.1.0 typecheck C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-007-Design-System---Primitives-Owner-frontend-f7719b5f
+> node scripts/ci/run-and-capture.mjs --out reports/static/tsc.log -- corepack pnpm exec tsc --noEmit
+EXIT_CODE: 0
+
+=== 7. UNIT TESTS (pnpm run test:unit) ===
+
+> oak-platform@0.1.0 test:unit C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-007-Design-System---Primitives-Owner-frontend-f7719b5f
+> corepack pnpm exec vitest run --project unit --reporter=default --reporter=junit --outputFile=reports/unit/junit.xml
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.1 [39m[90mC:/Users/David/.gemini/antigravity/worktrees/5694b646-a82e-460a-82fd-3b847981abc6/subagent-P2-007-Design-System---Primitives-Owner-frontend-f7719b5f[39m
+
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/health.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 24[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/brand-tokens.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 87[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/env.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 61[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/fixtures.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 696[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/page.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[33m 321[2mms[22m[39m
+   [32m✓[39m Bootstrap technical page and layout [2m(2)[22m
+     [33m[2m✓[22m[39m renders a single semantic h1 in Spanish with OAK logo and zero deck mock content[33m 312[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/ui-primitives.test.tsx [2m([22m[2m12 tests[22m[2m)[22m[33m 3588[2mms[22m[39m
+   [32m✓[39m P2-007 OAK UI Primitives & Accessibility Contract [2m(12)[22m
+     [33m[2m✓[22m[39m handles Button, IconButton and FavouriteToggleButton states including disabled, loading and keyboard[33m 357[2mms[22m[39m
+     [33m[2m✓[22m[39m handles SearchInput, FilterChip, RemovableFilterChip and ActiveFiltersBar[33m 328[2mms[22m[39m
+     [33m[2m✓[22m[39m renders PriceSummary, StepperProgress and DialogSheet with Escape closing and focus management[33m 313[2mms[22m[39m
+     [33m[2m✓[22m[39m renders ParticipantTable, PaginationNav, AnalyticsDataTable, StatusBadge, InlineAlert, SkeletonBlock, ProgressBar and CompliancePanel[33m 407[2mms[22m[39m
+     [33m[2m✓[22m[39m enforces unique h1 (h1Count === 1) across loading/delayed/error/offline/403/404 in StateShell (P1-007 P2-02 / SPEC-05)[33m 504[2mms[22m[39m
+     [33m[2m✓[22m[39m covers remaining accessibility, dark-surface, pagination, dialog-sheet and edge-state variants[33m 733[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m6 passed[39m[22m[90m (6)[39m
+[2m      Tests [22m [1m[32m44 passed[39m[22m[90m (44)[39m
+[2m   Start at [22m 17:56:05
+[2m   Duration [22m 17.14s[2m (environment 70%, import 20%, tests 9%, transform 1%, worker 1%)[22m
+
+JUNIT report written to C:/Users/David/.gemini/antigravity/worktrees/5694b646-a82e-460a-82fd-3b847981abc6/subagent-P2-007-Design-System---Primitives-Owner-frontend-f7719b5f/reports/unit/junit.xml
+EXIT_CODE: 0
+
+=== 8. COVERAGE (pnpm run test:coverage) ===
+
+> oak-platform@0.1.0 test:coverage C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-007-Design-System---Primitives-Owner-frontend-f7719b5f
+> corepack pnpm exec vitest run --project unit --coverage --coverage.reportsDirectory=reports/coverage --coverage.reporter=json-summary --coverage.reporter=lcov --coverage.reporter=text
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.1 [39m[90mC:/Users/David/.gemini/antigravity/worktrees/5694b646-a82e-460a-82fd-3b847981abc6/subagent-P2-007-Design-System---Primitives-Owner-frontend-f7719b5f[39m
+      [2mCoverage enabled with [22m[33mv8[39m
+
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/health.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 32[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/env.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 76[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/brand-tokens.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 178[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/fixtures.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 1347[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/page.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[33m 461[2mms[22m[39m
+   [32m✓[39m Bootstrap technical page and layout [2m(2)[22m
+     [33m[2m✓[22m[39m renders a single semantic h1 in Spanish with OAK logo and zero deck mock content[33m 452[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/ui-primitives.test.tsx [2m([22m[2m12 tests[22m[2m)[22m[33m 2995[2mms[22m[39m
+   [32m✓[39m P2-007 OAK UI Primitives & Accessibility Contract [2m(12)[22m
+     [33m[2m✓[22m[39m handles Button, IconButton and FavouriteToggleButton states including disabled, loading and keyboard[33m 352[2mms[22m[39m
+     [33m[2m✓[22m[39m handles SearchInput, FilterChip, RemovableFilterChip and ActiveFiltersBar[33m 329[2mms[22m[39m
+     [33m[2m✓[22m[39m renders ParticipantTable, PaginationNav, AnalyticsDataTable, StatusBadge, InlineAlert, SkeletonBlock, ProgressBar and CompliancePanel[33m 433[2mms[22m[39m
+     [33m[2m✓[22m[39m covers remaining accessibility, dark-surface, pagination, dialog-sheet and edge-state variants[33m 632[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m6 passed[39m[22m[90m (6)[39m
+[2m      Tests [22m [1m[32m44 passed[39m[22m[90m (44)[39m
+[2m   Start at [22m 18:03:07
+[2m   Duration [22m 22.28s[2m (environment 67%, import 24%, tests 7%, worker 1%, transform 1%)[22m
+
+[34m % [39m[2mCoverage report from [22m[33mv8[39m
+-------------------|---------|----------|---------|---------|-------------------
+File               | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s 
+-------------------|---------|----------|---------|---------|-------------------
+All files          |    97.7 |    91.64 |   99.18 |   97.67 |                   
+ app               |     100 |      100 |     100 |     100 |                   
+  layout.tsx       |     100 |      100 |     100 |     100 |                   
+  page.tsx         |     100 |      100 |     100 |     100 |                   
+ app/api/health    |     100 |      100 |     100 |     100 |                   
+  route.ts         |     100 |      100 |     100 |     100 |                   
+ components/icons  |     100 |      100 |     100 |     100 |                   
+  OakIcons.tsx     |     100 |      100 |     100 |     100 |                   
+ components/ui     |   99.36 |    91.53 |      99 |   99.35 |                   
+  ...avigation.tsx |     100 |       94 |     100 |     100 | 58-74,326         
+  Button.tsx       |     100 |    96.26 |     100 |     100 | 154-157,232,245   
+  ...ancePanel.tsx |     100 |    96.77 |     100 |     100 | 100               
+  DialogSheet.tsx  |     100 |    92.85 |     100 |     100 | 38                
+  EventCard.tsx    |     100 |    84.84 |     100 |     100 | 60,74-130         
+  FilterChip.tsx   |     100 |    94.73 |     100 |     100 | 36                
+  FormFields.tsx   |     100 |    82.95 |     100 |     100 | ...69,578,590,643 
+  InlineAlert.tsx  |     100 |    97.05 |     100 |     100 | 40                
+  OakLink.tsx      |     100 |       95 |     100 |     100 | 116-134           
+  OakLogo.tsx      |     100 |      100 |     100 |     100 |                   
+  ...pantTable.tsx |   94.44 |    90.19 |   92.85 |   94.28 | 104,289           
+  PriceSummary.tsx |     100 |       90 |     100 |     100 | 87                
+  SearchInput.tsx  |     100 |      100 |     100 |     100 |                   
+  ...etonBlock.tsx |     100 |    81.25 |     100 |     100 | 19-26,93          
+  StateShell.tsx   |     100 |     93.1 |     100 |     100 | 197,230           
+  StatusBadge.tsx  |     100 |      100 |     100 |     100 |                   
+  ...rProgress.tsx |     100 |    89.65 |     100 |     100 | 61-69             
+  index.ts         |       0 |        0 |       0 |       0 |                   
+ lib/brand         |   89.77 |    83.63 |     100 |   89.65 |                   
+  tokens.ts        |   89.77 |    83.63 |     100 |   89.65 | ...90,197,205,212 
+ shared            |     100 |      100 |     100 |     100 |                   
+  env.ts           |     100 |      100 |     100 |     100 |                   
+-------------------|---------|----------|---------|---------|-------------------
+EXIT_CODE: 0
+
+=== 9. BUILD (pnpm run build) ===
+
+> oak-platform@0.1.0 build C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-007-Design-System---Primitives-Owner-frontend-f7719b5f
+> node scripts/ci/run-and-capture.mjs --out reports/build/next-build.log -- corepack pnpm exec next build
+
+▲ Next.js 16.4.6 (Turbopack)
+✓ Running next.config.ts took 547ms
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 3.0s
+  Running TypeScript ...
+  Finished TypeScript in 8.7s ...
+  Collecting page data using 5 workers ...
+  Generating static pages using 5 workers (0/3) ...
+✓ Generating static pages using 5 workers (3/3) in 2.6s
+  Finalizing page optimization ...
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ƒ /api/health
+
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+EXIT_CODE: 0
+
+=== 10. SECURITY SCA (pnpm run security:sca) ===
+
+> oak-platform@0.1.0 security:sca C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-007-Design-System---Primitives-Owner-frontend-f7719b5f
+> corepack pnpm exec tsx scripts/security/run-sca.ts --report reports/security/sca-audit.json
+
+[SCA] PASS (high=0, critical=0, moderate=13, low=1) -> reports/security/sca-audit.json
+EXIT_CODE: 0
+
+=== 11. SECURITY SECRETS (pnpm run security:secrets) ===
+
+> oak-platform@0.1.0 security:secrets C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-007-Design-System---Primitives-Owner-frontend-f7719b5f
+> node scripts/security/secret-scan.mjs
+
+[SECRET_SCAN] PASS (files=262, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH) -> reports/security/secret-scan.json
+EXIT_CODE: 0
+

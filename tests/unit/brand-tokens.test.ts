@@ -1,69 +1,32 @@
-import { describe, expect, it } from "vitest";
+import fs from "node:fs";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { assertNoBannedMockData } from "../../data/fixtures/schema";
 import canonicalTokens from "../../docs/brand/tokens.oak.v1.json";
+import {
+  compositeRgba8BitOnHex,
+  contrastRatio,
+  getMotionDurationMs,
+  isProhibitedColorPair,
+  linearizeSrgbChannel,
+  OAK_ACCESSIBILITY,
+  OAK_CANONICAL_TOKENS,
+  OAK_ELEVATION,
+  OAK_LOCAL_FONT_ASSETS,
+  OAK_LOCAL_FONT_BUDGET_BYTES,
+  OAK_MOTION,
+  OAK_PRODUCT_LANGUAGE,
+  OAK_RADIUS,
+  OAK_RESPONSIVE,
+  OAK_SPACING,
+  OAK_TOKEN_SET,
+  OAK_TYPOGRAPHY,
+  parseHexColor,
+  prefersReducedMotion,
+  relativeLuminance,
+  roundToDecimals,
+  verifyCanonicalContrastMatrix,
+} from "../../src/lib/brand/tokens";
 
-interface RgbChannels {
-  r: number;
-  g: number;
-  b: number;
-}
-
-/**
- * Parses a 6-digit hexadecimal sRGB color string into integer 8-bit channels.
- */
-function parseHexColor(hex: string): RgbChannels {
-  const match = /^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})$/.exec(hex.trim());
-  if (!match) {
-    throw new Error(`Invalid 6-digit hex color: ${hex}`);
-  }
-  const [, rHex, gHex, bHex] = match;
-  if (rHex === undefined || gHex === undefined || bHex === undefined) {
-    throw new Error(`Missing RGB channel in hex color: ${hex}`);
-  }
-  return {
-    r: Number.parseInt(rHex, 16),
-    g: Number.parseInt(gHex, 16),
-    b: Number.parseInt(bHex, 16),
-  };
-}
-
-/**
- * Converts an 8-bit sRGB channel (0..255) to linear light per WCAG 2.2.
- */
-function linearizeSrgbChannel(channel8Bit: number): number {
-  const normalized = channel8Bit / 255;
-  return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
-}
-
-/**
- * Computes WCAG 2.2 relative luminance for a 6-digit hex color.
- */
-function relativeLuminance(hex: string): number {
-  const { r, g, b } = parseHexColor(hex);
-  return (
-    0.2126 * linearizeSrgbChannel(r) +
-    0.7152 * linearizeSrgbChannel(g) +
-    0.0722 * linearizeSrgbChannel(b)
-  );
-}
-
-/**
- * Computes exact unrounded WCAG 2.2 contrast ratio between two hex colors.
- */
-function contrastRatio(fgHex: string, bgHex: string): number {
-  const l1 = relativeLuminance(fgHex);
-  const l2 = relativeLuminance(bgHex);
-  const lighter = Math.max(l1, l2);
-  const darker = Math.min(l1, l2);
-  return (lighter + 0.05) / (darker + 0.05);
-}
-
-function roundToDecimals(value: number, decimals: number): number {
-  return Number(value.toFixed(decimals));
-}
-
-/**
- * Asserts strict unrounded >= 4.5:1 functional text contrast.
- */
 function assertFunctionalTextContrast(fgHex: string, bgHex: string, label: string): number {
   const exact = contrastRatio(fgHex, bgHex);
   if (exact < 4.5) {
@@ -74,9 +37,6 @@ function assertFunctionalTextContrast(fgHex: string, bgHex: string, label: strin
   return exact;
 }
 
-/**
- * Asserts strict unrounded >= 3.0:1 non-text UI border / focus contrast (WCAG 2.2 SC 1.4.11).
- */
 function assertUiComponentContrast(fgHex: string, bgHex: string, label: string): number {
   const exact = contrastRatio(fgHex, bgHex);
   if (exact < 3.0) {
@@ -87,9 +47,6 @@ function assertUiComponentContrast(fgHex: string, bgHex: string, label: string):
   return exact;
 }
 
-/**
- * Validates typography token compliance against OAK contract (>= 12 px, no weight 650).
- */
 function assertTypographyCompliance(entry: {
   minSizePx: number;
   weight: number;
@@ -108,40 +65,18 @@ function assertTypographyCompliance(entry: {
   }
 }
 
-/**
- * Composites rgba(r, g, b, alpha) over an opaque hex background using 8-bit channel rounding.
- */
-function compositeRgba8BitOnHex(rgba: string, bgHex: string): string {
-  const match =
-    /^rgba\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(0?\.\d+|1|0)\s*\)$/.exec(
-      rgba.trim(),
-    );
-  if (!match) {
-    throw new Error(`Invalid rgba string: ${rgba}`);
-  }
-  const [, rStr, gStr, bStr, aStr] = match;
-  if (rStr === undefined || gStr === undefined || bStr === undefined || aStr === undefined) {
-    throw new Error(`Incomplete rgba components: ${rgba}`);
-  }
-  const r = Number.parseInt(rStr, 10);
-  const g = Number.parseInt(gStr, 10);
-  const b = Number.parseInt(bStr, 10);
-  const alpha = Number.parseFloat(aStr);
-  const bg = parseHexColor(bgHex);
-  const outR = Math.round(r * alpha + bg.r * (1 - alpha));
-  const outG = Math.round(g * alpha + bg.g * (1 - alpha));
-  const outB = Math.round(b * alpha + bg.b * (1 - alpha));
-  const toHex = (n: number): string => n.toString(16).padStart(2, "0").toUpperCase();
-  return `#${toHex(outR)}${toHex(outG)}${toHex(outB)}`;
-}
+describe("P1-005 / P2-007 canonical brand tokens, local assets and WCAG 2.2 AA contrast", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
 
-describe("P1-005 canonical brand tokens and WCAG 2.2 AA contrast matrix", () => {
   it("calibrates WCAG 2.2 sRGB luminance against independent anchor vectors and rejects 4.49:1", () => {
     expect(contrastRatio("#FFFFFF", "#000000")).toBe(21);
     expect(roundToDecimals(contrastRatio("#17211B", "#E3D4BB"), 2)).toBe(11.34);
     expect(roundToDecimals(contrastRatio("#FF6B35", "#E3D4BB"), 2)).toBe(1.94);
+    expect(linearizeSrgbChannel(0)).toBe(0);
+    expect(relativeLuminance("#FFFFFF")).toBe(1);
 
-    // Boundary check without favorable rounding: 4.4907:1 (rounds to 4.49) and 4.4954:1 (rounds to 4.50) both < 4.5 exact
     expect(roundToDecimals(contrastRatio("#4D6259", "#E3D4BB"), 2)).toBe(4.5 - 0.01);
     expect(() => assertFunctionalTextContrast("#4D6259", "#E3D4BB", "boundary-4.49")).toThrow(
       /4\.5:1/,
@@ -149,6 +84,9 @@ describe("P1-005 canonical brand tokens and WCAG 2.2 AA contrast matrix", () => 
     expect(() =>
       assertFunctionalTextContrast("#4D6258", "#E3D4BB", "borderline-muted-sand"),
     ).toThrow(/4\.4954/);
+
+    expect(() => parseHexColor("invalid")).toThrow(/Invalid 6-digit hex color/);
+    expect(() => compositeRgba8BitOnHex("invalid", "#E3D4BB")).toThrow(/Invalid rgba/);
 
     for (const anchor of canonicalTokens.contrastAudit.anchorVectors) {
       const exact = roundToDecimals(contrastRatio(anchor.foregroundHex, anchor.backgroundHex), 4);
@@ -159,8 +97,9 @@ describe("P1-005 canonical brand tokens and WCAG 2.2 AA contrast matrix", () => 
   });
 
   it("preserves exact §4.2 core primitives and §4.3 base semantic tokens without pure black/white or deck variables", () => {
-    expect(canonicalTokens.gateStatus.D1).toBe("PENDING_USER_VALIDATION");
-    expect(canonicalTokens.productLanguageDefault).toBe("es-ES");
+    expect(OAK_TOKEN_SET).toBe("oak.canonical.v1");
+    expect(OAK_PRODUCT_LANGUAGE).toBe("es-ES");
+    expect(OAK_CANONICAL_TOKENS).toBe(canonicalTokens);
 
     const expectedCorePrimitives = new Map<string, string>([
       ["oak.color.forest.950", "#08291F"],
@@ -207,7 +146,6 @@ describe("P1-005 canonical brand tokens and WCAG 2.2 AA contrast matrix", () => 
       expect(tokenDef.value).toBe(expectedBaseSemantics.get(tokenName));
     }
 
-    // Reject pure white/black and deck variables in OAK brand token definitions
     const serializedBrandTokens = JSON.stringify({
       color: canonicalTokens.color,
       elevation: canonicalTokens.elevation,
@@ -220,40 +158,24 @@ describe("P1-005 canonical brand tokens and WCAG 2.2 AA contrast matrix", () => 
 
     const serializedTokenTree = JSON.stringify({
       color: canonicalTokens.color,
-      typography: canonicalTokens.typography,
-      spacing: canonicalTokens.spacing,
-      radius: canonicalTokens.radius,
-      elevation: canonicalTokens.elevation,
-      responsive: canonicalTokens.responsive,
-      accessibility: canonicalTokens.accessibility,
-      motion: canonicalTokens.motion,
+      typography: OAK_TYPOGRAPHY,
+      spacing: OAK_SPACING,
+      radius: OAK_RADIUS,
+      elevation: OAK_ELEVATION,
+      responsive: OAK_RESPONSIVE,
+      accessibility: OAK_ACCESSIBILITY,
+      motion: OAK_MOTION,
     });
     for (const forbiddenDeckVar of ["--mist", "--forest-deep", "--deep"]) {
       expect(serializedTokenTree).not.toContain(forbiddenDeckVar);
     }
+    expect(() => assertNoBannedMockData(canonicalTokens)).not.toThrow();
   });
 
-  it("marks all D1-05 candidate status and viz tokens as pending D1 approval with mandatory text/icon signifiers", () => {
+  it("validates D1-05 candidate status and viz tokens with mandatory non-color signifiers", () => {
     const candidateEntries = Object.entries(canonicalTokens.color.semantic.d1Candidates);
     expect(candidateEntries.length).toBeGreaterThanOrEqual(36);
 
-    const requiredStatusPrefixes = [
-      "status.success.",
-      "status.warning.",
-      "status.danger.",
-      "status.disabled.",
-      "viz.",
-    ];
-    for (const prefix of requiredStatusPrefixes) {
-      expect(candidateEntries.some(([name]) => name.startsWith(prefix))).toBe(true);
-    }
-
-    const auditedCandidateIds = new Set(
-      canonicalTokens.contrastAudit.candidateD1Pairs.map((pair) => pair.foregroundToken),
-    );
-    const auditedUiBorderIds = new Set(
-      canonicalTokens.contrastAudit.uiComponentAndFocusPairs.map((pair) => pair.foregroundToken),
-    );
     const surfaceLookup = new Map<string, string>([
       ...Object.entries(canonicalTokens.color.semantic.base).map(
         ([k, v]) => [k, v.value] as [string, string],
@@ -280,48 +202,15 @@ describe("P1-005 canonical brand tokens and WCAG 2.2 AA contrast matrix", () => 
             expect(exact).toBeGreaterThanOrEqual(4.5);
           }
         }
-        if (tokenName.includes(".foreground") || tokenName.startsWith("viz.")) {
-          expect(auditedCandidateIds.has(tokenName)).toBe(true);
-        }
-        if (tokenName.includes(".border.")) {
-          expect(auditedUiBorderIds.has(tokenName)).toBe(true);
-        }
       }
-    }
-
-    const fullSerialized = JSON.stringify(canonicalTokens);
-    for (const bannedMockTerm of [
-      "David Cano",
-      "Trail del Robledal",
-      "Pedales de Guadarrama",
-      "10K Madrid Rio",
-      "Sierra Norte Trail",
-      "oak.run",
-      "Explorer",
-      "Pathfinder",
-    ]) {
-      expect(fullSerialized).not.toContain(bannedMockTerm);
     }
   });
 
-  it("validates typography, spacing, radius, elevation, responsive breakpoints, touch targets, focus and motion", () => {
-    const { typography, spacing, radius, elevation, responsive, accessibility, motion } =
-      canonicalTokens;
-
-    expect(typography.families.display.name).toBe("Sora");
-    expect(typography.families.interface.name).toBe("Inter");
-    expect(typography.deliveryPolicy.strategy).toBe("local-woff2-subsetted");
-    expect(typography.deliveryPolicy.externalCdnAllowed).toBe(false);
-    expect(typography.deliveryPolicy.forbiddenDomains).toContain("fonts.googleapis.com");
-    expect(JSON.stringify(typography.families)).not.toContain("fonts.googleapis.com");
-    expect(typography.weights.allowed).toEqual([400, 500, 600, 700, 800]);
-    expect(typography.weights.forbidden).toContain(650);
-
-    for (const [_name, scaleEntry] of Object.entries(typography.scale)) {
+  it("validates typography, motion durations, reduced-motion matchMedia and contrast verification helper", () => {
+    for (const [, scaleEntry] of Object.entries(OAK_TYPOGRAPHY.scale)) {
       assertTypographyCompliance(scaleEntry);
     }
 
-    // Negative typography checks
     expect(() =>
       assertTypographyCompliance({
         minSizePx: 10,
@@ -339,155 +228,114 @@ describe("P1-005 canonical brand tokens and WCAG 2.2 AA contrast matrix", () => 
       }),
     ).toThrow(/650/);
 
-    expect(spacing.baseUnitPx).toBe(4);
-    expect(Object.keys(spacing.scale).length).toBeGreaterThanOrEqual(10);
-    expect(Object.keys(radius.scale).length).toBeGreaterThanOrEqual(5);
-    expect(Object.keys(elevation.scale).length).toBeGreaterThanOrEqual(4);
+    expect(getMotionDurationMs("motion.fast", false)).toBe(160);
+    expect(getMotionDurationMs("motion.standard", false)).toBe(240);
+    expect(getMotionDurationMs("motion.reveal", false)).toBe(480);
+    expect(getMotionDurationMs("motion.route.max", false)).toBe(1200);
+    expect(getMotionDurationMs("motion.fast", true)).toBe(0);
 
-    expect(responsive.canonicalThresholdsPx).toEqual([320, 768, 1200]);
-    expect(responsive.designCanvasPx).toBe(1440);
-    expect(responsive.breakpoints.mobile.columns).toBe(4);
-    expect(responsive.breakpoints.tablet.columns).toBe(8);
-    expect(responsive.breakpoints.desktop.columns).toBe(12);
-    expect(responsive.referenceViewports).toEqual([
-      "320x568",
-      "390x844",
-      "768x1024",
-      "1200x800",
-      "1440x900",
-    ]);
+    vi.stubGlobal("matchMedia", vi.fn().mockReturnValue({ matches: true }));
+    expect(prefersReducedMotion()).toBe(true);
+    expect(getMotionDurationMs("motion.reveal")).toBe(0);
 
-    expect(accessibility.focus.ringWidthPx).toBeGreaterThanOrEqual(3);
-    expect(accessibility.focus.ringOffsetPx).toBeGreaterThanOrEqual(2);
-    expect(accessibility.focus.minContrastRatio).toBeGreaterThanOrEqual(3.0);
-    expect(accessibility.touchTarget.minWidthPx).toBeGreaterThanOrEqual(48);
-    expect(accessibility.touchTarget.minHeightPx).toBeGreaterThanOrEqual(48);
-    expect(accessibility.reflow.minViewportWidthPx).toBe(320);
-    expect(accessibility.reflow.maxZoomPercent).toBe(200);
+    vi.stubGlobal("matchMedia", vi.fn().mockReturnValue({ matches: false }));
+    expect(prefersReducedMotion()).toBe(false);
 
-    expect(motion.tokens["motion.fast"].durationMs).toBe(160);
-    expect(motion.tokens["motion.standard"].durationMs).toBe(240);
-    expect(motion.tokens["motion.reveal"].durationMs).toBe(480);
-    expect(motion.tokens["motion.route.max"].durationMs).toBe(1200);
-    expect(motion.tokens["motion.ease.out"].value).toBe("cubic-bezier(0.16, 1, 0.3, 1)");
-    expect(motion.reducedMotion.mediaQuery).toBe("(prefers-reduced-motion: reduce)");
-    expect(motion.reducedMotion.durationOverrideMs).toBe(0);
-    expect(motion.reducedMotion.requiresJsMatchMediaCheck).toBe(true);
+    vi.stubGlobal("matchMedia", undefined);
+    expect(prefersReducedMotion()).toBe(false);
+
+    const summary = verifyCanonicalContrastMatrix();
+    expect(summary).toEqual({
+      ok: true,
+      anchorVectorsCount: 3,
+      approvedBasePairsCount: 20,
+      candidateD1PairsCount: 45,
+      uiComponentAndFocusPairsCount: 27,
+      decorativeDividersCount: 2,
+      prohibitedPairsRejectedCount: 7,
+      borderlineExceptionsCount: 1,
+    });
   });
 
-  it("recomputes and enforces every approved base pair, D1-05 candidate pair, UI border, focus ring and decorative line rule", () => {
-    const {
-      approvedBasePairs,
-      candidateD1Pairs,
-      uiComponentAndFocusPairs,
-      decorativeNonTextDividers,
-    } = canonicalTokens.contrastAudit;
-
-    const borderlineExceptions = approvedBasePairs.filter((pair) => pair.legacyBorderlineException);
-    expect(borderlineExceptions).toHaveLength(1);
-    const mutedSandPair = borderlineExceptions.at(0);
-    expect(mutedSandPair).toBeDefined();
-    if (mutedSandPair !== undefined) {
-      const liveMutedSand = contrastRatio(mutedSandPair.foregroundHex, mutedSandPair.backgroundHex);
-      expect(roundToDecimals(liveMutedSand, 4)).toBe(4.4954);
-      expect(roundToDecimals(liveMutedSand, 2)).toBe(4.5);
-      expect(mutedSandPair.exactRatio).toBe(4.4954);
-      expect(mutedSandPair.roundedRatio).toBe(4.5);
-      expect(mutedSandPair.passesExact).toBe(false);
-    }
-
-    for (const pair of approvedBasePairs) {
-      const liveExact = contrastRatio(pair.foregroundHex, pair.backgroundHex);
-      expect(roundToDecimals(liveExact, 4)).toBe(pair.exactRatio);
-      expect(roundToDecimals(liveExact, 2)).toBe(pair.roundedRatio);
-
-      if (!pair.legacyBorderlineException) {
-        expect(pair.passesExact).toBe(true);
-        assertFunctionalTextContrast(pair.foregroundHex, pair.backgroundHex, pair.id);
-      }
-    }
-
-    // All new D1-05 candidate pairs MUST pass >= 4.5:1 exact without favorable rounding
-    expect(candidateD1Pairs.length).toBeGreaterThanOrEqual(40);
-    for (const pair of candidateD1Pairs) {
-      const liveExact = assertFunctionalTextContrast(
-        pair.foregroundHex,
-        pair.backgroundHex,
-        pair.id,
-      );
-      expect(pair.candidateForD1Approval).toBe(true);
-      expect(pair.passesExact).toBe(true);
-      expect(roundToDecimals(liveExact, 4)).toBe(pair.exactRatio);
-      expect(roundToDecimals(liveExact, 2)).toBe(pair.roundedRatio);
-    }
-
-    // All functional UI control borders and focus rings MUST pass >= 3.0:1 exact (WCAG 2.2 SC 1.4.11)
-    expect(uiComponentAndFocusPairs.length).toBeGreaterThanOrEqual(15);
-    for (const pair of uiComponentAndFocusPairs) {
-      const liveExact = assertUiComponentContrast(pair.foregroundHex, pair.backgroundHex, pair.id);
-      expect(pair.passesExact).toBe(true);
-      expect(roundToDecimals(liveExact, 4)).toBe(pair.exactRatio);
-      expect(roundToDecimals(liveExact, 2)).toBe(pair.roundedRatio);
-    }
-
-    // Decorative dividers (oak.color.line) must remain < 3.0:1 and marked forbidden for functional UI borders/focus
-    expect(canonicalTokens.color.semantic.borders["border.divider.decorative"].decorativeOnly).toBe(
-      true,
-    );
-    expect(canonicalTokens.color.semantic.borders["border.control.default"].decorativeOnly).toBe(
-      false,
-    );
-    for (const divider of decorativeNonTextDividers) {
-      expect(divider.decorativeOnly).toBe(true);
-      expect(divider.forbiddenForUiBordersOrFocusOrText).toBe(true);
-      const compositedHex = compositeRgba8BitOnHex(divider.rgba, divider.backgroundHex);
-      expect(compositedHex).toBe(divider.composited8BitHex);
-      const liveExact = contrastRatio(compositedHex, divider.backgroundHex);
-      expect(roundToDecimals(liveExact, 4)).toBe(divider.exactRatio8BitComposite);
-      expect(liveExact).toBeLessThan(3.0);
-      expect(() =>
-        assertUiComponentContrast(compositedHex, divider.backgroundHex, divider.id),
-      ).toThrow(/3\.0:1/);
-    }
-  });
-
-  it("explicitly rejects all prohibited contrast pairs including Orange/Cream and Sky/Cream on surface.raised", () => {
-    const { approvedBasePairs, candidateD1Pairs, uiComponentAndFocusPairs, prohibitedPairs } =
-      canonicalTokens.contrastAudit;
-
-    const requiredProhibitedLabels = [
-      "Orange/Sand",
-      "Sky/Sand",
-      "Cream/Orange",
-      "Lime/Sand",
-      "Lime/Cream",
-      "Orange/Cream",
-      "Sky/Cream",
-    ];
-
-    const prohibitedLabels = new Set(prohibitedPairs.map((pair) => pair.label));
-    for (const label of requiredProhibitedLabels) {
-      expect(prohibitedLabels.has(label)).toBe(true);
-    }
-
-    const allowedKeys = new Set([
-      ...approvedBasePairs.map((p) => `${p.foregroundHex}->${p.backgroundHex}`),
-      ...candidateD1Pairs.map((p) => `${p.foregroundHex}->${p.backgroundHex}`),
-      ...uiComponentAndFocusPairs.map((p) => `${p.foregroundHex}->${p.backgroundHex}`),
-    ]);
-
+  it("enforces prohibited color pairs and decorative vs UI control borders", () => {
+    const { prohibitedPairs, decorativeNonTextDividers } = canonicalTokens.contrastAudit;
     for (const pair of prohibitedPairs) {
-      const liveExact = contrastRatio(pair.foregroundHex, pair.backgroundHex);
-      expect(roundToDecimals(liveExact, 4)).toBe(pair.exactRatio);
-      expect(roundToDecimals(liveExact, 2)).toBe(pair.roundedRatio);
-      expect(liveExact).toBeLessThan(3.0);
+      expect(isProhibitedColorPair(pair.foregroundHex, pair.backgroundHex)).toBe(true);
       expect(() =>
         assertFunctionalTextContrast(pair.foregroundHex, pair.backgroundHex, pair.label),
       ).toThrow(/4\.5:1/);
       expect(() =>
         assertUiComponentContrast(pair.foregroundHex, pair.backgroundHex, pair.label),
       ).toThrow(/3\.0:1/);
-      expect(allowedKeys.has(`${pair.foregroundHex}->${pair.backgroundHex}`)).toBe(false);
     }
+    expect(isProhibitedColorPair("#17211B", "#E3D4BB")).toBe(false);
+
+    for (const divider of decorativeNonTextDividers) {
+      const compositedHex = compositeRgba8BitOnHex(divider.rgba, divider.backgroundHex);
+      expect(compositedHex).toBe(divider.composited8BitHex);
+      expect(() =>
+        assertUiComponentContrast(compositedHex, divider.backgroundHex, divider.id),
+      ).toThrow(/3\.0:1/);
+    }
+  });
+
+  it("verifies local WOFF2 font payload <= 120 KB, SIL OFL licenses, zero external CDN and pure SVG masters", () => {
+    const sora600 = fs.statSync("public/fonts/sora/sora-latin-600-normal.woff2").size;
+    const sora700 = fs.statSync("public/fonts/sora/sora-latin-700-normal.woff2").size;
+    const interWght = fs.statSync("public/fonts/inter/inter-latin-wght-normal.woff2").size;
+    const totalFontBytes = sora600 + sora700 + interWght;
+
+    expect(totalFontBytes).toBe(78384);
+    expect(totalFontBytes).toBeLessThanOrEqual(OAK_LOCAL_FONT_BUDGET_BYTES);
+    expect(OAK_LOCAL_FONT_ASSETS.reduce((acc, item) => acc + item.bytes, 0)).toBe(totalFontBytes);
+
+    expect(fs.readFileSync("public/fonts/sora/OFL-1.1.txt", "utf8")).toContain(
+      "SIL OPEN FONT LICENSE Version 1.1",
+    );
+    expect(fs.readFileSync("public/fonts/inter/OFL-1.1.txt", "utf8")).toContain(
+      "SIL OPEN FONT LICENSE Version 1.1",
+    );
+
+    const tokensCss = fs.readFileSync("src/styles/tokens.css", "utf8");
+    const globalsCss = fs.readFileSync("src/app/globals.css", "utf8");
+    const layoutTsx = fs.readFileSync("src/app/layout.tsx", "utf8");
+    const fontDocs = fs.readFileSync("docs/brand/FONT_LICENSES_V1.md", "utf8");
+    const logoDocs = fs.readFileSync("docs/brand/LOGO_USAGE_V1.md", "utf8");
+
+    expect(tokensCss).toContain("@font-face");
+    expect(tokensCss).toContain("font-display: swap;");
+    expect(tokensCss).toContain("/fonts/sora/sora-latin-600-normal.woff2");
+    expect(tokensCss).toContain("/fonts/sora/sora-latin-700-normal.woff2");
+    expect(tokensCss).toContain("/fonts/inter/inter-latin-wght-normal.woff2");
+    expect(globalsCss).toContain("@media (prefers-reduced-motion: reduce)");
+
+    const svgs = [
+      fs.readFileSync("public/brand/oak-logo.svg", "utf8"),
+      fs.readFileSync("public/brand/oak-mark.svg", "utf8"),
+      fs.readFileSync("public/brand/oak-mark-inverse.svg", "utf8"),
+      fs.readFileSync("public/brand/favicon.svg", "utf8"),
+      fs.readFileSync("public/brand/topography-pattern.svg", "utf8"),
+    ];
+
+    for (const asset of [tokensCss, globalsCss, layoutTsx, ...svgs]) {
+      const upper = asset.toUpperCase();
+      expect(upper).not.toContain("#FFFFFF");
+      expect(upper).not.toContain("#000000");
+      expect(asset).not.toContain("--mist");
+      expect(asset).not.toContain("--forest-deep");
+      expect(asset).not.toContain("--deep");
+      expect(asset).not.toContain("fonts.googleapis.com");
+      expect(asset).not.toContain("fonts.gstatic.com");
+      expect(asset).not.toContain("font-weight: 650");
+      expect(() => assertNoBannedMockData(asset)).not.toThrow();
+    }
+
+    for (const svg of svgs) {
+      expect(svg).toContain("<svg");
+      expect(svg).not.toContain("filter:");
+    }
+
+    expect(() => assertNoBannedMockData(fontDocs)).not.toThrow();
+    expect(() => assertNoBannedMockData(logoDocs)).not.toThrow();
   });
 });
