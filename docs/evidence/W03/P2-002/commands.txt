@@ -1,0 +1,395 @@
+# Evidencia de ejecucion consolidada - P2-002
+# Rama: feat/p2-002-initial-schema | Base: master @ c9b37ae9c933eeb203d6dd78f5ebb385314a44e8
+# Timestamp UTC: 2026-12-17T09:57:18.179Z
+# Runtime: Node v24.16.0
+
+### DB_MIGRATE_FRESH
+$ corepack pnpm run db:migrate:fresh
+EXIT:0 (expected:0)
+
+
+> oak-platform@0.1.0 db:migrate:fresh C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-002-Initial-Schema-and-RLS-Owner-backend-datos-04e0f096
+> corepack pnpm exec tsx scripts/db/migrate-fresh.ts --report reports/db/migrate-fresh.json
+
+[DB_MIGRATE_FRESH] PASS (mode=pglite-dev, tables=17/17, forceRls=17/17) -> reports/db/migrate-fresh.json
+
+### DB_MIGRATE_FRESH_REPORT_JSON
+{
+  "token": "DB_MIGRATE_FRESH",
+  "status": "PASS",
+  "mode": "pglite-dev",
+  "appliedVersions": [
+    "20261217000001"
+  ],
+  "skippedVersionsOnIdempotentRetry": [
+    "20261217000001"
+  ],
+  "businessTableCount": 17,
+  "forceRlsTableCount": 17,
+  "rolesVerified": [
+    "anon",
+    "authenticated",
+    "oak_app_runtime"
+  ],
+  "secCtrl04IndexesPresent": true,
+  "appendOnlyRevocationsVerified": true,
+  "d109ConstraintsVerified": true,
+  "rlsContextSanityCheck": "PASS",
+  "timestampUtc": "2026-12-17T09:57:24.092Z"
+}
+
+### DB_MIGRATE_FROM_PREVIOUS
+$ corepack pnpm run db:migrate:previous
+EXIT:0 (expected:0)
+
+
+> oak-platform@0.1.0 db:migrate:previous C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-002-Initial-Schema-and-RLS-Owner-backend-datos-04e0f096
+> corepack pnpm exec tsx scripts/db/migrate-from-previous.ts --report reports/db/migrate-previous.json
+
+[DB_MIGRATE_FROM_PREVIOUS] PASS (mode=pglite-dev, tables=17/17, forceRls=17/17, refErrors=0) -> reports/db/migrate-previous.json
+
+### DB_MIGRATE_PREVIOUS_REPORT_JSON
+{
+  "token": "DB_MIGRATE_FROM_PREVIOUS",
+  "status": "PASS",
+  "mode": "pglite-dev",
+  "baselineMarkerCount": 1,
+  "appliedFromPreviousVersions": [
+    "20261217000001"
+  ],
+  "idempotentRetrySkippedVersions": [
+    "20261217000001"
+  ],
+  "tableCounts": {
+    "users": 5,
+    "athlete_profiles": 1,
+    "consent_records": 1,
+    "organizations": 2,
+    "organization_memberships": 3,
+    "events": 2,
+    "event_private_ops": 1,
+    "event_modalities": 1,
+    "price_tiers": 1,
+    "event_media": 1,
+    "favourites": 1,
+    "registrations": 1,
+    "registration_participants": 1,
+    "payments": 1,
+    "payment_webhook_events": 1,
+    "communication_logs": 1,
+    "audit_logs": 1
+  },
+  "referentialIntegrityErrors": 0,
+  "forceRlsTableCount": 17,
+  "timestampUtc": "2026-12-17T09:57:30.164Z"
+}
+
+### INTEGRATION_TEST
+$ corepack pnpm run test:integration
+EXIT:0 (expected:0)
+
+
+> oak-platform@0.1.0 test:integration C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-002-Initial-Schema-and-RLS-Owner-backend-datos-04e0f096
+> corepack pnpm exec vitest run --project integration --reporter=default --reporter=junit --outputFile=reports/integration/junit.xml
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.1 [39m[90mC:/Users/David/.gemini/antigravity/worktrees/5694b646-a82e-460a-82fd-3b847981abc6/subagent-P2-002-Initial-Schema-and-RLS-Owner-backend-datos-04e0f096[39m
+
+ [32m✓[39m [30m[45m integration [49m[39m tests/integration/db-schema-migrations.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 18112[2mms[22m[39m
+   [32m✓[39m P2-002 Initial Schema, Migrations, FORCE RLS & Security Controls [2m(8)[22m
+     [33m[2m✓[22m[39m executes <DB_MIGRATE_FRESH> and verifies 17/17 business tables with FORCE RLS and non-privileged roles[33m 3163[2mms[22m[39m
+     [33m[2m✓[22m[39m executes <DB_MIGRATE_FROM_PREVIOUS> from N-1 baseline to N with 0 referential integrity errors[33m 2503[2mms[22m[39m
+     [33m[2m✓[22m[39m fails closed if an already-applied migration checksum is tampered[33m 2327[2mms[22m[39m
+     [33m[2m✓[22m[39m denies raw oak_app_runtime queries without withRlsContext and enforces anonymous vs authenticated isolation[33m 2070[2mms[22m[39m
+     [33m[2m✓[22m[39m enforces cross-tenant isolation across Org1, Org2, INVITED, REVOKED, ORG_VIEWER and Athletes A/B[33m 2068[2mms[22m[39m
+     [33m[2m✓[22m[39m enforces composite FK on event_private_ops and append-only immutability on audit_logs & consent_records (SEC-CTRL-11)[33m 2042[2mms[22m[39m
+     [33m[2m✓[22m[39m rejects DNI/document capture (blocked_by_D1_09), clinical columns, oversold capacity and D0 violations[33m 2026[2mms[22m[39m
+     [33m[2m✓[22m[39m enforces SEC-CTRL-04: allows FAILED + late SUCCEEDED with same payment_intent while rejecting double active/SUCCEEDED[33m 1909[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m8 passed[39m[22m[90m (8)[39m
+[2m   Start at [22m 10:57:33
+[2m   Duration [22m 18.94s[2m (tests 97%, import 2%)[22m
+
+JUNIT report written to C:/Users/David/.gemini/antigravity/worktrees/5694b646-a82e-460a-82fd-3b847981abc6/subagent-P2-002-Initial-Schema-and-RLS-Owner-backend-datos-04e0f096/reports/integration/junit.xml
+
+### FORMAT_CHECK
+$ corepack pnpm run format:check
+EXIT:0 (expected:0)
+
+
+> oak-platform@0.1.0 format:check C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-002-Initial-Schema-and-RLS-Owner-backend-datos-04e0f096
+> node scripts/ci/run-and-capture.mjs --out reports/static/prettier.log -- corepack pnpm exec prettier --check .
+
+Checking formatting...
+All matched files use Prettier code style!
+
+### LINT
+$ corepack pnpm run lint
+EXIT:0 (expected:0)
+
+
+> oak-platform@0.1.0 lint C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-002-Initial-Schema-and-RLS-Owner-backend-datos-04e0f096
+> corepack pnpm exec eslint . --max-warnings=0 --format json --output-file reports/static/eslint.json
+
+
+### TYPECHECK
+$ corepack pnpm run typecheck
+EXIT:0 (expected:0)
+
+
+> oak-platform@0.1.0 typecheck C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-002-Initial-Schema-and-RLS-Owner-backend-datos-04e0f096
+> node scripts/ci/run-and-capture.mjs --out reports/static/tsc.log -- corepack pnpm exec tsc --noEmit
+
+
+### UNIT_TEST
+$ corepack pnpm run test:unit
+EXIT:0 (expected:0)
+
+
+> oak-platform@0.1.0 test:unit C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-002-Initial-Schema-and-RLS-Owner-backend-datos-04e0f096
+> corepack pnpm exec vitest run --project unit --reporter=default --reporter=junit --outputFile=reports/unit/junit.xml
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.1 [39m[90mC:/Users/David/.gemini/antigravity/worktrees/5694b646-a82e-460a-82fd-3b847981abc6/subagent-P2-002-Initial-Schema-and-RLS-Owner-backend-datos-04e0f096[39m
+
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/brand-tokens.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 87[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/env.test.ts [2m([22m[2m15 tests[22m[2m)[22m[32m 91[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/db-infrastructure.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 59[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/fixtures.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 736[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/audit-observability.test.ts [2m([22m[2m10 tests[22m[2m)[22m[33m 1167[2mms[22m[39m
+   [32m✓[39m Sentry sanitizers, sampling config and instrumentation [2m(3)[22m
+     [33m[2m✓[22m[39m wires Next.js instrumentation register() and onRequestError() without failing when disabled[33m 1087[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/page.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 205[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/health.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 23[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/ui-primitives.test.tsx [2m([22m[2m12 tests[22m[2m)[22m[33m 2339[2mms[22m[39m
+   [32m✓[39m P2-007 OAK UI Primitives & Accessibility Contract [2m(12)[22m
+     [33m[2m✓[22m[39m handles SearchInput, FilterChip, RemovableFilterChip and ActiveFiltersBar[33m 317[2mms[22m[39m
+     [33m[2m✓[22m[39m renders ParticipantTable, PaginationNav, AnalyticsDataTable, StatusBadge, InlineAlert, SkeletonBlock, ProgressBar and CompliancePanel[33m 332[2mms[22m[39m
+     [33m[2m✓[22m[39m covers remaining accessibility, dark-surface, pagination, dialog-sheet and edge-state variants[33m 595[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m8 passed[39m[22m[90m (8)[39m
+[2m      Tests [22m [1m[32m69 passed[39m[22m[90m (69)[39m
+[2m   Start at [22m 10:58:29
+[2m   Duration [22m 12.15s[2m (environment 69%, import 20%, tests 9%, transform 1%, worker 1%)[22m
+
+JUNIT report written to C:/Users/David/.gemini/antigravity/worktrees/5694b646-a82e-460a-82fd-3b847981abc6/subagent-P2-002-Initial-Schema-and-RLS-Owner-backend-datos-04e0f096/reports/unit/junit.xml
+
+### COVERAGE
+$ corepack pnpm run test:coverage
+EXIT:0 (expected:0)
+
+
+> oak-platform@0.1.0 test:coverage C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-002-Initial-Schema-and-RLS-Owner-backend-datos-04e0f096
+> corepack pnpm exec vitest run --project unit --coverage --coverage.reportsDirectory=reports/coverage --coverage.reporter=json-summary --coverage.reporter=lcov --coverage.reporter=text
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.1 [39m[90mC:/Users/David/.gemini/antigravity/worktrees/5694b646-a82e-460a-82fd-3b847981abc6/subagent-P2-002-Initial-Schema-and-RLS-Owner-backend-datos-04e0f096[39m
+      [2mCoverage enabled with [22m[33mv8[39m
+
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/brand-tokens.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 122[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/env.test.ts [2m([22m[2m15 tests[22m[2m)[22m[32m 104[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/db-infrastructure.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 73[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/fixtures.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 1040[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/audit-observability.test.ts [2m([22m[2m10 tests[22m[2m)[22m[33m 1504[2mms[22m[39m
+   [32m✓[39m Sentry sanitizers, sampling config and instrumentation [2m(3)[22m
+     [33m[2m✓[22m[39m wires Next.js instrumentation register() and onRequestError() without failing when disabled[33m 1410[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/page.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 297[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/health.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 33[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/ui-primitives.test.tsx [2m([22m[2m12 tests[22m[2m)[22m[33m 2520[2mms[22m[39m
+   [32m✓[39m P2-007 OAK UI Primitives & Accessibility Contract [2m(12)[22m
+     [33m[2m✓[22m[39m renders ParticipantTable, PaginationNav, AnalyticsDataTable, StatusBadge, InlineAlert, SkeletonBlock, ProgressBar and CompliancePanel[33m 393[2mms[22m[39m
+     [33m[2m✓[22m[39m covers remaining accessibility, dark-surface, pagination, dialog-sheet and edge-state variants[33m 575[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m8 passed[39m[22m[90m (8)[39m
+[2m      Tests [22m [1m[32m69 passed[39m[22m[90m (69)[39m
+[2m   Start at [22m 10:58:44
+[2m   Duration [22m 13.95s[2m (environment 66%, import 21%, tests 10%, worker 2%, transform 1%)[22m
+
+[34m % [39m[2mCoverage report from [22m[33mv8[39m
+-------------------|---------|----------|---------|---------|-------------------
+File               | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s 
+-------------------|---------|----------|---------|---------|-------------------
+All files          |   98.11 |    92.71 |   99.09 |   98.09 |                   
+ src               |     100 |    91.66 |     100 |     100 |                   
+  ...umentation.ts |     100 |    91.66 |     100 |     100 | 15                
+ src/app           |     100 |      100 |     100 |     100 |                   
+  layout.tsx       |     100 |      100 |     100 |     100 |                   
+  page.tsx         |     100 |      100 |     100 |     100 |                   
+ ...app/api/health |     100 |      100 |     100 |     100 |                   
+  route.ts         |     100 |      100 |     100 |     100 |                   
+ ...mponents/icons |     100 |      100 |     100 |     100 |                   
+  OakIcons.tsx     |     100 |      100 |     100 |     100 |                   
+ src/components/ui |   99.36 |    91.53 |      99 |   99.35 |                   
+  ...avigation.tsx |     100 |       94 |     100 |     100 | 58-74,326         
+  Button.tsx       |     100 |    96.26 |     100 |     100 | 154-157,232,245   
+  ...ancePanel.tsx |     100 |    96.77 |     100 |     100 | 100               
+  DialogSheet.tsx  |     100 |    92.85 |     100 |     100 | 38                
+  EventCard.tsx    |     100 |    84.84 |     100 |     100 | 60,74-130         
+  FilterChip.tsx   |     100 |    94.73 |     100 |     100 | 36                
+  FormFields.tsx   |     100 |    82.95 |     100 |     100 | ...69,578,590,643 
+  InlineAlert.tsx  |     100 |    97.05 |     100 |     100 | 40                
+  OakLink.tsx      |     100 |       95 |     100 |     100 | 116-134           
+  OakLogo.tsx      |     100 |      100 |     100 |     100 |                   
+  ...pantTable.tsx |   94.44 |    90.19 |   92.85 |   94.28 | 104,289           
+  PriceSummary.tsx |     100 |       90 |     100 |     100 | 87                
+  SearchInput.tsx  |     100 |      100 |     100 |     100 |                   
+  ...etonBlock.tsx |     100 |    81.25 |     100 |     100 | 19-26,93          
+  StateShell.tsx   |     100 |     93.1 |     100 |     100 | 197,230           
+  StatusBadge.tsx  |     100 |      100 |     100 |     100 |                   
+  ...rProgress.tsx |     100 |    89.65 |     100 |     100 | 61-69             
+  index.ts         |       0 |        0 |       0 |       0 |                   
+ src/lib/brand     |   89.77 |    83.63 |     100 |   89.65 |                   
+  tokens.ts        |   89.77 |    83.63 |     100 |   89.65 | ...90,197,205,212 
+ ...-observability |       0 |        0 |       0 |       0 |                   
+  index.ts         |       0 |        0 |       0 |       0 |                   
+ ...ability/domain |   98.52 |    97.79 |   97.05 |    98.5 |                   
+  scrubber.ts      |   98.52 |    97.79 |   97.05 |    98.5 | 144,315,404       
+ ...infrastructure |   97.25 |    93.95 |     100 |   97.23 |                   
+  logger.ts        |   95.91 |    94.23 |     100 |   95.91 | 59,136            
+  ...-sanitizer.ts |   97.74 |    93.84 |     100 |   97.72 | 121,140,171       
+ src/shared        |   99.05 |    96.05 |     100 |   99.02 |                   
+  env.ts           |     100 |     97.5 |     100 |     100 | 209               
+  public-env.ts    |   97.91 |    94.44 |     100 |   97.87 | 78                
+ ...rastructure/db |     100 |       92 |     100 |     100 |                   
+  admin-client.ts  |     100 |    94.73 |     100 |     100 | 72                
+  index.ts         |       0 |        0 |       0 |       0 |                   
+  pool.ts          |     100 |    90.47 |     100 |     100 | 106-121,179       
+  rls-context.ts   |     100 |    92.85 |     100 |     100 | 47                
+-------------------|---------|----------|---------|---------|-------------------
+
+### COVERAGE_SUMMARY_JSON
+total: lines=98.09% branches=92.71% functions=99.09% statements=98.11%
+src/instrumentation.ts: lines=100% branches=91.66%
+src/app/layout.tsx: lines=100% branches=100%
+src/app/page.tsx: lines=100% branches=100%
+src/app/api/health/route.ts: lines=100% branches=100%
+src/components/icons/OakIcons.tsx: lines=100% branches=100%
+src/components/ui/AppNavigation.tsx: lines=100% branches=94%
+src/components/ui/Button.tsx: lines=100% branches=96.26%
+src/components/ui/CompliancePanel.tsx: lines=100% branches=96.77%
+src/components/ui/DialogSheet.tsx: lines=100% branches=92.85%
+src/components/ui/EventCard.tsx: lines=100% branches=84.84%
+src/components/ui/FilterChip.tsx: lines=100% branches=94.73%
+src/components/ui/FormFields.tsx: lines=100% branches=82.95%
+src/components/ui/InlineAlert.tsx: lines=100% branches=97.05%
+src/components/ui/OakLink.tsx: lines=100% branches=95%
+src/components/ui/OakLogo.tsx: lines=100% branches=100%
+src/components/ui/ParticipantTable.tsx: lines=94.28% branches=90.19%
+src/components/ui/PriceSummary.tsx: lines=100% branches=90%
+src/components/ui/SearchInput.tsx: lines=100% branches=100%
+src/components/ui/SkeletonBlock.tsx: lines=100% branches=81.25%
+src/components/ui/StateShell.tsx: lines=100% branches=93.1%
+src/components/ui/StatusBadge.tsx: lines=100% branches=100%
+src/components/ui/StepperProgress.tsx: lines=100% branches=89.65%
+src/components/ui/index.ts: lines=100% branches=100%
+src/lib/brand/tokens.ts: lines=89.65% branches=83.63%
+src/modules/audit-observability/index.ts: lines=100% branches=100%
+src/modules/audit-observability/domain/scrubber.ts: lines=98.5% branches=97.79%
+src/modules/audit-observability/infrastructure/logger.ts: lines=95.91% branches=94.23%
+src/modules/audit-observability/infrastructure/sentry-sanitizer.ts: lines=97.72% branches=93.84%
+src/shared/env.ts: lines=100% branches=97.5%
+src/shared/public-env.ts: lines=97.87% branches=94.44%
+src/shared/infrastructure/db/admin-client.ts: lines=100% branches=94.73%
+src/shared/infrastructure/db/index.ts: lines=100% branches=100%
+src/shared/infrastructure/db/pool.ts: lines=100% branches=90.47%
+src/shared/infrastructure/db/rls-context.ts: lines=100% branches=92.85%
+
+### BUILD
+$ corepack pnpm run build
+EXIT:0 (expected:0)
+
+
+> oak-platform@0.1.0 build C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-002-Initial-Schema-and-RLS-Owner-backend-datos-04e0f096
+> node scripts/ci/run-and-capture.mjs --out reports/build/next-build.log -- corepack pnpm exec next build
+
+▲ Next.js 16.4.6 (Turbopack)
+✓ Running next.config.ts took 81ms
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 1368ms
+  Running TypeScript ...
+  Finished TypeScript in 8.4s ...
+  Collecting page data using 5 workers ...
+  Generating static pages using 5 workers (0/3) ...
+✓ Generating static pages using 5 workers (3/3) in 1626ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ƒ /api/health
+
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+
+### SCA
+$ corepack pnpm run security:sca
+EXIT:0 (expected:0)
+
+
+> oak-platform@0.1.0 security:sca C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-002-Initial-Schema-and-RLS-Owner-backend-datos-04e0f096
+> corepack pnpm exec tsx scripts/security/run-sca.ts --report reports/security/sca-audit.json
+
+[SCA] PASS (high=0, critical=0, moderate=14, low=1) -> reports/security/sca-audit.json
+
+### SECRET_SCAN_PRE_EVIDENCE
+$ corepack pnpm run security:secrets
+EXIT:0 (expected:0)
+
+
+> oak-platform@0.1.0 security:secrets C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-002-Initial-Schema-and-RLS-Owner-backend-datos-04e0f096
+> node scripts/security/secret-scan.mjs
+
+[SECRET_SCAN] PASS (files=301, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH) -> reports/security/secret-scan.json
+
+### SITES_SHA256_AND_HYGIENE_CHECK
+MATCH 0108e58f6ff101f4c4d93939a45e0895c15b718e3eb8f979612ac5f6fdedfe3b 106 sites/oak-brand-deck/.openai/hosting.json
+MATCH 70f5cbc27d6677fb8797d73c36b7a7b65c204e9702c901015e9c9344d30a5983 2650696 sites/oak-brand-deck/dist/assets/oak-community.png
+MATCH 18b18a780057953ef14556b5468ff79d982f82929ab09f7a8eb1b66e7b3a6db7 3077806 sites/oak-brand-deck/dist/assets/oak-cyclist.png
+MATCH 6b96e813fc665fb6b2cc13cd10587056170be35f837dad4d745a5b0a4cc09f90 953997 sites/oak-brand-deck/dist/assets/oak-logo.png
+MATCH e56c161d76a79e4975477352917649d14787e89321cf8f5ba6fbb44a25b56d9b 530 sites/oak-brand-deck/dist/assets/oak-mark.svg
+MATCH 9caa213e41bc5c098502f40eac40203ed21bea6c5b1a69ddf67d5d3890425227 2521210 sites/oak-brand-deck/dist/assets/oak-runner.png
+MATCH 56957e93350569e8550d89fec66c10e4dcdf2f8e8e67146fd7ee89e436e35bbb 1025 sites/oak-brand-deck/dist/assets/topography.svg
+MATCH 5dfcfd6d2140ba1312afe9e5c0a7ca4d5429e7822d39b2de0ecb8efa951c8154 18866 sites/oak-brand-deck/dist/index.html
+MATCH bb04e917e63e91220902cdc462a72358eeb9f0da01dc7e0543cf5c467d2a9045 2754 sites/oak-brand-deck/dist/script.js
+MATCH 8fd8477a63a10d52d6f849b7c71a2d2a76d2ac2994c474839d583b1ff6abee23 28538 sites/oak-brand-deck/dist/styles.css
+MATCH 70f5cbc27d6677fb8797d73c36b7a7b65c204e9702c901015e9c9344d30a5983 2650696 sites/oak-web-design-deck/dist/assets/oak-community.png
+MATCH 18b18a780057953ef14556b5468ff79d982f82929ab09f7a8eb1b66e7b3a6db7 3077806 sites/oak-web-design-deck/dist/assets/oak-cyclist.png
+MATCH 6b96e813fc665fb6b2cc13cd10587056170be35f837dad4d745a5b0a4cc09f90 953997 sites/oak-web-design-deck/dist/assets/oak-logo.png
+MATCH e56c161d76a79e4975477352917649d14787e89321cf8f5ba6fbb44a25b56d9b 530 sites/oak-web-design-deck/dist/assets/oak-mark.svg
+MATCH 9caa213e41bc5c098502f40eac40203ed21bea6c5b1a69ddf67d5d3890425227 2521210 sites/oak-web-design-deck/dist/assets/oak-runner.png
+MATCH 56957e93350569e8550d89fec66c10e4dcdf2f8e8e67146fd7ee89e436e35bbb 1025 sites/oak-web-design-deck/dist/assets/topography.svg
+MATCH 2a1aeca8c93bb3fae3a635c039a3423c655e48a4026adaad7295cea715827583 29206 sites/oak-web-design-deck/dist/index.html
+MATCH fabadc01a07bf93dd190c986b4956fc7514e05b92d1e5220a05ce1ebec8ea19e 2644 sites/oak-web-design-deck/dist/script.js
+MATCH 3e91b9f72a951e879322951a7e2e4af2a41824ab307a76369665b8c517da189f 46470 sites/oak-web-design-deck/dist/styles.css
+SITES_SHA256=19/19 MATCH
+LF_NO_BOM=PASS
+RESERVED_EMAILS=PASS
+BANNED_DECK_TERMS=0
+DELIVERABLES(18)=docs/agentic/packets/P2-002.md, docs/database/ROLLBACK_P2_002.md, docs/evidence/W03/P2-002/approvals.md, docs/evidence/W03/P2-002/summary.md, package.json, scripts/db/fixtures/n-minus-1-baseline.sql, scripts/db/fixtures/n-minus-1-synthetic.json, scripts/db/migrate-fresh.ts, scripts/db/migrate-from-previous.ts, scripts/db/with-ephemeral-pg.ts, src/shared/infrastructure/db/admin-client.ts, src/shared/infrastructure/db/index.ts, src/shared/infrastructure/db/pool.ts, src/shared/infrastructure/db/rls-context.ts, supabase/migrations/20261217000001_initial_schema.sql, tests/integration/db-schema-migrations.test.ts, tests/unit/db-infrastructure.test.ts, vitest.config.ts
+
+### FORMAT_CHECK_POST_EVIDENCE
+$ corepack pnpm run format:check
+EXIT:0 (expected:0)
+
+
+> oak-platform@0.1.0 format:check C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-002-Initial-Schema-and-RLS-Owner-backend-datos-04e0f096
+> node scripts/ci/run-and-capture.mjs --out reports/static/prettier.log -- corepack pnpm exec prettier --check .
+
+Checking formatting...
+All matched files use Prettier code style!
+
+### SECRET_SCAN_POST_EVIDENCE
+$ corepack pnpm run security:secrets
+EXIT:0 (expected:0)
+
+
+> oak-platform@0.1.0 security:secrets C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-002-Initial-Schema-and-RLS-Owner-backend-datos-04e0f096
+> node scripts/security/secret-scan.mjs
+
+[SECRET_SCAN] PASS (files=302, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH) -> reports/security/secret-scan.json
+
+COMMANDS_TXT_LF_NO_BOM=PASS

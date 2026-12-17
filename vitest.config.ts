@@ -19,6 +19,14 @@ export default defineConfig({
           include: ["tests/unit/**/*.{test,spec}.{ts,tsx}"],
         },
       },
+      {
+        extends: true,
+        test: {
+          name: "integration",
+          environment: "node",
+          include: ["tests/integration/**/*.{test,spec}.{ts,tsx}"],
+        },
+      },
     ],
     coverage: {
       provider: "v8",
