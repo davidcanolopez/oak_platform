@@ -1,0 +1,309 @@
+# Evidencia de ejecucion consolidada — P2-009 (post-PEER_REVIEW fixes)
+# Rama: feat/p2-009-observability-sentry | Base: origin/master @ 30b59f3b7c006c244c2e39b0cbaab1a7b2eb4897
+# Timestamp UTC: 2026-12-17T09:20:27.998Z
+# Runtime: Node v24.16.0
+
+### OBSERVABILITY_CHECK
+$ corepack pnpm run ops:observability-check
+EXIT:0 (expected:0)
+
+> oak-platform@0.1.0 ops:observability-check C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-009-Audit-and-Observability-Owner-devops-release-3137d846
+> corepack pnpm exec tsx scripts/ops/check-observability.ts --report reports/ops/observability.json
+
+[OBSERVABILITY_CHECK] PASS (4/4) -> reports/ops/observability.json
+
+### OBSERVABILITY_REPORT_JSON
+{
+  "tool": "oak-observability-check",
+  "timestampUtc": "2026-12-17T09:20:30.527Z",
+  "status": "PASS",
+  "summary": {
+    "passed": 4,
+    "total": 4
+  },
+  "checks": [
+    {
+      "id": "scrubber_23_forbidden_keys_and_nested",
+      "status": "PASS",
+      "details": "Verified 23 forbidden keys, nested objects/arrays, circular refs, non-reserved emails and secret redaction."
+    },
+    {
+      "id": "structured_logger_and_correlation_id",
+      "status": "PASS",
+      "details": "Verified UUID v4 correlationId validation/generation and PII-free JSON stdout emission."
+    },
+    {
+      "id": "sentry_before_send_and_sampling",
+      "status": "PASS",
+      "details": "Verified beforeSend/beforeSendTransaction header/body/PII stripping and env sampling (0.1 prod, 1.0 staging, disabled local/test)."
+    },
+    {
+      "id": "health_endpoint_correlation_and_log",
+      "status": "PASS",
+      "details": "Verified GET /api/health propagates/generates x-oak-correlation-id and emits PII-free structured JSON logs."
+    }
+  ]
+}
+
+### FORMAT_CHECK
+$ corepack pnpm run format:check
+EXIT:0 (expected:0)
+
+> oak-platform@0.1.0 format:check C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-009-Audit-and-Observability-Owner-devops-release-3137d846
+> node scripts/ci/run-and-capture.mjs --out reports/static/prettier.log -- corepack pnpm exec prettier --check .
+
+Checking formatting...
+All matched files use Prettier code style!
+
+### LINT
+$ corepack pnpm run lint
+EXIT:0 (expected:0)
+
+> oak-platform@0.1.0 lint C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-009-Audit-and-Observability-Owner-devops-release-3137d846
+> corepack pnpm exec eslint . --max-warnings=0 --format json --output-file reports/static/eslint.json
+
+
+### TYPECHECK
+$ corepack pnpm run typecheck
+EXIT:0 (expected:0)
+
+> oak-platform@0.1.0 typecheck C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-009-Audit-and-Observability-Owner-devops-release-3137d846
+> node scripts/ci/run-and-capture.mjs --out reports/static/tsc.log -- corepack pnpm exec tsc --noEmit
+
+
+### UNIT_TEST
+$ corepack pnpm run test:unit
+EXIT:0 (expected:0)
+
+> oak-platform@0.1.0 test:unit C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-009-Audit-and-Observability-Owner-devops-release-3137d846
+> corepack pnpm exec vitest run --project unit --reporter=default --reporter=junit --outputFile=reports/unit/junit.xml
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.1 [39m[90mC:/Users/David/.gemini/antigravity/worktrees/5694b646-a82e-460a-82fd-3b847981abc6/subagent-P2-009-Audit-and-Observability-Owner-devops-release-3137d846[39m
+
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/brand-tokens.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 145[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/env.test.ts [2m([22m[2m15 tests[22m[2m)[22m[32m 110[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/health.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 52[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/fixtures.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 793[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/audit-observability.test.ts [2m([22m[2m10 tests[22m[2m)[22m[33m 1362[2mms[22m[39m
+   [32m✓[39m Sentry sanitizers, sampling config and instrumentation [2m(3)[22m
+     [33m[2m✓[22m[39m wires Next.js instrumentation register() and onRequestError() without failing when disabled[33m 1285[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/page.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 154[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/ui-primitives.test.tsx [2m([22m[2m12 tests[22m[2m)[22m[33m 2283[2mms[22m[39m
+   [32m✓[39m P2-007 OAK UI Primitives & Accessibility Contract [2m(12)[22m
+     [33m[2m✓[22m[39m handles SearchInput, FilterChip, RemovableFilterChip and ActiveFiltersBar[33m 320[2mms[22m[39m
+     [33m[2m✓[22m[39m renders ParticipantTable, PaginationNav, AnalyticsDataTable, StatusBadge, InlineAlert, SkeletonBlock, ProgressBar and CompliancePanel[33m 347[2mms[22m[39m
+     [33m[2m✓[22m[39m covers remaining accessibility, dark-surface, pagination, dialog-sheet and edge-state variants[33m 594[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m7 passed[39m[22m[90m (7)[39m
+[2m      Tests [22m [1m[32m62 passed[39m[22m[90m (62)[39m
+[2m   Start at [22m 10:21:07
+[2m   Duration [22m 12.99s[2m (environment 69%, import 19%, tests 9%, transform 2%)[22m
+
+JUNIT report written to C:/Users/David/.gemini/antigravity/worktrees/5694b646-a82e-460a-82fd-3b847981abc6/subagent-P2-009-Audit-and-Observability-Owner-devops-release-3137d846/reports/unit/junit.xml
+
+### COVERAGE
+$ corepack pnpm run test:coverage
+EXIT:0 (expected:0)
+
+> oak-platform@0.1.0 test:coverage C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-009-Audit-and-Observability-Owner-devops-release-3137d846
+> corepack pnpm exec vitest run --project unit --coverage --coverage.reportsDirectory=reports/coverage --coverage.reporter=json-summary --coverage.reporter=lcov --coverage.reporter=text
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.1 [39m[90mC:/Users/David/.gemini/antigravity/worktrees/5694b646-a82e-460a-82fd-3b847981abc6/subagent-P2-009-Audit-and-Observability-Owner-devops-release-3137d846[39m
+      [2mCoverage enabled with [22m[33mv8[39m
+
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/brand-tokens.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 115[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/env.test.ts [2m([22m[2m15 tests[22m[2m)[22m[32m 109[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/health.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 53[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/fixtures.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 831[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/audit-observability.test.ts [2m([22m[2m10 tests[22m[2m)[22m[33m 1128[2mms[22m[39m
+   [32m✓[39m Sentry sanitizers, sampling config and instrumentation [2m(3)[22m
+     [33m[2m✓[22m[39m wires Next.js instrumentation register() and onRequestError() without failing when disabled[33m 1030[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/page.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 200[2mms[22m[39m
+ [32m✓[39m [30m[42m unit [49m[39m tests/unit/ui-primitives.test.tsx [2m([22m[2m12 tests[22m[2m)[22m[33m 2622[2mms[22m[39m
+   [32m✓[39m P2-007 OAK UI Primitives & Accessibility Contract [2m(12)[22m
+     [33m[2m✓[22m[39m handles Button, IconButton and FavouriteToggleButton states including disabled, loading and keyboard[33m 309[2mms[22m[39m
+     [33m[2m✓[22m[39m handles SearchInput, FilterChip, RemovableFilterChip and ActiveFiltersBar[33m 319[2mms[22m[39m
+     [33m[2m✓[22m[39m renders ParticipantTable, PaginationNav, AnalyticsDataTable, StatusBadge, InlineAlert, SkeletonBlock, ProgressBar and CompliancePanel[33m 393[2mms[22m[39m
+     [33m[2m✓[22m[39m covers remaining accessibility, dark-surface, pagination, dialog-sheet and edge-state variants[33m 571[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m7 passed[39m[22m[90m (7)[39m
+[2m      Tests [22m [1m[32m62 passed[39m[22m[90m (62)[39m
+[2m   Start at [22m 10:21:24
+[2m   Duration [22m 13.03s[2m (environment 70%, import 18%, tests 9%, worker 2%, transform 1%)[22m
+
+[34m % [39m[2mCoverage report from [22m[33mv8[39m
+-------------------|---------|----------|---------|---------|-------------------
+File               | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s 
+-------------------|---------|----------|---------|---------|-------------------
+All files          |    97.9 |    92.76 |   98.99 |   97.87 |                   
+ src               |     100 |    91.66 |     100 |     100 |                   
+  ...umentation.ts |     100 |    91.66 |     100 |     100 | 15                
+ src/app           |     100 |      100 |     100 |     100 |                   
+  layout.tsx       |     100 |      100 |     100 |     100 |                   
+  page.tsx         |     100 |      100 |     100 |     100 |                   
+ ...app/api/health |     100 |      100 |     100 |     100 |                   
+  route.ts         |     100 |      100 |     100 |     100 |                   
+ ...mponents/icons |     100 |      100 |     100 |     100 |                   
+  OakIcons.tsx     |     100 |      100 |     100 |     100 |                   
+ src/components/ui |   99.36 |    91.53 |      99 |   99.35 |                   
+  ...avigation.tsx |     100 |       94 |     100 |     100 | 58-74,326         
+  Button.tsx       |     100 |    96.26 |     100 |     100 | 154-157,232,245   
+  ...ancePanel.tsx |     100 |    96.77 |     100 |     100 | 100               
+  DialogSheet.tsx  |     100 |    92.85 |     100 |     100 | 38                
+  EventCard.tsx    |     100 |    84.84 |     100 |     100 | 60,74-130         
+  FilterChip.tsx   |     100 |    94.73 |     100 |     100 | 36                
+  FormFields.tsx   |     100 |    82.95 |     100 |     100 | ...69,578,590,643 
+  InlineAlert.tsx  |     100 |    97.05 |     100 |     100 | 40                
+  OakLink.tsx      |     100 |       95 |     100 |     100 | 116-134           
+  OakLogo.tsx      |     100 |      100 |     100 |     100 |                   
+  ...pantTable.tsx |   94.44 |    90.19 |   92.85 |   94.28 | 104,289           
+  PriceSummary.tsx |     100 |       90 |     100 |     100 | 87                
+  SearchInput.tsx  |     100 |      100 |     100 |     100 |                   
+  ...etonBlock.tsx |     100 |    81.25 |     100 |     100 | 19-26,93          
+  StateShell.tsx   |     100 |     93.1 |     100 |     100 | 197,230           
+  StatusBadge.tsx  |     100 |      100 |     100 |     100 |                   
+  ...rProgress.tsx |     100 |    89.65 |     100 |     100 | 61-69             
+  index.ts         |       0 |        0 |       0 |       0 |                   
+ src/lib/brand     |   89.77 |    83.63 |     100 |   89.65 |                   
+  tokens.ts        |   89.77 |    83.63 |     100 |   89.65 | ...90,197,205,212 
+ ...-observability |       0 |        0 |       0 |       0 |                   
+  index.ts         |       0 |        0 |       0 |       0 |                   
+ ...ability/domain |   98.52 |    97.79 |   97.05 |    98.5 |                   
+  scrubber.ts      |   98.52 |    97.79 |   97.05 |    98.5 | 144,315,404       
+ ...infrastructure |   97.25 |    93.95 |     100 |   97.23 |                   
+  logger.ts        |   95.91 |    94.23 |     100 |   95.91 | 59,136            
+  ...-sanitizer.ts |   97.74 |    93.84 |     100 |   97.72 | 121,140,171       
+ src/shared        |   99.05 |    96.05 |     100 |   99.02 |                   
+  env.ts           |     100 |     97.5 |     100 |     100 | 209               
+  public-env.ts    |   97.91 |    94.44 |     100 |   97.87 | 78                
+-------------------|---------|----------|---------|---------|-------------------
+
+### BUILD
+$ corepack pnpm run build
+EXIT:0 (expected:0)
+
+> oak-platform@0.1.0 build C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-009-Audit-and-Observability-Owner-devops-release-3137d846
+> node scripts/ci/run-and-capture.mjs --out reports/build/next-build.log -- corepack pnpm exec next build
+
+▲ Next.js 16.4.6 (Turbopack)
+✓ Running next.config.ts took 353ms
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 8.0s
+  Running TypeScript ...
+  Finished TypeScript in 13.1s ...
+  Collecting page data using 5 workers ...
+  Generating static pages using 5 workers (0/3) ...
+✓ Generating static pages using 5 workers (3/3) in 1617ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ƒ /api/health
+
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+
+### SCA
+$ corepack pnpm run security:sca
+EXIT:0 (expected:0)
+
+> oak-platform@0.1.0 security:sca C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-009-Audit-and-Observability-Owner-devops-release-3137d846
+> corepack pnpm exec tsx scripts/security/run-sca.ts --report reports/security/sca-audit.json
+
+[SCA] PASS (high=0, critical=0, moderate=14, low=1) -> reports/security/sca-audit.json
+
+### SECRET_SCAN_PRE_EVIDENCE
+$ corepack pnpm run security:secrets
+EXIT:0 (expected:0)
+
+> oak-platform@0.1.0 security:secrets C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-009-Audit-and-Observability-Owner-devops-release-3137d846
+> node scripts/security/secret-scan.mjs
+
+[SECRET_SCAN] PASS (files=285, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH) -> reports/security/secret-scan.json
+
+### COVERAGE_SUMMARY_JSON
+total: lines=97.87% branches=92.76% functions=98.99% statements=97.9%
+src/instrumentation.ts: lines=100% branches=91.66%
+src/app/layout.tsx: lines=100% branches=100%
+src/app/page.tsx: lines=100% branches=100%
+src/app/api/health/route.ts: lines=100% branches=100%
+src/components/icons/OakIcons.tsx: lines=100% branches=100%
+src/components/ui/AppNavigation.tsx: lines=100% branches=94%
+src/components/ui/Button.tsx: lines=100% branches=96.26%
+src/components/ui/CompliancePanel.tsx: lines=100% branches=96.77%
+src/components/ui/DialogSheet.tsx: lines=100% branches=92.85%
+src/components/ui/EventCard.tsx: lines=100% branches=84.84%
+src/components/ui/FilterChip.tsx: lines=100% branches=94.73%
+src/components/ui/FormFields.tsx: lines=100% branches=82.95%
+src/components/ui/InlineAlert.tsx: lines=100% branches=97.05%
+src/components/ui/OakLink.tsx: lines=100% branches=95%
+src/components/ui/OakLogo.tsx: lines=100% branches=100%
+src/components/ui/ParticipantTable.tsx: lines=94.28% branches=90.19%
+src/components/ui/PriceSummary.tsx: lines=100% branches=90%
+src/components/ui/SearchInput.tsx: lines=100% branches=100%
+src/components/ui/SkeletonBlock.tsx: lines=100% branches=81.25%
+src/components/ui/StateShell.tsx: lines=100% branches=93.1%
+src/components/ui/StatusBadge.tsx: lines=100% branches=100%
+src/components/ui/StepperProgress.tsx: lines=100% branches=89.65%
+src/components/ui/index.ts: lines=100% branches=100%
+src/lib/brand/tokens.ts: lines=89.65% branches=83.63%
+src/modules/audit-observability/index.ts: lines=100% branches=100%
+src/modules/audit-observability/domain/scrubber.ts: lines=98.5% branches=97.79%
+src/modules/audit-observability/infrastructure/logger.ts: lines=95.91% branches=94.23%
+src/modules/audit-observability/infrastructure/sentry-sanitizer.ts: lines=97.72% branches=93.84%
+src/shared/env.ts: lines=100% branches=97.5%
+src/shared/public-env.ts: lines=97.87% branches=94.44%
+
+### SITES_SHA256_CHECK
+verified=19/19 MATCH
+MATCH 0108e58f6ff101f4c4d93939a45e0895c15b718e3eb8f979612ac5f6fdedfe3b 106 sites/oak-brand-deck/.openai/hosting.json
+MATCH 70f5cbc27d6677fb8797d73c36b7a7b65c204e9702c901015e9c9344d30a5983 2650696 sites/oak-brand-deck/dist/assets/oak-community.png
+MATCH 18b18a780057953ef14556b5468ff79d982f82929ab09f7a8eb1b66e7b3a6db7 3077806 sites/oak-brand-deck/dist/assets/oak-cyclist.png
+MATCH 6b96e813fc665fb6b2cc13cd10587056170be35f837dad4d745a5b0a4cc09f90 953997 sites/oak-brand-deck/dist/assets/oak-logo.png
+MATCH e56c161d76a79e4975477352917649d14787e89321cf8f5ba6fbb44a25b56d9b 530 sites/oak-brand-deck/dist/assets/oak-mark.svg
+MATCH 9caa213e41bc5c098502f40eac40203ed21bea6c5b1a69ddf67d5d3890425227 2521210 sites/oak-brand-deck/dist/assets/oak-runner.png
+MATCH 56957e93350569e8550d89fec66c10e4dcdf2f8e8e67146fd7ee89e436e35bbb 1025 sites/oak-brand-deck/dist/assets/topography.svg
+MATCH 5dfcfd6d2140ba1312afe9e5c0a7ca4d5429e7822d39b2de0ecb8efa951c8154 18866 sites/oak-brand-deck/dist/index.html
+MATCH bb04e917e63e91220902cdc462a72358eeb9f0da01dc7e0543cf5c467d2a9045 2754 sites/oak-brand-deck/dist/script.js
+MATCH 8fd8477a63a10d52d6f849b7c71a2d2a76d2ac2994c474839d583b1ff6abee23 28538 sites/oak-brand-deck/dist/styles.css
+MATCH 70f5cbc27d6677fb8797d73c36b7a7b65c204e9702c901015e9c9344d30a5983 2650696 sites/oak-web-design-deck/dist/assets/oak-community.png
+MATCH 18b18a780057953ef14556b5468ff79d982f82929ab09f7a8eb1b66e7b3a6db7 3077806 sites/oak-web-design-deck/dist/assets/oak-cyclist.png
+MATCH 6b96e813fc665fb6b2cc13cd10587056170be35f837dad4d745a5b0a4cc09f90 953997 sites/oak-web-design-deck/dist/assets/oak-logo.png
+MATCH e56c161d76a79e4975477352917649d14787e89321cf8f5ba6fbb44a25b56d9b 530 sites/oak-web-design-deck/dist/assets/oak-mark.svg
+MATCH 9caa213e41bc5c098502f40eac40203ed21bea6c5b1a69ddf67d5d3890425227 2521210 sites/oak-web-design-deck/dist/assets/oak-runner.png
+MATCH 56957e93350569e8550d89fec66c10e4dcdf2f8e8e67146fd7ee89e436e35bbb 1025 sites/oak-web-design-deck/dist/assets/topography.svg
+MATCH 2a1aeca8c93bb3fae3a635c039a3423c655e48a4026adaad7295cea715827583 29206 sites/oak-web-design-deck/dist/index.html
+MATCH fabadc01a07bf93dd190c986b4956fc7514e05b92d1e5220a05ce1ebec8ea19e 2644 sites/oak-web-design-deck/dist/script.js
+MATCH 3e91b9f72a951e879322951a7e2e4af2a41824ab307a76369665b8c517da189f 46470 sites/oak-web-design-deck/dist/styles.css
+
+### HYGIENE_AND_SCOPE_CHECK
+LF_NO_BOM=PASS
+RESERVED_EMAILS=PASS
+BANNED_DECK_TERMS=0
+DELIVERABLES(16/16)=docs/agentic/packets/P2-009.md, docs/evidence/W03/P2-009/approvals.md, docs/evidence/W03/P2-009/commands.txt, docs/evidence/W03/P2-009/summary.md, package.json, scripts/ops/check-observability.ts, sentry.edge.config.ts, sentry.server.config.ts, src/app/api/health/route.ts, src/instrumentation.ts, src/modules/audit-observability/domain/scrubber.ts, src/modules/audit-observability/index.ts, src/modules/audit-observability/infrastructure/logger.ts, src/modules/audit-observability/infrastructure/sentry-sanitizer.ts, tests/unit/audit-observability.test.ts, tests/unit/health.test.ts
+### FORMAT_CHECK_POST_EVIDENCE
+$ corepack pnpm run format:check
+EXIT:0 (expected:0)
+
+> oak-platform@0.1.0 format:check C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-009-Audit-and-Observability-Owner-devops-release-3137d846
+> node scripts/ci/run-and-capture.mjs --out reports/static/prettier.log -- corepack pnpm exec prettier --check .
+
+Checking formatting...
+All matched files use Prettier code style!
+
+### SECRET_SCAN_POST_EVIDENCE
+$ corepack pnpm run security:secrets
+EXIT:0 (expected:0)
+
+> oak-platform@0.1.0 security:secrets C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-009-Audit-and-Observability-Owner-devops-release-3137d846
+> node scripts/security/secret-scan.mjs
+
+[SECRET_SCAN] PASS (files=285, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH) -> reports/security/secret-scan.json
+
+COMMANDS_TXT_LF_NO_BOM=PASS
