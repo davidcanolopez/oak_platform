@@ -69,6 +69,72 @@ function isRedactedMarker(value: string): boolean {
   );
 }
 
+function safeDecodeQueryComponent(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+function sanitizeQueryString(queryString: unknown): unknown {
+  if (typeof queryString === "string") {
+    if (queryString.length === 0) {
+      return "";
+    }
+    const hasQuestionMark = queryString.startsWith("?");
+    const rawBody = hasQuestionMark ? queryString.slice(1) : queryString;
+    const sanitizedPairs = rawBody.split("&").map((segment) => {
+      if (segment.length === 0) {
+        return "";
+      }
+      const eqIdx = segment.indexOf("=");
+      if (eqIdx === -1) {
+        const decoded = safeDecodeQueryComponent(segment);
+        return isSensitiveTelemetryKey(decoded) ? REDACTED_VALUE : scrubString(decoded);
+      }
+      const rawKey = segment.slice(0, eqIdx);
+      const rawVal = segment.slice(eqIdx + 1);
+      const decodedKey = safeDecodeQueryComponent(rawKey);
+      const decodedVal = safeDecodeQueryComponent(rawVal);
+      if (isSensitiveTelemetryKey(decodedKey)) {
+        return `${rawKey}=${REDACTED_VALUE}`;
+      }
+      const cleanKey = scrubString(decodedKey);
+      const cleanVal = scrubString(decodedVal);
+      return `${cleanKey === decodedKey ? rawKey : cleanKey}=${cleanVal === decodedVal ? rawVal : cleanVal}`;
+    });
+    return `${hasQuestionMark ? "?" : ""}${sanitizedPairs.join("&")}`;
+  }
+
+  if (Array.isArray(queryString)) {
+    return queryString.map((entry) => {
+      if (Array.isArray(entry) && entry.length >= 2) {
+        const rawKey = String(entry[0]);
+        const rawVal = entry[1];
+        const cleanKey = scrubString(rawKey);
+        if (isSensitiveTelemetryKey(rawKey)) {
+          return [cleanKey, REDACTED_VALUE];
+        }
+        return [cleanKey, typeof rawVal === "string" ? scrubString(rawVal) : scrubUnknown(rawVal)];
+      }
+      return scrubUnknown(entry);
+    });
+  }
+
+  return scrubUnknown(queryString, { redactAllTelemetryKeys: true });
+}
+
+function sanitizeRequestUrl(rawUrl: string): string {
+  const qIdx = rawUrl.indexOf("?");
+  if (qIdx === -1) {
+    return scrubString(rawUrl);
+  }
+  const base = rawUrl.slice(0, qIdx);
+  const query = rawUrl.slice(qIdx);
+  return `${scrubString(base)}${String(sanitizeQueryString(query))}`;
+}
+
 function sanitizeSentryRequest(request: ErrorEvent["request"]): ErrorEvent["request"] {
   if (!request || typeof request !== "object") {
     return undefined;
@@ -87,11 +153,11 @@ function sanitizeSentryRequest(request: ErrorEvent["request"]): ErrorEvent["requ
       continue;
     }
     if (key === "url" && typeof value === "string") {
-      cleanEntries.push(["url", scrubString(value)]);
+      cleanEntries.push(["url", sanitizeRequestUrl(value)]);
       continue;
     }
     if (key === "query_string") {
-      cleanEntries.push(["query_string", scrubUnknown(value)]);
+      cleanEntries.push(["query_string", sanitizeQueryString(value)]);
       continue;
     }
     cleanEntries.push([key, scrubUnknown(value)]);

@@ -128,6 +128,18 @@ function verifyScrubber23AndNested(
 
   assert.throws(() => assertAuditMetadataSafe(dirtyMetadata), PiiViolationError);
 
+  assert.throws(
+    () =>
+      assertAuditMetadataSafe({
+        failure: new Error(`Audit error for ${fixtures.nonReservedEmail}`),
+      }),
+    PiiViolationError,
+  );
+  assert.throws(
+    () => assertAuditMetadataSafe(Object.fromEntries([[fixtures.nonReservedEmail, "val"]])),
+    PiiViolationError,
+  );
+
   const scrubbed = scrubAuditMetadata(dirtyMetadata);
   const serialized = JSON.stringify(scrubbed);
   const serializedLower = serialized.toLowerCase();
@@ -248,6 +260,7 @@ function verifySentrySanitizersAndSampling(
     message: `Error for ${fixtures.nonReservedEmail} with ${fixtures.syntheticResendKey}`,
     request: {
       url: `https://staging.oak.invalid/api/test?token=${fixtures.syntheticJwt}&email=${fixtures.nonReservedEmail}`,
+      query_string: "token=secret-qs-123&modality=10k",
       headers: {
         authorization: `Bearer ${fixtures.syntheticJwt}`,
         cookie: "sb-access-token=secret-session-cookie",
@@ -274,6 +287,7 @@ function verifySentrySanitizersAndSampling(
   assert.ok(cleanError);
   assert.equal(cleanError.request?.data, undefined);
   assert.equal(cleanError.request?.cookies, undefined);
+  assert.equal(cleanError.request?.query_string, "token=[REDACTED]&modality=10k");
   assert.equal(cleanError.request?.headers?.authorization, undefined);
   assert.equal(cleanError.request?.headers?.cookie, undefined);
   assert.equal(cleanError.request?.headers?.["stripe-signature"], undefined);
@@ -316,6 +330,7 @@ function verifySentrySanitizersAndSampling(
     "Nombre Real",
     "Atleta Real",
     "deadbeef",
+    "secret-qs-123",
   ]) {
     assert.equal(serializedSentry.includes(sensitive), false);
   }

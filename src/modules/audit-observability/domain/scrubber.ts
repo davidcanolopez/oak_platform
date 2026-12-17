@@ -357,7 +357,7 @@ function scrubNode(
         }
         const scrubbed = scrubNode(v, depth + 1, ancestors, shouldOmitKey, maxDepth);
         if (scrubbed !== undefined) {
-          baseEntries.push([k, scrubbed]);
+          baseEntries.push([scrubString(k), scrubbed]);
         }
       }
       return Object.fromEntries(baseEntries);
@@ -372,7 +372,7 @@ function scrubNode(
       }
       const scrubbed = scrubNode(entryValue, depth + 1, ancestors, shouldOmitKey, maxDepth);
       if (scrubbed !== undefined) {
-        cleanEntries.push([key, scrubbed]);
+        cleanEntries.push([scrubString(key), scrubbed]);
       }
     }
 
@@ -467,6 +467,14 @@ function inspectNode(
       return;
     }
 
+    if (value instanceof Error) {
+      inspectNode(value.name, `${pathPrefix}.name`, depth + 1, ancestors, violations);
+      inspectNode(value.message, `${pathPrefix}.message`, depth + 1, ancestors, violations);
+      if ("cause" in value && value.cause !== undefined) {
+        inspectNode(value.cause, `${pathPrefix}.cause`, depth + 1, ancestors, violations);
+      }
+    }
+
     const entries =
       value instanceof Map
         ? Array.from(value.entries(), ([k, v]) => [String(k), v] as const)
@@ -477,6 +485,9 @@ function inspectNode(
       if (isForbiddenAuditKey(key)) {
         violations.push(`forbidden_key:${childPath}`);
         continue;
+      }
+      for (const keyIssue of detectSensitiveStringIssues(key)) {
+        violations.push(`sensitive_key_${keyIssue}:${pathPrefix}`);
       }
       inspectNode(entryValue, childPath, depth + 1, ancestors, violations);
     }

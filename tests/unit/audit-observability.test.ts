@@ -361,6 +361,33 @@ describe("SEC-CTRL-07 deep recursive PII & secret scrubber", () => {
       }),
     ).toThrow(PiiViolationError);
 
+    expect(() =>
+      assertAuditMetadataSafe({
+        failure: new Error(`Auth failed for ${nonReservedEmail}`),
+      }),
+    ).toThrow(PiiViolationError);
+
+    expect(() =>
+      assertAuditMetadataSafe({
+        failureWithCause: new Error("outer", { cause: new Error(syntheticLiveStripe) }),
+      }),
+    ).toThrow(PiiViolationError);
+
+    expect(() => assertAuditMetadataSafe(Object.fromEntries([[nonReservedEmail, "ok"]]))).toThrow(
+      PiiViolationError,
+    );
+
+    const scrubbedObjectKey = scrubAuditMetadata(
+      Object.fromEntries([
+        [nonReservedEmail, "dropped-context"],
+        [syntheticLiveStripe, "secret-key-name"],
+        ["safeCount", 1],
+      ]),
+    );
+    expect(JSON.stringify(scrubbedObjectKey)).not.toContain(nonReservedEmail);
+    expect(JSON.stringify(scrubbedObjectKey)).not.toContain(syntheticLiveStripe);
+    expect(scrubbedObjectKey.safeCount).toBe(1);
+
     const circularCheck: Record<string, unknown> = {};
     circularCheck.self = circularCheck;
     expect(() => assertAuditMetadataSafe(circularCheck)).toThrow(PiiViolationError);
@@ -623,12 +650,60 @@ describe("Sentry sanitizers, sampling config and instrumentation", () => {
     expect(sanitizeRequestHeaders(undefined)).toEqual({});
     const errorWithMinimalRequest = beforeSendSentryEvent({
       type: undefined,
-      request: { method: "GET", headers: undefined },
+      request: {
+        method: "GET",
+        headers: undefined,
+        url: `https://staging.oak.invalid/api/test?athleteEmail=${encodeURIComponent(nonReservedEmail)}&modality=10k`,
+        query_string: "token=secret123&modality=10k&note=" + encodeURIComponent(nonReservedEmail),
+      },
       user: { email: nonReservedEmail },
       logentry: undefined,
     });
     expect(errorWithMinimalRequest?.user).toBeUndefined();
     expect(errorWithMinimalRequest?.request?.headers).toEqual({});
+    expect(errorWithMinimalRequest?.request?.url).toBe(
+      `https://staging.oak.invalid/api/test?athleteEmail=${REDACTED_VALUE}&modality=10k`,
+    );
+    expect(errorWithMinimalRequest?.request?.query_string).toBe(
+      `token=${REDACTED_VALUE}&modality=10k&note=${REDACTED_EMAIL}`,
+    );
+
+    const errorWithTupleQuery = beforeSendSentryEvent({
+      type: undefined,
+      request: {
+        url: "https://staging.oak.invalid/api/events",
+        query_string: [
+          ["token", "secret123"],
+          ["modality", "21k"],
+          [nonReservedEmail, "val"],
+        ] as unknown as Record<string, string>,
+      },
+    });
+    expect(errorWithTupleQuery?.request?.query_string).toEqual([
+      ["token", REDACTED_VALUE],
+      ["modality", "21k"],
+      [REDACTED_EMAIL, "val"],
+    ]);
+    expect(JSON.stringify(errorWithTupleQuery)).not.toContain("secret123");
+    expect(JSON.stringify(errorWithTupleQuery)).not.toContain(nonReservedEmail);
+
+    const errorWithStringQueryEdge = beforeSendSentryEvent({
+      type: undefined,
+      request: {
+        query_string: "?token=abc&dni&&%ZZ",
+      },
+    });
+    expect(errorWithStringQueryEdge?.request?.query_string).toBe(
+      `?token=${REDACTED_VALUE}&${REDACTED_VALUE}&&%ZZ`,
+    );
+
+    const errorWithEmptyQuery = beforeSendSentryEvent({
+      type: undefined,
+      request: {
+        query_string: "",
+      },
+    });
+    expect(errorWithEmptyQuery?.request?.query_string).toBe("");
 
     const errorWithNumericUserId = beforeSendSentryEvent({
       type: undefined,
