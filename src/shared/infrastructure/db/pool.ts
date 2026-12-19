@@ -111,6 +111,7 @@ export function createPgDbExecutor(
     },
     async transaction<T>(fn: (tx: DbTransaction) => Promise<T>): Promise<T> {
       const client = await pool.connect();
+      let releaseError: Error | boolean | undefined;
       try {
         await client.query("BEGIN");
         const tx: DbTransaction = {
@@ -131,12 +132,13 @@ export function createPgDbExecutor(
       } catch (error) {
         try {
           await client.query("ROLLBACK");
-        } catch {
-          // Preserve the original failure when connection teardown triggers rollback failure.
+        } catch (rollbackError) {
+          releaseError =
+            rollbackError instanceof Error ? rollbackError : new Error(String(rollbackError));
         }
         throw error;
       } finally {
-        client.release();
+        client.release(releaseError);
       }
     },
     async close(): Promise<void> {
