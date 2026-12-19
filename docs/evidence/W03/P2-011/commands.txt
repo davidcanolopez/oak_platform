@@ -1,0 +1,49 @@
+=== P2-011 VERIFICATION LOG ===
+branch: docs/p2-011-internal-access-visual-review
+base_sha: 5012f637dacd93f348c17dd502487d0edc98d2cb
+verified_at_utc: 2026-12-19T20:47:33Z
+runtime: node v24.16.0 / pnpm v10.34.9 (--frozen-lockfile --prefer-offline, exit 0)
+
+=== 1. PRETTIER WRITE (--ignore-path .gitignore) ===
+cmd: corepack pnpm exec prettier --write --ignore-path .gitignore docs/agentic/packets/P2-011.md docs/evidence/W03/P2-011/walkthrough.md docs/evidence/W03/P2-011/summary.md docs/evidence/W03/P2-011/approvals.md
+exit_code: 0
+docs/agentic/packets/P2-011.md 417ms
+docs/evidence/W03/P2-011/walkthrough.md 207ms
+docs/evidence/W03/P2-011/summary.md 256ms
+docs/evidence/W03/P2-011/approvals.md 24ms
+
+=== 2. PRETTIER CHECK (ALL 5 FILES, --ignore-path .gitignore --ignore-unknown) ===
+cmd: corepack pnpm exec prettier --check --ignore-path .gitignore --ignore-unknown docs/agentic/packets/P2-011.md docs/evidence/W03/P2-011/walkthrough.md docs/evidence/W03/P2-011/summary.md docs/evidence/W03/P2-011/approvals.md docs/evidence/W03/P2-011/commands.txt
+exit_code: 0
+note: docs/agentic/** and docs/evidence/** are excluded by .prettierignore#L16-L17; --ignore-path .gitignore forces strict Markdown verification on the 4 .md files while --ignore-unknown skips commands.txt.
+Checking formatting...
+All matched files use Prettier code style!
+
+=== 3. PRETTIER CHECK (DEFAULT .prettierignore) ===
+cmd: corepack pnpm exec prettier --check --ignore-unknown docs/agentic/packets/P2-011.md docs/evidence/W03/P2-011/walkthrough.md docs/evidence/W03/P2-011/summary.md docs/evidence/W03/P2-011/approvals.md docs/evidence/W03/P2-011/commands.txt
+exit_code: 0
+Checking formatting...
+All matched files use Prettier code style!
+
+=== 4. FORMAT CHECK (REPO CANONICAL) ===
+cmd: corepack pnpm run format:check
+exit_code: 0
+
+> oak-platform@0.1.0 format:check C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-011-Documentation-Materialization-Owner-documentacion-handoff-32f4bad9
+> node scripts/ci/run-and-capture.mjs --out reports/static/prettier.log -- corepack pnpm exec prettier --check .
+
+Checking formatting...
+All matched files use Prettier code style!
+
+=== 5. SITES SHA-256 INTEGRITY (19/19) ===
+sites_sha256_match=19/19
+exit_code: 0
+
+=== 6. STATIC HYGIENE (UTF-8 NO BOM, LF, .invalid, BANNED_DECK_TERMS) ===
+cmd: corepack pnpm exec tsx <scratch>/check-hygiene.ts (4 .md files; assertNoBannedMockData from data/fixtures/schema.ts)
+exit_code: 0
+STATIC_INVARIANTS_OK files_checked=4 bom=0 crlf=0 banned_terms=0 non_invalid_emails=0
+
+=== 7. STATIC HYGIENE INCLUDING commands.txt (ALL 5 FILES) ===
+exit_code: 0
+STATIC_INVARIANTS_OK files_checked=5 bom=0 crlf=0 banned_terms=0 non_invalid_emails=0
