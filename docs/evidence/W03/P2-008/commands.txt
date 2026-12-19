@@ -1,0 +1,63 @@
+=== P2-008 VERIFICATION LOG ===
+branch: feat/p2-008-auth-screens
+base_sha: d6839afaaa33cc0111cc40c75631d9ea888c4170
+
+=== 0. PRETTIER WRITE (NEW FILES) ===
+cmd: corepack pnpm exec prettier --write src/components/auth src/app/entrar src/app/registro src/app/recuperar-acceso tests/unit/auth-pages.test.tsx
+exit_code: 0
+output: auth-client.ts, auth-pages.test.tsx formatted; remaining 8 files unchanged
+
+=== 1. STEP 1: FORMAT CHECK, LINT, TYPECHECK, TEST:UNIT, TEST:COVERAGE ===
+cmd: corepack pnpm run format:check
+exit_code: 0
+output: All matched files use Prettier code style!
+
+cmd: corepack pnpm run lint
+exit_code: 0
+note: first run flagged 1 warning (security/detect-non-literal-fs-filename) in tests/unit/auth-pages.test.tsx:561; replaced with literal readFileSync calls and re-ran cleanly with --max-warnings=0.
+
+cmd: corepack pnpm run typecheck
+exit_code: 0
+
+cmd: corepack pnpm run test:unit
+exit_code: 0
+output:
+  Test Files  10 passed (10)
+       Tests  96 passed (96)
+  tests/unit/auth-pages.test.tsx (10 tests) 5710ms
+
+cmd: corepack pnpm run test:coverage
+exit_code: 0
+output:
+  All files             | 97.35 Stmts | 92.1  Branch | 97.94 Funcs | 97.51 Lines
+  src/app/entrar        | 100   Stmts | 90    Branch | 100   Funcs | 100   Lines
+  src/app/recuperar-acc | 100   Stmts | 100   Branch | 100   Funcs | 100   Lines
+  src/app/registro      | 100   Stmts | 100   Branch | 100   Funcs | 100   Lines (after adding default/array RegisterPage tests; focused auth run: 95.2% stmts / 89.18% branches / 97.56% funcs / 95.42% lines)
+  src/components/auth   | 94.78 Stmts | 88.79 Branch | 97.05 Funcs | 95.01 Lines
+    AuthShell.tsx       | 100   Stmts | 80    Branch | 100   Funcs | 100   Lines
+    LoginForm.tsx       | 95.58 Stmts | 90.24 Branch | 100   Funcs | 95.45 Lines
+    RecoverAccessForm   | 95.91 Stmts | 86.36 Branch | 100   Funcs | 95.91 Lines
+    RegisterForm.tsx    | 93.5  Stmts | 90    Branch | 88.88 Funcs | 94.59 Lines
+    auth-client.ts      | 94.59 Stmts | 88.61 Branch | 100   Funcs | 94.54 Lines
+    index.ts            | 0     Stmts | 0     Branch | 0     Funcs | 0     Lines
+
+=== 2. STEP 2: BUILD, SECURITY:SCA, SECURITY:SECRETS, SITES 19/19, STATIC INVARIANTS ===
+cmd: corepack pnpm run build
+exit_code: 0
+output:
+  Next.js 16.4.6 (Turbopack) - Compiled successfully in 17.5s, Finished TypeScript in 26.3s
+  Routes: / (Static), /_not-found (Static), /api/health (Dynamic), /api/v1/auth/* (Dynamic), /entrar (Dynamic), /recuperar-acceso (Dynamic), /registro (Dynamic)
+
+cmd: corepack pnpm run security:sca
+exit_code: 0
+output: [SCA] PASS (high=0, critical=0, moderate=14, low=1) -> reports/security/sca-audit.json
+
+cmd: corepack pnpm run security:secrets
+exit_code: 0
+output: [SECRET_SCAN] PASS (files=347, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH) -> reports/security/secret-scan.json
+
+cmd: tsx SHA-256 verification vs docs/evidence/W01/P0-001/sha256-sites.txt + LF/BOM + assertNoBannedMockData + .invalid
+exit_code: 0
+output:
+  sites_sha256_match=19/19
+  STATIC_INVARIANTS_OK files_checked=10
