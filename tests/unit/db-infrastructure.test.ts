@@ -73,25 +73,25 @@ describe("P2-002 DB infrastructure ports (pool, rls-context, admin-client)", () 
     expect(customCfg.idleTimeoutMillis).toBe(3_000);
   });
 
-  it("executes pg queries and transactions with BEGIN/COMMIT/ROLLBACK and always releases clients", async () => {
+  it("executes pg queries and transactions with BEGIN/COMMIT/ROLLBACK and destroys dirty sockets on rollback failure (P2-002 P3-3)", async () => {
     const queries: string[] = [];
-    let releaseCount = 0;
+    const releaseArgs: Array<Error | boolean | undefined> = [];
     let endCount = 0;
-    let failRollback = false;
+    let rollbackFailure: unknown = null;
 
     const fakeClient: PgPoolClientLike = {
       async query(text) {
         queries.push(text);
-        if (text === "ROLLBACK" && failRollback) {
-          throw new Error("socket closed during rollback");
+        if (text === "ROLLBACK" && rollbackFailure !== null) {
+          throw rollbackFailure;
         }
         if (text === "SELECT boom()") {
           throw new Error("boom");
         }
         return { rows: [{ ok: 1 }] as never[], rowCount: null };
       },
-      release() {
-        releaseCount += 1;
+      release(err) {
+        releaseArgs.push(err);
       },
     };
 
@@ -123,13 +123,24 @@ describe("P2-002 DB infrastructure ports (pool, rls-context, admin-client)", () 
       "boom",
     );
 
-    failRollback = true;
+    const rollbackError = new Error("socket closed during rollback");
+    rollbackFailure = rollbackError;
+    await expect(executor.transaction(async (tx) => tx.query("SELECT boom()"))).rejects.toThrow(
+      "boom",
+    );
+
+    rollbackFailure = "non-error rollback disconnect";
     await expect(executor.transaction(async (tx) => tx.query("SELECT boom()"))).rejects.toThrow(
       "boom",
     );
 
     await executor.close();
-    expect(releaseCount).toBe(3);
+    expect(releaseArgs).toHaveLength(4);
+    expect(releaseArgs[0]).toBeUndefined();
+    expect(releaseArgs[1]).toBeUndefined();
+    expect(releaseArgs[2]).toBe(rollbackError);
+    expect(releaseArgs[3]).toBeInstanceOf(Error);
+    expect((releaseArgs[3] as Error).message).toBe("non-error rollback disconnect");
     expect(endCount).toBe(1);
     expect(queries).toContain("BEGIN");
     expect(queries).toContain("COMMIT");
