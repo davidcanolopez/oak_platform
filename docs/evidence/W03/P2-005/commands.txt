@@ -1,0 +1,301 @@
+# Evidencia de comandos — P2-005 (feat/p2-005-organization-rbac, base master @ d6839afaaa33cc0111cc40c75631d9ea888c4170)
+
+=== STEP 1: format:check, lint, typecheck, test:unit, test:coverage ===
+tests/unit/organization-rbac.test.ts 553ms (unchanged)
+
+> oak-platform@0.1.0 format:check C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-005-Organization-and-RBAC-Owner-backend-datos-9d487125
+> node scripts/ci/run-and-capture.mjs --out reports/static/prettier.log -- corepack pnpm exec prettier --check .
+
+Checking formatting...
+All matched files use Prettier code style!
+
+> oak-platform@0.1.0 lint C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-005-Organization-and-RBAC-Owner-backend-datos-9d487125
+> corepack pnpm exec eslint . --max-warnings=0 --format json --output-file reports/static/eslint.json
+
+
+> oak-platform@0.1.0 typecheck C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-005-Organization-and-RBAC-Owner-backend-datos-9d487125
+> node scripts/ci/run-and-capture.mjs --out reports/static/tsc.log -- corepack pnpm exec tsc --noEmit
+
+
+> oak-platform@0.1.0 test:unit C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-005-Organization-and-RBAC-Owner-backend-datos-9d487125
+> corepack pnpm exec vitest run --project unit --reporter=default --reporter=junit --outputFile=reports/unit/junit.xml
+
+
+ RUN  v5.1.1 C:/Users/David/.gemini/antigravity/worktrees/5694b646-a82e-460a-82fd-3b847981abc6/subagent-P2-005-Organization-and-RBAC-Owner-backend-datos-9d487125
+
+ ✓  unit  tests/unit/brand-tokens.test.ts (6 tests) 140ms
+ ✓  unit  tests/unit/identity-auth.test.ts (17 tests) 356ms
+ ✓  unit  tests/unit/fixtures.test.ts (14 tests) 796ms
+ ✓  unit  tests/unit/organization-rbac.test.ts (7 tests) 203ms
+ ✓  unit  tests/unit/audit-observability.test.ts (10 tests) 1496ms
+   ✓ Sentry sanitizers, sampling config and instrumentation (3)
+     ✓ wires Next.js instrumentation register() and onRequestError() without failing when disabled 1409ms
+ ✓  unit  tests/unit/page.test.tsx (2 tests) 273ms
+ ✓  unit  tests/unit/env.test.ts (15 tests) 80ms
+ ✓  unit  tests/unit/db-infrastructure.test.ts (7 tests) 47ms
+ ✓  unit  tests/unit/health.test.ts (3 tests) 41ms
+ ✓  unit  tests/unit/ui-primitives.test.tsx (12 tests) 2521ms
+   ✓ P2-007 OAK UI Primitives & Accessibility Contract (12)
+     ✓ handles Button, IconButton and FavouriteToggleButton states including disabled, loading and keyboard 336ms
+     ✓ handles SearchInput, FilterChip, RemovableFilterChip and ActiveFiltersBar 334ms
+     ✓ renders ParticipantTable, PaginationNav, AnalyticsDataTable, StatusBadge, InlineAlert, SkeletonBlock, ProgressBar and CompliancePanel 344ms
+     ✓ covers remaining accessibility, dark-surface, pagination, dialog-sheet and edge-state variants 573ms
+
+ Test Files  10 passed (10)
+      Tests  93 passed (93)
+   Start at  20:58:37
+   Duration  13.44s (environment 66%, import 22%, tests 9%, transform 2%, worker 1%)
+
+JUNIT report written to C:/Users/David/.gemini/antigravity/worktrees/5694b646-a82e-460a-82fd-3b847981abc6/subagent-P2-005-Organization-and-RBAC-Owner-backend-datos-9d487125/reports/unit/junit.xml
+
+> oak-platform@0.1.0 test:coverage C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-005-Organization-and-RBAC-Owner-backend-datos-9d487125
+> corepack pnpm exec vitest run --project unit --coverage --coverage.reportsDirectory=reports/coverage --coverage.reporter=json-summary --coverage.reporter=lcov --coverage.reporter=text
+
+
+ RUN  v5.1.1 C:/Users/David/.gemini/antigravity/worktrees/5694b646-a82e-460a-82fd-3b847981abc6/subagent-P2-005-Organization-and-RBAC-Owner-backend-datos-9d487125
+      Coverage enabled with v8
+
+ ✓  unit  tests/unit/brand-tokens.test.ts (6 tests) 117ms
+ ✓  unit  tests/unit/identity-auth.test.ts (17 tests) 331ms
+ ✓  unit  tests/unit/fixtures.test.ts (14 tests) 1106ms
+ ✓  unit  tests/unit/organization-rbac.test.ts (7 tests) 238ms
+ ✓  unit  tests/unit/audit-observability.test.ts (10 tests) 1607ms
+   ✓ Sentry sanitizers, sampling config and instrumentation (3)
+     ✓ wires Next.js instrumentation register() and onRequestError() without failing when disabled 1502ms
+ ✓  unit  tests/unit/page.test.tsx (2 tests) 336ms
+   ✓ Bootstrap technical page and layout (2)
+     ✓ renders a single semantic h1 in Spanish with OAK logo and zero deck mock content 329ms
+ ✓  unit  tests/unit/env.test.ts (15 tests) 91ms
+ ✓  unit  tests/unit/db-infrastructure.test.ts (7 tests) 59ms
+ ✓  unit  tests/unit/health.test.ts (3 tests) 34ms
+ ✓  unit  tests/unit/ui-primitives.test.tsx (12 tests) 2848ms
+   ✓ P2-007 OAK UI Primitives & Accessibility Contract (12)
+     ✓ handles Button, IconButton and FavouriteToggleButton states including disabled, loading and keyboard 357ms
+     ✓ handles SearchInput, FilterChip, RemovableFilterChip and ActiveFiltersBar 338ms
+     ✓ renders ParticipantTable, PaginationNav, AnalyticsDataTable, StatusBadge, InlineAlert, SkeletonBlock, ProgressBar and CompliancePanel 361ms
+     ✓ covers remaining accessibility, dark-surface, pagination, dialog-sheet and edge-state variants 617ms
+
+ Test Files  10 passed (10)
+      Tests  93 passed (93)
+   Start at  20:58:53
+   Duration  15.15s (environment 63%, import 24%, tests 10%, worker 2%, transform 2%)
+
+ % Coverage report from v8
+-------------------|---------|----------|---------|---------|-------------------
+File               | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s 
+-------------------|---------|----------|---------|---------|-------------------
+All files          |   92.26 |    90.43 |   91.47 |   92.47 |                   
+ src               |     100 |    91.66 |     100 |     100 |                   
+  ...umentation.ts |     100 |    91.66 |     100 |     100 | 15                
+ src/app           |     100 |      100 |     100 |     100 |                   
+  layout.tsx       |     100 |      100 |     100 |     100 |                   
+  page.tsx         |     100 |      100 |     100 |     100 |                   
+ ...app/api/health |     100 |      100 |     100 |     100 |                   
+  route.ts         |     100 |      100 |     100 |     100 |                   
+ .../v1/auth/login |     100 |      100 |     100 |     100 |                   
+  route.ts         |     100 |      100 |     100 |     100 |                   
+ ...v1/auth/logout |     100 |      100 |     100 |     100 |                   
+  route.ts         |     100 |      100 |     100 |     100 |                   
+ ...v1/auth/reauth |     100 |      100 |     100 |     100 |                   
+  route.ts         |     100 |      100 |     100 |     100 |                   
+ ...1/auth/recover |     100 |      100 |     100 |     100 |                   
+  route.ts         |     100 |      100 |     100 |     100 |                   
+ .../auth/register |     100 |      100 |     100 |     100 |                   
+  route.ts         |     100 |      100 |     100 |     100 |                   
+ ...1/auth/session |     100 |      100 |     100 |     100 |                   
+  route.ts         |     100 |      100 |     100 |     100 |                   
+ ...tations/accept |   83.33 |      100 |   66.66 |   83.33 |                   
+  route.ts         |   83.33 |      100 |   66.66 |   83.33 | 23                
+ ...ionId]/members |     100 |       50 |     100 |     100 |                   
+  route.ts         |     100 |       50 |     100 |     100 | 20-23             
+ ...ipId]/reinvite |      80 |      100 |      50 |      80 |                   
+  route.ts         |      80 |      100 |      50 |      80 | 15                
+ ...shipId]/revoke |      80 |      100 |      50 |      80 |                   
+  route.ts         |      80 |      100 |      50 |      80 | 15                
+ ...members/invite |      80 |      100 |      50 |      80 |                   
+  route.ts         |      80 |      100 |      50 |      80 | 15                
+ ...mponents/icons |     100 |      100 |     100 |     100 |                   
+  OakIcons.tsx     |     100 |      100 |     100 |     100 |                   
+ src/components/ui |   99.36 |    91.53 |      99 |   99.35 |                   
+  ...avigation.tsx |     100 |       94 |     100 |     100 | 58-74,326         
+  Button.tsx       |     100 |    96.26 |     100 |     100 | 154-157,232,245   
+  ...ancePanel.tsx |     100 |    96.77 |     100 |     100 | 100               
+  DialogSheet.tsx  |     100 |    92.85 |     100 |     100 | 38                
+  EventCard.tsx    |     100 |    84.84 |     100 |     100 | 60,74-130         
+  FilterChip.tsx   |     100 |    94.73 |     100 |     100 | 36                
+  FormFields.tsx   |     100 |    82.95 |     100 |     100 | ...69,578,590,643 
+  InlineAlert.tsx  |     100 |    97.05 |     100 |     100 | 40                
+  OakLink.tsx      |     100 |       95 |     100 |     100 | 116-134           
+  OakLogo.tsx      |     100 |      100 |     100 |     100 |                   
+  ...pantTable.tsx |   94.44 |    90.19 |   92.85 |   94.28 | 104,289           
+  PriceSummary.tsx |     100 |       90 |     100 |     100 | 87                
+  SearchInput.tsx  |     100 |      100 |     100 |     100 |                   
+  ...etonBlock.tsx |     100 |    81.25 |     100 |     100 | 19-26,93          
+  StateShell.tsx   |     100 |     93.1 |     100 |     100 | 197,230           
+  StatusBadge.tsx  |     100 |      100 |     100 |     100 |                   
+  ...rProgress.tsx |     100 |    89.65 |     100 |     100 | 61-69             
+  index.ts         |       0 |        0 |       0 |       0 |                   
+ src/lib/brand     |   89.77 |    83.63 |     100 |   89.65 |                   
+  tokens.ts        |   89.77 |    83.63 |     100 |   89.65 | ...90,197,205,212 
+ ...-observability |       0 |        0 |       0 |       0 |                   
+  index.ts         |       0 |        0 |       0 |       0 |                   
+ ...ability/domain |   98.52 |    97.79 |   97.05 |    98.5 |                   
+  scrubber.ts      |   98.52 |    97.79 |   97.05 |    98.5 | 144,315,404       
+ ...infrastructure |   97.25 |    93.95 |     100 |   97.23 |                   
+  logger.ts        |   95.91 |    94.23 |     100 |   95.91 | 59,136            
+  ...-sanitizer.ts |   97.74 |    93.84 |     100 |   97.72 | 121,140,171       
+ ...dules/identity |     100 |      100 |     100 |     100 |                   
+  index.ts         |     100 |      100 |     100 |     100 |                   
+ ...ty/application |      99 |    87.71 |    92.3 |     100 |                   
+  ...nt-session.ts |     100 |    86.66 |     100 |     100 | 26,30             
+  ...n-password.ts |     100 |       90 |     100 |     100 | 28                
+  ...ut-session.ts |     100 |    83.33 |     100 |     100 | 21                
+  ...te-session.ts |     100 |    91.66 |     100 |     100 | 30                
+  ...ver-access.ts |   94.44 |    83.33 |      75 |     100 | 31                
+  ...er-athlete.ts |     100 |    83.33 |     100 |     100 | 34                
+  require-actor.ts |     100 |      100 |     100 |     100 |                   
+ ...dentity/domain |    95.3 |    92.98 |   96.42 |   95.23 |                   
+  actor.ts         |   97.36 |    94.11 |     100 |   97.36 | 137               
+  auth-errors.ts   |   95.23 |      100 |    90.9 |   95.23 | 56                
+  return-to.ts     |   94.44 |     92.5 |     100 |   94.31 | ...80-183,187,196 
+ ...infrastructure |   96.44 |    91.04 |   96.55 |   97.18 |                   
+  rate-limiter.ts  |     100 |    94.11 |     100 |     100 | 50,82             
+  ...th-gateway.ts |    94.8 |    90.64 |   93.33 |   96.02 | ...44,284,316,387 
+  ...repository.ts |   98.03 |    89.28 |     100 |   98.03 | 74                
+ ...s/organization |   94.11 |      100 |     100 |   94.11 |                   
+  index.ts         |   94.11 |      100 |     100 |   94.11 | 209,268           
+ ...on/application |   98.79 |    81.25 |     100 |   98.79 |                   
+  ...invitation.ts |     100 |    83.33 |     100 |     100 | 70                
+  invite-member.ts |   94.11 |     87.5 |     100 |   94.11 | 61                
+  ...anizations.ts |     100 |      100 |     100 |     100 |                   
+  ...ite-member.ts |     100 |       75 |     100 |     100 | 51-66             
+  ...membership.ts |     100 |      100 |     100 |     100 |                   
+  revoke-member.ts |     100 |    66.66 |     100 |     100 | 43-85             
+ ...ization/domain |     100 |      100 |     100 |     100 |                   
+  membership.ts    |     100 |      100 |     100 |     100 |                   
+  ...ion-errors.ts |     100 |      100 |     100 |     100 |                   
+  organization.ts  |     100 |      100 |     100 |     100 |                   
+  rbac-policy.ts   |     100 |      100 |     100 |     100 |                   
+ ...infrastructure |    8.95 |      7.4 |    12.5 |    9.16 |                   
+  ...repository.ts |    8.95 |      7.4 |    12.5 |    9.16 | 137-219,228-753   
+ src/shared        |     100 |    97.36 |     100 |     100 |                   
+  env.ts           |     100 |     97.5 |     100 |     100 | 209               
+  public-env.ts    |     100 |    97.22 |     100 |     100 | 62                
+ ...ared/contracts |     100 |    96.42 |     100 |     100 |                   
+  auth.ts          |     100 |      100 |     100 |     100 |                   
+  http-errors.ts   |     100 |    96.15 |     100 |     100 | 203               
+  organization.ts  |     100 |      100 |     100 |     100 |                   
+ ...rastructure/db |     100 |     92.2 |     100 |     100 |                   
+  admin-client.ts  |     100 |    94.73 |     100 |     100 | 72                
+  index.ts         |       0 |        0 |       0 |       0 |                   
+  pool.ts          |     100 |     90.9 |     100 |     100 | 106-122,181       
+  rls-context.ts   |     100 |    92.85 |     100 |     100 | 47                
+-------------------|---------|----------|---------|---------|-------------------
+TOTAL: {"lines":{"total":2112,"covered":1953,"skipped":0,"pct":92.47},"statements":{"total":2134,"covered":1969,"skipped":0,"pct":92.26},"functions":{"total":446,"covered":408,"skipped":0,"pct":91.47},"branches":{"total":1966,"covered":1778,"skipped":0,"pct":90.43},"branchesTrue":{"total":0,"covered":0,"skipped":0,"pct":100}}
+src/modules\organization\domain\membership.ts L:100% B:100% F:100%
+src/modules\organization\domain\organization-errors.ts L:100% B:100% F:100%
+src/modules\organization\domain\organization.ts L:100% B:100% F:100%
+src/modules\organization\domain\rbac-policy.ts L:100% B:100% F:100%
+src/shared\contracts\organization.ts L:100% B:100% F:100%
+src/shared\infrastructure\db\pool.ts L:100% B:90.9% F:100%
+
+=== STEP 2: test:integration, build ===
+> oak-platform@0.1.0 test:integration C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-005-Organization-and-RBAC-Owner-backend-datos-9d487125
+> corepack pnpm exec vitest run --project integration --reporter=default --reporter=junit --outputFile=reports/integration/junit.xml
+
+
+ RUN  v5.1.1 C:/Users/David/.gemini/antigravity/worktrees/5694b646-a82e-460a-82fd-3b847981abc6/subagent-P2-005-Organization-and-RBAC-Owner-backend-datos-9d487125
+
+ ✓  integration  tests/integration/identity-auth.test.ts (1 test) 8594ms
+   ✓ P2-004 Integration: PGlite RLS persistence for identity, consent, audit, reauth, and cross-actor isolation (1)
+     ✓ persists registration, consent, login last_auth_at_utc, favourites intent, 15m reauth window, logout, and RLS isolation 8589ms
+ ✓  integration  tests/integration/organization-rbac.test.ts (1 test) 8776ms
+   ✓ P2-005 Integration: PGlite FORCE RLS for Organization, Membership state machine, and RBAC (1)
+     ✓ enforces closed SHA-256 invitations, TTL 72h, PII cleanup, last ORG_OWNER guard, reinvite, expiry job, and cross-tenant isolation 8771ms
+ ✓  integration  tests/integration/db-seed.test.ts (5 tests) 15464ms
+   ✓ P2-003 deterministic & idempotent synthetic seed (5)
+     ✓ exits non-zero when scripts/db/seed.ts CLI runs with APP_ENV=production or OAK_ALLOW_DEMO_SEED=false 3884ms
+     ✓ is strictly idempotent across two direct runs, preserves SEC-CTRL-04/D1-09/capacity and enforces RLS isolation 512ms
+     ✓ runs <SEED_IDEMPOTENCY_CHECK> on fresh migrated DB with exact 17-table and financial equality 3145ms
+ ✓  integration  tests/integration/db-schema-migrations.test.ts (8 tests) 25581ms
+   ✓ P2-002 Initial Schema, Migrations, FORCE RLS & Security Controls (8)
+     ✓ executes <DB_MIGRATE_FRESH> and verifies 17/17 business tables with FORCE RLS and non-privileged roles 8261ms
+     ✓ executes <DB_MIGRATE_FROM_PREVIOUS> from N-1 baseline to N with 0 referential integrity errors 4227ms
+     ✓ fails closed if an already-applied migration checksum is tampered 2688ms
+     ✓ denies raw oak_app_runtime queries without withRlsContext and enforces anonymous vs authenticated isolation 2295ms
+     ✓ enforces cross-tenant isolation across Org1, Org2, INVITED, REVOKED, ORG_VIEWER and Athletes A/B 1995ms
+     ✓ enforces composite FK on event_private_ops and append-only immutability on audit_logs & consent_records (SEC-CTRL-11) 2010ms
+     ✓ rejects DNI/document capture (blocked_by_D1_09), clinical columns, oversold capacity and D0 violations 2217ms
+     ✓ enforces SEC-CTRL-04: allows FAILED + late SUCCEEDED with same payment_intent while rejecting double active/SUCCEEDED 1882ms
+
+ Test Files  4 passed (4)
+      Tests  15 passed (15)
+   Start at  20:56:22
+   Duration  26.94s (tests 91%, import 5%, transform 4%)
+
+JUNIT report written to C:/Users/David/.gemini/antigravity/worktrees/5694b646-a82e-460a-82fd-3b847981abc6/subagent-P2-005-Organization-and-RBAC-Owner-backend-datos-9d487125/reports/integration/junit.xml
+
+> oak-platform@0.1.0 build C:\Users\David\.gemini\antigravity\worktrees\5694b646-a82e-460a-82fd-3b847981abc6\subagent-P2-005-Organization-and-RBAC-Owner-backend-datos-9d487125
+> node scripts/ci/run-and-capture.mjs --out reports/build/next-build.log -- corepack pnpm exec next build
+
+▲ Next.js 16.4.6 (Turbopack)
+✓ Running next.config.ts took 90ms
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 11.8s
+  Running TypeScript ...
+  Finished TypeScript in 15.4s ...
+  Collecting page data using 7 workers ...
+  Generating static pages using 7 workers (0/3) ...
+✓ Generating static pages using 7 workers (3/3) in 439ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ƒ /api/health
+├ ƒ /api/v1/auth/login
+├ ƒ /api/v1/auth/logout
+├ ƒ /api/v1/auth/reauth
+├ ƒ /api/v1/auth/recover
+├ ƒ /api/v1/auth/register
+├ ƒ /api/v1/auth/session
+├ ƒ /api/v1/pro/invitations/accept
+├ ƒ /api/v1/pro/organizations/[organizationId]/members
+├ ƒ /api/v1/pro/organizations/[organizationId]/members/[membershipId]/reinvite
+├ ƒ /api/v1/pro/organizations/[organizationId]/members/[membershipId]/revoke
+└ ƒ /api/v1/pro/organizations/[organizationId]/members/invite
+
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+=== STEP 3: security:sca, security:secrets, sites/** 19/19, hygiene ===
+[SCA report summary]
+{   "status": "PASS" }
+[SECRET_SCAN report summary]
+{   "status": "PASS",   "gitleaks": {     "available": false,     "status": "NOT_INSTALLED_IN_LOCAL_PATH",     "exitCode": null,     "findingsCount": 0   } }
+
+MATCH 0108e58f6ff101f4c4d93939a45e0895c15b718e3eb8f979612ac5f6fdedfe3b 106 sites/oak-brand-deck/.openai/hosting.json
+MATCH 70f5cbc27d6677fb8797d73c36b7a7b65c204e9702c901015e9c9344d30a5983 2650696 sites/oak-brand-deck/dist/assets/oak-community.png
+MATCH 18b18a780057953ef14556b5468ff79d982f82929ab09f7a8eb1b66e7b3a6db7 3077806 sites/oak-brand-deck/dist/assets/oak-cyclist.png
+MATCH 6b96e813fc665fb6b2cc13cd10587056170be35f837dad4d745a5b0a4cc09f90 953997 sites/oak-brand-deck/dist/assets/oak-logo.png
+MATCH e56c161d76a79e4975477352917649d14787e89321cf8f5ba6fbb44a25b56d9b 530 sites/oak-brand-deck/dist/assets/oak-mark.svg
+MATCH 9caa213e41bc5c098502f40eac40203ed21bea6c5b1a69ddf67d5d3890425227 2521210 sites/oak-brand-deck/dist/assets/oak-runner.png
+MATCH 56957e93350569e8550d89fec66c10e4dcdf2f8e8e67146fd7ee89e436e35bbb 1025 sites/oak-brand-deck/dist/assets/topography.svg
+MATCH 5dfcfd6d2140ba1312afe9e5c0a7ca4d5429e7822d39b2de0ecb8efa951c8154 18866 sites/oak-brand-deck/dist/index.html
+MATCH bb04e917e63e91220902cdc462a72358eeb9f0da01dc7e0543cf5c467d2a9045 2754 sites/oak-brand-deck/dist/script.js
+MATCH 8fd8477a63a10d52d6f849b7c71a2d2a76d2ac2994c474839d583b1ff6abee23 28538 sites/oak-brand-deck/dist/styles.css
+MATCH 70f5cbc27d6677fb8797d73c36b7a7b65c204e9702c901015e9c9344d30a5983 2650696 sites/oak-web-design-deck/dist/assets/oak-community.png
+MATCH 18b18a780057953ef14556b5468ff79d982f82929ab09f7a8eb1b66e7b3a6db7 3077806 sites/oak-web-design-deck/dist/assets/oak-cyclist.png
+MATCH 6b96e813fc665fb6b2cc13cd10587056170be35f837dad4d745a5b0a4cc09f90 953997 sites/oak-web-design-deck/dist/assets/oak-logo.png
+MATCH e56c161d76a79e4975477352917649d14787e89321cf8f5ba6fbb44a25b56d9b 530 sites/oak-web-design-deck/dist/assets/oak-mark.svg
+MATCH 9caa213e41bc5c098502f40eac40203ed21bea6c5b1a69ddf67d5d3890425227 2521210 sites/oak-web-design-deck/dist/assets/oak-runner.png
+MATCH 56957e93350569e8550d89fec66c10e4dcdf2f8e8e67146fd7ee89e436e35bbb 1025 sites/oak-web-design-deck/dist/assets/topography.svg
+MATCH 2a1aeca8c93bb3fae3a635c039a3423c655e48a4026adaad7295cea715827583 29206 sites/oak-web-design-deck/dist/index.html
+MATCH fabadc01a07bf93dd190c986b4956fc7514e05b92d1e5220a05ce1ebec8ea19e 2644 sites/oak-web-design-deck/dist/script.js
+MATCH 3e91b9f72a951e879322951a7e2e4af2a41824ab307a76369665b8c517da189f 46470 sites/oak-web-design-deck/dist/styles.css
+SITES_SHA256=19/19 MATCH
+LF_NO_BOM=PASS
+EMAIL_DOMAINS=100% .invalid
+BANNED_DECK_TERMS=0
