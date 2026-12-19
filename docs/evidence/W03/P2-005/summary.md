@@ -4,7 +4,7 @@
 - **Rama:** `feat/p2-005-organization-rbac` (desde `master @ d6839afaaa33cc0111cc40c75631d9ea888c4170`)
 - **Owner:** `backend-datos`
 - **Reviewer independiente:** `arquitecto-seguridad` (`PENDIENTE`)
-- **Estado:** `PEER_REVIEW` (sin fusionar; prohibida la autoaprobación)
+- **Estado:** `PEER_REVIEW` (remediación de Gate `G2` — cobertura del diff `>= 90 %`; sin fusionar; prohibida la autoaprobación)
 
 ## 1. Cambios implementados
 
@@ -24,20 +24,25 @@
    - `POST /api/v1/pro/organizations/[organizationId]/members/[membershipId]/revoke` (`200`)
    - `POST /api/v1/pro/organizations/[organizationId]/members/[membershipId]/reinvite` (`200`)
    - Todos solo importan `next/server` y `@/modules/organization`, validan `Origin`/`Host` en mutaciones y devuelven `Cache-Control: no-store` + `x-oak-correlation-id`.
+5. **Remediación `G2` (`tests/unit/organization-rbac.test.ts`, sin modificar código productivo):** añadidos tests unitarios para `createPgOrganizationRepository` (`DbExecutor` / `withRlsContext` / `withSystemBypassTx` mockeados cubriendo consultas SQL, errores `23505`, filas nulas/suspendidas, `404`/`409`/`410` y loop `expireStaleInvitations`) y ejecución real de los callbacks `run:` de los `5` Route Handlers `/api/v1/pro/**`, elevando la cobertura del diff `P2-005` desde `73.70 %` / `75.59 %` hasta **`99.79 %` líneas (`478/479`) y `98.03 %` ramas (`249/254`)**.
 
 ## 2. Cobertura y resultados
 
 | Métrica | Resultado |
 | --- | --- |
 | `format:check` / `lint` (`--max-warnings=0`) / `typecheck` | `PASS` (`0` warnings) |
-| `test:unit` | `10` ficheros, `93/93 PASS` |
-| Cobertura global (`test:coverage`) | `92.47 %` líneas / `92.26 %` statements / `91.47 %` funciones / `90.43 %` ramas |
-| Cobertura `src/modules/organization/domain/**` | **`100 %` líneas / `100 %` ramas / `100 %` funciones** (`4/4` ficheros) |
-| Cobertura `src/shared/contracts/organization.ts` | **`100 %` líneas / `100 %` ramas / `100 %` funciones** |
-| Cobertura `src/shared/infrastructure/db/pool.ts` | **`100 %` líneas / `90.9 %` ramas / `100 %` funciones** |
+| `test:unit` | `10` ficheros, `96/96 PASS` |
+| Cobertura global (`test:coverage`) | `98.39 %` líneas (`2078/2112`) / `98.26 %` statements / `98.65 %` funciones / `93.38 %` ramas (`1836/1966`) |
+| **Cobertura del diff `P2-005` (`19` archivos `src/`)** | **`99.79 %` líneas (`478/479`) / `98.03 %` ramas (`249/254`) / `100.00 %` funciones (`112/112`) / `99.79 %` statements (`482/483`)** |
+| `src/modules/organization/domain/**` (`4/4`) | **`100 %` líneas / `100 %` ramas / `100 %` funciones** |
+| `src/modules/organization/application/**` (`6/6`) + `index.ts` | **`100 %` líneas / `100 %` ramas / `100 %` funciones** |
+| `src/modules/organization/infrastructure/organization-repository.ts` | **`99.23 %` líneas (`130/131`) / `98.14 %` ramas (`53/54`) / `100 %` funciones** |
+| `src/app/api/v1/pro/**` (`5/5` rutas) | **`100 %` líneas / `100 %` ramas / `100 %` funciones** |
+| `src/shared/contracts/organization.ts` | **`100 %` líneas / `100 %` ramas / `100 %` funciones** |
+| `src/shared/infrastructure/db/pool.ts` | **`100 %` líneas (`54/54`) / `90.9 %` ramas (`40/44`) / `100 %` funciones** |
 | `test:integration` (PGlite `FORCE RLS`) | `4` ficheros, `15/15 PASS` |
 | `build` (`Next.js 16.4.6` Turbopack) | `PASS` (`5/5` rutas `/api/v1/pro/**` dinámicas) |
-| `security:sca` | `PASS` (`high=0`, `critical=0`, `moderate=14`, `low=1`) |
-| `security:secrets` | `PASS` (`files=357`, `findings=0`) |
+| `security:sca` (sin cambios en dependencias) | `PASS` (`high=0`, `critical=0`, `moderate=14`, `low=1`) |
+| `security:secrets` | `PASS` (`files=361`, `findings=0`) |
 | `sites/**` SHA-256 baseline | `19/19 MATCH` |
 | Higiene (`LF`/sin BOM/`.invalid`/`BANNED_DECK_TERMS`) | `PASS` (`0` violaciones) |

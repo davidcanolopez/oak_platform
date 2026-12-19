@@ -1,12 +1,59 @@
 import fs from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { DbExecutor, DbQueryResult, QueryResultRow } from "@/shared/infrastructure/db";
+import type { ActorContext } from "@/modules/identity/domain/actor";
+
+const mockState = vi.hoisted(() => ({
+  routeActor: null as ActorContext | null,
+  routeExecutor: null as DbExecutor | null,
+}));
+
+vi.mock("@/modules/identity", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/modules/identity")>();
+  return {
+    ...actual,
+    getActorContextFromRequest: async (
+      ...args: Parameters<typeof actual.getActorContextFromRequest>
+    ) => {
+      if (mockState.routeActor !== null) {
+        return mockState.routeActor;
+      }
+      return actual.getActorContextFromRequest(...args);
+    },
+  };
+});
+
+vi.mock("@/shared/infrastructure/db/pool", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/shared/infrastructure/db/pool")>();
+  return {
+    ...actual,
+    getRuntimeDbExecutor: (...args: Parameters<typeof actual.getRuntimeDbExecutor>) => {
+      if (mockState.routeExecutor !== null) {
+        return mockState.routeExecutor;
+      }
+      return actual.getRuntimeDbExecutor(...args);
+    },
+  };
+});
+
+vi.mock("@/shared/infrastructure/db/admin-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/shared/infrastructure/db/admin-client")>();
+  return {
+    ...actual,
+    withSystemBypassTx: async <T>(
+      context: Parameters<typeof actual.withSystemBypassTx<T>>[0],
+      fn: Parameters<typeof actual.withSystemBypassTx<T>>[1],
+      executor?: Parameters<typeof actual.withSystemBypassTx<T>>[2],
+    ) => actual.withSystemBypassTx(context, fn, executor ?? mockState.routeExecutor ?? undefined),
+  };
+});
+
 import {
   buildAuthenticatedActorContext,
   createAnonymousActorContext,
   createInMemoryRateLimiter,
   forbiddenOriginError,
   resetAuthRateLimiterForTests,
-  type ActorContext,
 } from "@/modules/identity";
 import {
   acceptOrganizationInvitation,
@@ -20,6 +67,7 @@ import {
   constantTimeHexEqual,
   createInvitedMembership,
   createMethodNotAllowedPostOnlyResult,
+  createPgOrganizationRepository,
   duplicateOpenInvitationError,
   executeOrganizationRoute,
   expireStaleInvitations,
@@ -258,6 +306,8 @@ function makeMockRepo(overrides: Partial<OrganizationRepository> = {}): Organiza
 }
 
 afterEach(() => {
+  mockState.routeActor = null;
+  mockState.routeExecutor = null;
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
   resetAuthRateLimiterForTests();
@@ -1092,5 +1142,904 @@ describe("P2-005 application use cases, route facade, and Route Handlers", () =>
     expect(directGet.headers.get("cache-control")).toBe("no-store");
     expect(directGet.headers.get("x-oak-correlation-id")).toBeTruthy();
     expect(directGet.status).toBeGreaterThanOrEqual(400);
+  });
+});
+
+function createFakeDbExecutor(
+  handler: (sql: string, params?: readonly unknown[]) => DbQueryResult<QueryResultRow>,
+): DbExecutor {
+  return {
+    driver: "pg",
+    async query<TRow extends QueryResultRow = QueryResultRow>(
+      text: string,
+      params?: readonly unknown[],
+    ): Promise<DbQueryResult<TRow>> {
+      if (text.startsWith("SET LOCAL ROLE") || text.startsWith("SELECT set_config")) {
+        return { rows: [], rowCount: 0 };
+      }
+      return handler(text, params) as DbQueryResult<TRow>;
+    },
+    async transaction<T>(fn: (tx: DbExecutor) => Promise<T>): Promise<T> {
+      return fn(this);
+    },
+    async close(): Promise<void> {
+      return;
+    },
+  };
+}
+
+describe("P2-005 infrastructure: createPgOrganizationRepository SQL & error branches", () => {
+  it("covers list/find/getActorMembership, date mapping, null rows, and empty results", async () => {
+    const expiryDate = new Date(NOW.getTime() + INVITATION_TTL_MS);
+    const repo = createPgOrganizationRepository(
+      createFakeDbExecutor((sql) => {
+        if (
+          sql.includes("JOIN public.organizations o ON o.id = m.organization_id") &&
+          sql.includes("ORDER BY o.slug")
+        ) {
+          return {
+            rows: [
+              {
+                organization_id: IDS.org1,
+                slug: "club-oak-1",
+                display_name: "Club OAK 1",
+                org_role: "ORG_OWNER",
+              },
+            ],
+            rowCount: 1,
+          };
+        }
+        if (sql.includes("CASE m.status WHEN 'ACTIVE'")) {
+          return {
+            rows: [
+              {
+                organization_id: IDS.org1,
+                org_role: "ORG_OWNER",
+                status: "ACTIVE",
+                slug: "club-oak-1",
+                display_name: "Club OAK 1",
+              },
+            ],
+            rowCount: 1,
+          };
+        }
+        if (sql.includes("SELECT id, slug, display_name, municipality")) {
+          return {
+            rows: [
+              {
+                id: IDS.org1,
+                slug: "club-oak-1",
+                display_name: "Club OAK 1",
+                municipality: "Cercedilla",
+              },
+            ],
+            rowCount: 1,
+          };
+        }
+        if (sql.includes("SELECT COUNT(*)::int AS total")) {
+          return { rows: [{ total: 3 }], rowCount: 1 };
+        }
+        if (sql.includes("FROM public.organization_memberships") && sql.includes("OFFSET")) {
+          return {
+            rows: [
+              {
+                id: IDS.mem1,
+                organization_id: IDS.org1,
+                user_id: IDS.owner1,
+                org_role: "ORG_OWNER",
+                status: "ACTIVE",
+                invited_email: null,
+                invitation_expires_at_utc: null,
+                accepted_at_utc: NOW,
+                revoked_at_utc: null,
+              },
+              {
+                id: IDS.org2,
+                organization_id: IDS.org1,
+                user_id: null,
+                org_role: "ORG_VIEWER",
+                status: "INVITED",
+                invited_email: "inv@test.oak.invalid",
+                invitation_expires_at_utc: expiryDate.toISOString(),
+                accepted_at_utc: null,
+                revoked_at_utc: null,
+              },
+              {
+                id: IDS.manager1,
+                organization_id: IDS.org1,
+                user_id: IDS.manager1,
+                org_role: "ORG_MANAGER",
+                status: "REVOKED",
+                invited_email: null,
+                invitation_expires_at_utc: "not-a-valid-date",
+                accepted_at_utc: NOW.toISOString(),
+                revoked_at_utc: NOW.toISOString(),
+              },
+            ],
+            rowCount: 3,
+          };
+        }
+        return { rows: [], rowCount: 0 };
+      }),
+    );
+
+    expect(await repo.listActiveOrganizationsForUser(IDS.owner1)).toHaveLength(1);
+    expect(await repo.getActorMembershipForOrganization(IDS.owner1, IDS.org1)).toMatchObject({
+      status: "ACTIVE",
+      orgRole: "ORG_OWNER",
+    });
+    expect(await repo.findPublicOrganizationSummary(IDS.org1)).toMatchObject({
+      municipality: "Cercedilla",
+    });
+    const page = await repo.listOrganizationMembers({
+      actorUserId: IDS.owner1,
+      organizationId: IDS.org1,
+      pagina: 1,
+      pageSize: 25,
+    });
+    expect(page.totalItems).toBe(3);
+    expect(page.items[0]?.acceptedAtUtc).toBe(NOW.toISOString());
+    expect(page.items[1]?.invitedEmail).toBe("inv@test.oak.invalid");
+    expect(page.items[2]?.invitationExpiresAtUtc).toBeNull();
+
+    const emptyRepo = createPgOrganizationRepository(
+      createFakeDbExecutor(() => ({ rows: [], rowCount: 0 })),
+    );
+    expect(await emptyRepo.getActorMembershipForOrganization(IDS.owner1, IDS.org1)).toBeNull();
+    expect(await emptyRepo.findPublicOrganizationSummary(IDS.org1)).toBeNull();
+    expect(
+      await emptyRepo.listOrganizationMembers({
+        actorUserId: IDS.owner1,
+        organizationId: IDS.org1,
+        pagina: 1,
+        pageSize: 25,
+      }),
+    ).toEqual({ items: [], totalItems: 0 });
+  });
+
+  it("covers createInvitation, acceptInvitation, revokeMembership, reinviteMembership, and expireStaleInvitations branches", async () => {
+    const rawCandidate = "m".repeat(43);
+    const candidateHash = hashInvitationTokenSha256(rawCandidate);
+    const expiryIso = computeInvitationExpiresAtUtc(NOW);
+    const auditActions: string[] = [];
+
+    // 1. Happy createInvitation + suspended org + duplicate check + PG 23505 + unknown error
+    const createHappy = createPgOrganizationRepository(
+      createFakeDbExecutor((sql) => {
+        if (sql.includes("SELECT status")) {
+          return { rows: [{ status: "ACTIVE" }], rowCount: 1 };
+        }
+        if (sql.includes("lower(invited_email)")) {
+          return { rows: [], rowCount: 0 };
+        }
+        if (sql.includes("INSERT INTO public.organization_memberships")) {
+          return {
+            rows: [
+              {
+                id: IDS.mem1,
+                organization_id: IDS.org1,
+                user_id: null,
+                org_role: "ORG_MANAGER",
+                status: "INVITED",
+                invited_email: "new@test.oak.invalid",
+                invitation_expires_at_utc: expiryIso,
+                accepted_at_utc: null,
+                revoked_at_utc: null,
+              },
+            ],
+            rowCount: 1,
+          };
+        }
+        if (sql.includes("INSERT INTO public.audit_logs")) {
+          auditActions.push("INVITED");
+          return { rows: [], rowCount: 1 };
+        }
+        return { rows: [], rowCount: 0 };
+      }),
+    );
+    const created = await createHappy.createInvitation({
+      organizationId: IDS.org1,
+      actorUserId: IDS.owner1,
+      orgRole: "ORG_MANAGER",
+      invitedEmail: "new@test.oak.invalid",
+      invitationTokenHash: candidateHash,
+      correlationId: IDS.correlationId,
+      nowUtc: NOW,
+    });
+    expect(created.status).toBe("INVITED");
+
+    const createSuspended = createPgOrganizationRepository(
+      createFakeDbExecutor((sql) =>
+        sql.includes("SELECT status")
+          ? { rows: [{ status: "SUSPENDED" }], rowCount: 1 }
+          : { rows: [], rowCount: 0 },
+      ),
+    );
+    await expect(
+      createSuspended.createInvitation({
+        organizationId: IDS.org1,
+        actorUserId: IDS.owner1,
+        orgRole: "ORG_MANAGER",
+        invitedEmail: "new@test.oak.invalid",
+        invitationTokenHash: candidateHash,
+        correlationId: IDS.correlationId,
+        nowUtc: NOW,
+      }),
+    ).rejects.toMatchObject({ httpStatus: 403 });
+
+    const createDuplicatePrecheck = createPgOrganizationRepository(
+      createFakeDbExecutor((sql) => {
+        if (sql.includes("SELECT status")) return { rows: [{ status: "ACTIVE" }], rowCount: 1 };
+        if (sql.includes("lower(invited_email)")) return { rows: [{ id: IDS.mem1 }], rowCount: 1 };
+        return { rows: [], rowCount: 0 };
+      }),
+    );
+    await expect(
+      createDuplicatePrecheck.createInvitation({
+        organizationId: IDS.org1,
+        actorUserId: IDS.owner1,
+        orgRole: "ORG_MANAGER",
+        invitedEmail: "dup@test.oak.invalid",
+        invitationTokenHash: candidateHash,
+        correlationId: IDS.correlationId,
+        nowUtc: NOW,
+      }),
+    ).rejects.toMatchObject({ httpStatus: 409, code: "CONFLICT" });
+
+    for (const thrown of [
+      Object.assign(new Error("unique"), { code: "23505" }),
+      new Error("boom"),
+    ]) {
+      const createErrRepo = createPgOrganizationRepository(
+        createFakeDbExecutor((sql) => {
+          if (sql.includes("SELECT status")) return { rows: [{ status: "ACTIVE" }], rowCount: 1 };
+          if (sql.includes("INSERT INTO public.organization_memberships")) throw thrown;
+          return { rows: [], rowCount: 0 };
+        }),
+      );
+      await expect(
+        createErrRepo.createInvitation({
+          organizationId: IDS.org1,
+          actorUserId: IDS.owner1,
+          orgRole: "ORG_MANAGER",
+          invitedEmail: "race@test.oak.invalid",
+          invitationTokenHash: candidateHash,
+          correlationId: IDS.correlationId,
+          nowUtc: NOW,
+        }),
+      ).rejects.toThrow();
+    }
+
+    // 2. acceptInvitation happy, missing row, null hash, suspended org, already active, PG 23505, unknown error
+    const acceptMissing = createPgOrganizationRepository(
+      createFakeDbExecutor(() => ({ rows: [], rowCount: 0 })),
+    );
+    await expect(
+      acceptMissing.acceptInvitation({
+        rawToken: rawCandidate,
+        actorUserId: IDS.athlete,
+        correlationId: IDS.correlationId,
+        nowUtc: NOW,
+      }),
+    ).rejects.toMatchObject({ httpStatus: 410 });
+
+    const acceptNullHash = createPgOrganizationRepository(
+      createFakeDbExecutor((sql) => {
+        if (sql.includes("WHERE invitation_token_hash = $1")) {
+          return {
+            rows: [
+              {
+                id: IDS.mem1,
+                organization_id: IDS.org1,
+                user_id: null,
+                org_role: "ORG_VIEWER",
+                status: "INVITED",
+                invited_email: "inv@test.oak.invalid",
+                invitation_token_hash: null,
+                invitation_expires_at_utc: expiryIso,
+                accepted_at_utc: null,
+                revoked_at_utc: null,
+              },
+            ],
+            rowCount: 1,
+          };
+        }
+        if (sql.includes("SELECT status")) return { rows: [{ status: "ACTIVE" }], rowCount: 1 };
+        return { rows: [], rowCount: 0 };
+      }),
+    );
+    await expect(
+      acceptNullHash.acceptInvitation({
+        rawToken: rawCandidate,
+        actorUserId: IDS.athlete,
+        correlationId: IDS.correlationId,
+        nowUtc: NOW,
+      }),
+    ).rejects.toMatchObject({ httpStatus: 410 });
+
+    const makeAcceptRepo = (opts: {
+      updateError?: unknown;
+      alreadyActive?: boolean;
+      orgStatus?: string;
+    }) =>
+      createPgOrganizationRepository(
+        createFakeDbExecutor((sql) => {
+          if (sql.includes("WHERE invitation_token_hash = $1")) {
+            return {
+              rows: [
+                {
+                  id: IDS.mem1,
+                  organization_id: IDS.org1,
+                  user_id: null,
+                  org_role: "ORG_MANAGER",
+                  status: "INVITED",
+                  invited_email: "inv@test.oak.invalid",
+                  invitation_token_hash: candidateHash,
+                  invitation_expires_at_utc: expiryIso,
+                  accepted_at_utc: null,
+                  revoked_at_utc: null,
+                },
+              ],
+              rowCount: 1,
+            };
+          }
+          if (sql.includes("SELECT status")) {
+            return { rows: [{ status: opts.orgStatus ?? "ACTIVE" }], rowCount: 1 };
+          }
+          if (sql.includes("AND status = 'ACTIVE'")) {
+            return opts.alreadyActive
+              ? { rows: [{ id: IDS.mem1 }], rowCount: 1 }
+              : { rows: [], rowCount: 0 };
+          }
+          if (sql.includes("UPDATE public.organization_memberships") && opts.updateError) {
+            throw opts.updateError;
+          }
+          if (sql.includes("INSERT INTO public.audit_logs")) {
+            auditActions.push("ACCEPTED");
+          }
+          return { rows: [], rowCount: 1 };
+        }),
+      );
+
+    expect(
+      (
+        await makeAcceptRepo({}).acceptInvitation({
+          rawToken: rawCandidate,
+          actorUserId: IDS.athlete,
+          correlationId: IDS.correlationId,
+          nowUtc: NOW,
+        })
+      ).status,
+    ).toBe("ACTIVE");
+    await expect(
+      makeAcceptRepo({ orgStatus: "SUSPENDED" }).acceptInvitation({
+        rawToken: rawCandidate,
+        actorUserId: IDS.athlete,
+        correlationId: IDS.correlationId,
+        nowUtc: NOW,
+      }),
+    ).rejects.toMatchObject({ httpStatus: 403 });
+    await expect(
+      makeAcceptRepo({ alreadyActive: true }).acceptInvitation({
+        rawToken: rawCandidate,
+        actorUserId: IDS.athlete,
+        correlationId: IDS.correlationId,
+        nowUtc: NOW,
+      }),
+    ).rejects.toMatchObject({ httpStatus: 409 });
+    await expect(
+      makeAcceptRepo({
+        updateError: Object.assign(new Error("dup"), { code: "23505" }),
+      }).acceptInvitation({
+        rawToken: rawCandidate,
+        actorUserId: IDS.athlete,
+        correlationId: IDS.correlationId,
+        nowUtc: NOW,
+      }),
+    ).rejects.toMatchObject({ httpStatus: 409 });
+    await expect(
+      makeAcceptRepo({ updateError: new Error("pg fail") }).acceptInvitation({
+        rawToken: rawCandidate,
+        actorUserId: IDS.athlete,
+        correlationId: IDS.correlationId,
+        nowUtc: NOW,
+      }),
+    ).rejects.toThrow("pg fail");
+
+    // 3. revokeMembership happy (2 owners) + not found
+    const revokeRepo = createPgOrganizationRepository(
+      createFakeDbExecutor((sql) => {
+        if (sql.includes("ORDER BY id ASC")) {
+          return {
+            rows: [
+              {
+                id: IDS.mem1,
+                organization_id: IDS.org1,
+                user_id: IDS.owner1,
+                org_role: "ORG_OWNER",
+                status: "ACTIVE",
+                invited_email: null,
+                invitation_expires_at_utc: null,
+                accepted_at_utc: NOW.toISOString(),
+                revoked_at_utc: null,
+              },
+              {
+                id: IDS.manager1,
+                organization_id: IDS.org1,
+                user_id: IDS.manager1,
+                org_role: "ORG_OWNER",
+                status: "ACTIVE",
+                invited_email: null,
+                invitation_expires_at_utc: null,
+                accepted_at_utc: NOW.toISOString(),
+                revoked_at_utc: null,
+              },
+            ],
+            rowCount: 2,
+          };
+        }
+        return { rows: [], rowCount: 1 };
+      }),
+    );
+    expect(
+      (
+        await revokeRepo.revokeMembership({
+          organizationId: IDS.org1,
+          membershipId: IDS.mem1,
+          actorUserId: IDS.owner1,
+          correlationId: IDS.correlationId,
+          nowUtc: NOW,
+        })
+      ).status,
+    ).toBe("REVOKED");
+    await expect(
+      revokeRepo.revokeMembership({
+        organizationId: IDS.org1,
+        membershipId: IDS.viewer1,
+        actorUserId: IDS.owner1,
+        correlationId: IDS.correlationId,
+        nowUtc: NOW,
+      }),
+    ).rejects.toMatchObject({ httpStatus: 404 });
+
+    // 4. reinviteMembership happy, missing, duplicate precheck, PG 23505, unknown error
+    const makeReinviteRepo = (opts: { found?: boolean; dup?: boolean; updateError?: unknown }) =>
+      createPgOrganizationRepository(
+        createFakeDbExecutor((sql) => {
+          if (sql.includes("SELECT status")) return { rows: [{ status: "ACTIVE" }], rowCount: 1 };
+          if (sql.includes("WHERE id = $1::uuid") && sql.includes("FOR UPDATE")) {
+            if (opts.found === false) return { rows: [], rowCount: 0 };
+            return {
+              rows: [
+                {
+                  id: IDS.mem1,
+                  organization_id: IDS.org1,
+                  user_id: IDS.manager1,
+                  org_role: "ORG_MANAGER",
+                  status: "REVOKED",
+                  invited_email: null,
+                  invitation_expires_at_utc: null,
+                  accepted_at_utc: NOW.toISOString(),
+                  revoked_at_utc: NOW.toISOString(),
+                },
+              ],
+              rowCount: 1,
+            };
+          }
+          if (sql.includes("lower(invited_email)")) {
+            return opts.dup
+              ? { rows: [{ id: IDS.viewer1 }], rowCount: 1 }
+              : { rows: [], rowCount: 0 };
+          }
+          if (sql.includes("UPDATE public.organization_memberships") && opts.updateError) {
+            throw opts.updateError;
+          }
+          return { rows: [], rowCount: 1 };
+        }),
+      );
+
+    expect(
+      (
+        await makeReinviteRepo({}).reinviteMembership({
+          organizationId: IDS.org1,
+          membershipId: IDS.mem1,
+          actorUserId: IDS.owner1,
+          orgRole: "ORG_VIEWER",
+          invitedEmail: "re@test.oak.invalid",
+          invitationTokenHash: OTHER_HASH,
+          correlationId: IDS.correlationId,
+          nowUtc: NOW,
+        })
+      ).userId,
+    ).toBeNull();
+    await expect(
+      makeReinviteRepo({ found: false }).reinviteMembership({
+        organizationId: IDS.org1,
+        membershipId: IDS.mem1,
+        actorUserId: IDS.owner1,
+        orgRole: "ORG_VIEWER",
+        invitedEmail: "re@test.oak.invalid",
+        invitationTokenHash: OTHER_HASH,
+        correlationId: IDS.correlationId,
+        nowUtc: NOW,
+      }),
+    ).rejects.toMatchObject({ httpStatus: 404 });
+    await expect(
+      makeReinviteRepo({ dup: true }).reinviteMembership({
+        organizationId: IDS.org1,
+        membershipId: IDS.mem1,
+        actorUserId: IDS.owner1,
+        orgRole: "ORG_VIEWER",
+        invitedEmail: "re@test.oak.invalid",
+        invitationTokenHash: OTHER_HASH,
+        correlationId: IDS.correlationId,
+        nowUtc: NOW,
+      }),
+    ).rejects.toMatchObject({ httpStatus: 409 });
+    await expect(
+      makeReinviteRepo({
+        updateError: Object.assign(new Error("dup"), { code: "23505" }),
+      }).reinviteMembership({
+        organizationId: IDS.org1,
+        membershipId: IDS.mem1,
+        actorUserId: IDS.owner1,
+        orgRole: "ORG_VIEWER",
+        invitedEmail: "re@test.oak.invalid",
+        invitationTokenHash: OTHER_HASH,
+        correlationId: IDS.correlationId,
+        nowUtc: NOW,
+      }),
+    ).rejects.toMatchObject({ httpStatus: 409 });
+    await expect(
+      makeReinviteRepo({ updateError: new Error("pg reinvite fail") }).reinviteMembership({
+        organizationId: IDS.org1,
+        membershipId: IDS.mem1,
+        actorUserId: IDS.owner1,
+        orgRole: "ORG_VIEWER",
+        invitedEmail: "re@test.oak.invalid",
+        invitationTokenHash: OTHER_HASH,
+        correlationId: IDS.correlationId,
+        nowUtc: NOW,
+      }),
+    ).rejects.toThrow("pg reinvite fail");
+
+    // 5. expireStaleInvitations loop
+    const expireRepo = createPgOrganizationRepository(
+      createFakeDbExecutor((sql) => {
+        if (sql.includes("FOR UPDATE SKIP LOCKED")) {
+          return {
+            rows: [
+              {
+                id: IDS.mem1,
+                organization_id: IDS.org1,
+                user_id: null,
+                org_role: "ORG_VIEWER",
+                status: "INVITED",
+                invited_email: "stale@test.oak.invalid",
+                invitation_expires_at_utc: NOW.toISOString(),
+                accepted_at_utc: null,
+                revoked_at_utc: null,
+              },
+            ],
+            rowCount: 1,
+          };
+        }
+        return { rows: [], rowCount: 1 };
+      }),
+    );
+    expect(
+      await expireRepo.expireStaleInvitations({
+        correlationId: IDS.correlationId,
+        nowUtc: NOW,
+      }),
+    ).toBe(1);
+    expect(auditActions).toContain("INVITED");
+    expect(auditActions).toContain("ACCEPTED");
+  });
+});
+
+describe("P2-005 Route Handlers end-to-end run: callbacks & remaining edge branches", () => {
+  it("executes all 5 /api/v1/pro/** route handler callbacks plus invite 429, accept null timestamp, and request.text failure", async () => {
+    vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    vi.stubEnv("APP_ENV", "test");
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "http://127.0.0.1:3000");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:54321");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "synthetic-anon-key");
+
+    const syntheticInput = "p".repeat(43);
+    const syntheticHash = hashInvitationTokenSha256(syntheticInput);
+    const futureExpiry = new Date(Date.now() + INVITATION_TTL_MS).toISOString();
+    const sameOriginHeaders = {
+      origin: "http://127.0.0.1:3000",
+      host: "127.0.0.1:3000",
+      "content-type": "application/json",
+    };
+
+    mockState.routeExecutor = createFakeDbExecutor((sql) => {
+      if (sql.includes("CASE m.status WHEN 'ACTIVE'")) {
+        return {
+          rows: [
+            {
+              organization_id: IDS.org1,
+              org_role: "ORG_OWNER",
+              status: "ACTIVE",
+              slug: "club-oak-1",
+              display_name: "Club OAK 1",
+            },
+          ],
+          rowCount: 1,
+        };
+      }
+      if (sql.includes("SELECT status")) {
+        return { rows: [{ status: "ACTIVE" }], rowCount: 1 };
+      }
+      if (sql.includes("SELECT COUNT(*)::int AS total")) {
+        return { rows: [{ total: 1 }], rowCount: 1 };
+      }
+      if (sql.includes("OFFSET")) {
+        return {
+          rows: [
+            {
+              id: IDS.mem1,
+              organization_id: IDS.org1,
+              user_id: IDS.owner1,
+              org_role: "ORG_OWNER",
+              status: "ACTIVE",
+              invited_email: null,
+              invitation_expires_at_utc: null,
+              accepted_at_utc: NOW.toISOString(),
+              revoked_at_utc: null,
+            },
+          ],
+          rowCount: 1,
+        };
+      }
+      if (sql.includes("WHERE invitation_token_hash = $1")) {
+        return {
+          rows: [
+            {
+              id: IDS.mem1,
+              organization_id: IDS.org1,
+              user_id: null,
+              org_role: "ORG_VIEWER",
+              status: "INVITED",
+              invited_email: "inv@test.oak.invalid",
+              invitation_token_hash: syntheticHash,
+              invitation_expires_at_utc: futureExpiry,
+              accepted_at_utc: null,
+              revoked_at_utc: null,
+            },
+          ],
+          rowCount: 1,
+        };
+      }
+      if (sql.includes("INSERT INTO public.organization_memberships")) {
+        return {
+          rows: [
+            {
+              id: IDS.mem1,
+              organization_id: IDS.org1,
+              user_id: null,
+              org_role: "ORG_VIEWER",
+              status: "INVITED",
+              invited_email: "inv@test.oak.invalid",
+              invitation_expires_at_utc: futureExpiry,
+              accepted_at_utc: null,
+              revoked_at_utc: null,
+            },
+          ],
+          rowCount: 1,
+        };
+      }
+      if (sql.includes("ORDER BY id ASC")) {
+        return {
+          rows: [
+            {
+              id: IDS.mem1,
+              organization_id: IDS.org1,
+              user_id: IDS.manager1,
+              org_role: "ORG_MANAGER",
+              status: "ACTIVE",
+              invited_email: null,
+              invitation_expires_at_utc: null,
+              accepted_at_utc: NOW.toISOString(),
+              revoked_at_utc: null,
+            },
+          ],
+          rowCount: 1,
+        };
+      }
+      if (sql.includes("WHERE id = $1::uuid") && sql.includes("FOR UPDATE")) {
+        return {
+          rows: [
+            {
+              id: IDS.mem1,
+              organization_id: IDS.org1,
+              user_id: IDS.manager1,
+              org_role: "ORG_MANAGER",
+              status: "REVOKED",
+              invited_email: null,
+              invitation_expires_at_utc: null,
+              accepted_at_utc: NOW.toISOString(),
+              revoked_at_utc: NOW.toISOString(),
+            },
+          ],
+          rowCount: 1,
+        };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    // 1. GET members with and without query params
+    mockState.routeActor = makeActor("owner1");
+    expect(
+      (
+        await listMembersGet(
+          new Request(`http://127.0.0.1:3000/api/v1/pro/organizations/${IDS.org1}/members`),
+          { params: Promise.resolve({ organizationId: IDS.org1 }) },
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await listMembersGet(
+          new Request(
+            `http://127.0.0.1:3000/api/v1/pro/organizations/${IDS.org1}/members?pagina=1&pageSize=10`,
+          ),
+          { params: Promise.resolve({ organizationId: IDS.org1 }) },
+        )
+      ).status,
+    ).toBe(200);
+
+    // 2. POST invite (201)
+    expect(
+      (
+        await inviteMemberPost(
+          new Request(`http://127.0.0.1:3000/api/v1/pro/organizations/${IDS.org1}/members/invite`, {
+            method: "POST",
+            headers: sameOriginHeaders,
+            body: JSON.stringify({ invitedEmail: "inv@test.oak.invalid", orgRole: "ORG_VIEWER" }),
+          }),
+          { params: Promise.resolve({ organizationId: IDS.org1 }) },
+        )
+      ).status,
+    ).toBe(201);
+
+    // 3. POST revoke (200)
+    expect(
+      (
+        await revokeMemberPost(
+          new Request(
+            `http://127.0.0.1:3000/api/v1/pro/organizations/${IDS.org1}/members/${IDS.mem1}/revoke`,
+            { method: "POST", headers: sameOriginHeaders },
+          ),
+          { params: Promise.resolve({ organizationId: IDS.org1, membershipId: IDS.mem1 }) },
+        )
+      ).status,
+    ).toBe(200);
+
+    // 4. POST reinvite (200)
+    expect(
+      (
+        await reinviteMemberPost(
+          new Request(
+            `http://127.0.0.1:3000/api/v1/pro/organizations/${IDS.org1}/members/${IDS.mem1}/reinvite`,
+            {
+              method: "POST",
+              headers: sameOriginHeaders,
+              body: JSON.stringify({ invitedEmail: "re@test.oak.invalid", orgRole: "ORG_VIEWER" }),
+            },
+          ),
+          { params: Promise.resolve({ organizationId: IDS.org1, membershipId: IDS.mem1 }) },
+        )
+      ).status,
+    ).toBe(200);
+
+    // 5. POST accept invitation (200)
+    mockState.routeActor = makeActor("athlete");
+    expect(
+      (
+        await acceptInvitePost(
+          new Request("http://127.0.0.1:3000/api/v1/pro/invitations/accept", {
+            method: "POST",
+            headers: sameOriginHeaders,
+            body: JSON.stringify({ token: syntheticInput }),
+          }),
+        )
+      ).status,
+    ).toBe(200);
+
+    // Remaining application & facade branches (request.text throw, invite 429, accept null timestamp, default nowUtc)
+    const unreadableReq = new Request("http://127.0.0.1:3000/api/v1/pro/invitations/accept", {
+      method: "POST",
+      headers: sameOriginHeaders,
+      body: "{}",
+    });
+    vi.spyOn(unreadableReq, "text").mockRejectedValueOnce(new Error("stream failure"));
+    expect(
+      (
+        await executeOrganizationRoute(unreadableReq, {
+          requireSameOrigin: true,
+          parseJsonBody: true,
+          successStatus: 200,
+          overrides: {
+            actor: makeActor("athlete"),
+            organizationRepository: makeMockRepo(),
+            appUrl: "http://127.0.0.1:3000",
+          },
+          run: (ctx, body) => acceptOrganizationInvitation(body, ctx),
+        })
+      ).status,
+    ).toBe(400);
+
+    const nullTsRepo = makeMockRepo({
+      acceptInvitation: vi.fn(async () => ({
+        id: IDS.mem1,
+        organizationId: IDS.org1,
+        userId: IDS.athlete,
+        orgRole: "ORG_VIEWER" as const,
+        status: "ACTIVE" as const,
+        invitedEmail: null,
+        invitationExpiresAtUtc: null,
+        acceptedAtUtc: null,
+        revokedAtUtc: null,
+      })),
+    });
+    const acceptedFallback = await acceptOrganizationInvitation(
+      { token: syntheticInput },
+      {
+        actor: makeActor("athlete"),
+        organizationRepository: nullTsRepo,
+        rateLimiter: createInMemoryRateLimiter(),
+        clientIp: "127.0.0.1",
+        correlationId: IDS.correlationId,
+      },
+    );
+    expect(acceptedFallback.acceptedAtUtc).toBeTruthy();
+
+    const tightLimiter = createInMemoryRateLimiter();
+    const simpleRepo = makeMockRepo();
+    for (let i = 0; i < 20; i += 1) {
+      await reinviteRevokedMember(
+        IDS.org1,
+        IDS.mem1,
+        { invitedEmail: "m@test.oak.invalid", orgRole: "ORG_VIEWER" },
+        {
+          actor: makeActor("owner1"),
+          organizationRepository: simpleRepo,
+          rateLimiter: tightLimiter,
+          correlationId: IDS.correlationId,
+        },
+      );
+    }
+    await expect(
+      inviteOrganizationMember(
+        IDS.org1,
+        { invitedEmail: "m@test.oak.invalid", orgRole: "ORG_VIEWER" },
+        {
+          actor: makeActor("owner1"),
+          organizationRepository: simpleRepo,
+          rateLimiter: tightLimiter,
+          correlationId: IDS.correlationId,
+        },
+      ),
+    ).rejects.toMatchObject({ httpStatus: 429 });
+
+    expect(
+      (
+        await revokeOrganizationMember(IDS.org1, IDS.mem1, {
+          actor: makeActor("owner1"),
+          organizationRepository: simpleRepo,
+          rateLimiter: createInMemoryRateLimiter(),
+          correlationId: IDS.correlationId,
+        })
+      ).status,
+    ).toBe("REVOKED");
+    expect(
+      await expireStaleInvitations({
+        organizationRepository: simpleRepo,
+        correlationId: IDS.correlationId,
+      }),
+    ).toEqual({ expiredCount: 2 });
   });
 });
