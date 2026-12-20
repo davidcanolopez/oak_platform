@@ -1,0 +1,42 @@
+# Comandos exactos ejecutados para P3-004 (feat/p3-004-favourites sobre a6f013b03592ff8527530a86b8e63445e4c243a2)
+
+git rev-parse origin/master HEAD
+# -> a6f013b03592ff8527530a86b8e63445e4c243a2
+git checkout -b feat/p3-004-favourites origin/master
+# -> exit 0
+
+corepack pnpm install --frozen-lockfile
+# -> exit 0 (Done in 2m 9.7s, packages +1070)
+
+corepack pnpm run test:contract
+# -> exit 0 [CONTRACT] PASS (11/11) -> reports/contract/fail-closed.json
+
+corepack pnpm run security:secrets
+# -> exit 0 [SECRET_SCAN] PASS (files=466, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH) -> reports/security/secret-scan.json
+
+corepack pnpm exec vitest run --project unit tests/unit/catalog-discovery.test.ts --coverage --coverage.include="src/modules/catalog/**" --coverage.include="src/shared/contracts/catalog.ts" --coverage.include="src/app/api/v1/catalog/**"
+# -> exit 0 (30/30 passed; All files: 99.71% Stmts | 97.61% Branch | 100% Funcs | 99.71% Lines)
+
+corepack pnpm run typecheck
+# -> exit 0 (reports/static/tsc.log)
+
+corepack pnpm run lint
+# -> exit 0 (eslint . --max-warnings=0 -> reports/static/eslint.json)
+
+corepack pnpm run format:check
+# -> exit 0 (All matched files use Prettier code style! -> reports/static/prettier.log)
+
+corepack pnpm run test:unit
+# -> exit 0 (Test Files 15 passed (15), Tests 173 passed (173) -> reports/unit/junit.xml)
+
+corepack pnpm run build
+# -> exit 0 (Next.js 16.4.6 Turbopack; routes /api/v1/catalog/favourites and /api/v1/catalog/favourites/[eventId] dynamic)
+
+corepack pnpm run security:sast
+# -> exit 0 [SAST] PASS (6/6, ESLint exit=0 files=159 errors=0 warnings=0) -> reports/security/sast-fail-closed.json
+
+corepack pnpm run test:integration
+# -> exit 1 (Windows local contention: 6 concurrent PGlite WASM startups hit hookTimeout/testTimeout 30000ms)
+
+corepack pnpm exec vitest run --project integration --no-file-parallelism --reporter=default --reporter=junit --outputFile=reports/integration/junit.xml
+# -> exit 0 (Test Files 6 passed (6), Tests 40 passed (40), Duration 106.37s -> reports/integration/junit.xml)

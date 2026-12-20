@@ -5,8 +5,11 @@ import { seedDeterministicDataset } from "../../scripts/db/seed";
 import { listMigrationFiles } from "../../scripts/db/with-ephemeral-pg";
 import {
   createPgCatalogRepository,
+  executeAddFavouriteRoute,
   executeCatalogEventDetailRoute,
   executeCatalogSearchRoute,
+  executeListFavouritesRoute,
+  executeRemoveFavouriteRoute,
   resetCatalogRateLimiterForTests,
 } from "@/modules/catalog";
 import {
@@ -16,6 +19,8 @@ import {
   type ActorContext,
 } from "@/modules/identity";
 import {
+  FavouriteListResponseSchema,
+  FavouriteToggleResponseSchema,
   PublicCatalogSearchResponseSchema,
   PublicEventDetailSchema,
   type PublicCatalogSearchResponse,
@@ -1069,5 +1074,378 @@ describe("P3-003 Integration: PGlite FORCE RLS public event detail (UC-CAT-02)",
         });
       }
     }
+  });
+});
+
+describe("P3-004 Integration: PGlite FORCE RLS idempotent favourites (UC-CAT-03..05)", () => {
+  const APP_URL = "http://127.0.0.1:3000";
+  const FAV_USER_A = "29000000-0000-4000-8000-000000000101";
+  const FAV_USER_B = "29000000-0000-4000-8000-000000000102";
+  const FAV_ORG_SUSP_OWNER = "29000000-0000-4000-8000-000000000091";
+  const FAV_CORR_ID = "b9000000-0000-4000-8000-000000000004";
+  const MISSING_EVENT_ID = "49999999-0000-4000-8000-000000000999";
+
+  const makeActor = (userId: string, platformRole: "ATHLETE" | "ADMIN" = "ATHLETE"): ActorContext =>
+    buildAuthenticatedActorContext({
+      userId,
+      platformRole,
+      mfaVerified: platformRole === "ADMIN",
+      lastAuthAtUtc: REFERENCE_NOW.toISOString(),
+      activeOrganizations: [],
+      nowUtc: REFERENCE_NOW,
+    });
+
+  const makeFavReq = (
+    method: "GET" | "PUT" | "DELETE",
+    urlPath: string,
+    extraHeaders?: Record<string, string>,
+    body?: string,
+  ) =>
+    new Request(`${APP_URL}${urlPath}`, {
+      method,
+      headers: {
+        ...(method === "GET" ? {} : { origin: APP_URL, "sec-fetch-site": "same-origin" }),
+        "x-correlation-id": FAV_CORR_ID,
+        ...extraHeaders,
+      },
+      ...(body !== undefined ? { body } : {}),
+    });
+
+  beforeAll(async () => {
+    await withSystemBypassTx(
+      {
+        scope: "MIGRATION_OR_SEED",
+        correlationId: FAV_CORR_ID,
+        reason: "Seed isolated synthetic athletes A and B for P3-004 favourites integration tests",
+      },
+      async (tx) => {
+        await tx.query(
+          `INSERT INTO public.users (id, email, platform_role)
+           VALUES
+             ($1, 'fav-atleta-a@oak-demo.invalid', 'ATHLETE'),
+             ($2, 'fav-atleta-b@oak-demo.invalid', 'ATHLETE')
+           ON CONFLICT (id) DO NOTHING`,
+          [FAV_USER_A, FAV_USER_B],
+        );
+        await tx.query(`DELETE FROM public.favourites WHERE user_id IN ($1, $2)`, [
+          FAV_USER_A,
+          FAV_USER_B,
+        ]);
+      },
+      sharedExecutor!,
+    );
+  });
+
+  async function countFavRows(userId: string, eventId?: string): Promise<number> {
+    let count = 0;
+    await withSystemBypassTx(
+      {
+        scope: "MIGRATION_OR_SEED",
+        correlationId: FAV_CORR_ID,
+        reason: "Verify exact persisted row count in public.favourites",
+      },
+      async (tx) => {
+        const res = eventId
+          ? await tx.query<{ cnt: string }>(
+              `SELECT COUNT(*)::text AS cnt FROM public.favourites WHERE user_id = $1::uuid AND event_id = $2::uuid`,
+              [userId, eventId],
+            )
+          : await tx.query<{ cnt: string }>(
+              `SELECT COUNT(*)::text AS cnt FROM public.favourites WHERE user_id = $1::uuid`,
+              [userId],
+            );
+        count = Number(res.rows[0]?.cnt ?? 0);
+      },
+      sharedExecutor!,
+    );
+    return count;
+  }
+
+  it("enforces idempotent PUT (sequential & concurrent), RBAC, CSRF and 404 anti-enumeration", async () => {
+    vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const repo = createPgCatalogRepository(sharedExecutor!);
+    const rateLimiter = createInMemoryRateLimiter();
+    const userA = makeActor(FAV_USER_A);
+
+    const anonRes = await executeAddFavouriteRoute(
+      makeFavReq("PUT", `/api/v1/catalog/favourites/${SEED_IDS.event1PuentesViejas}`),
+      SEED_IDS.event1PuentesViejas,
+      { catalogRepository: repo, rateLimiter, appUrl: APP_URL, appEnv: "test" },
+    );
+    expect(anonRes.status).toBe(401);
+
+    const adminRes = await executeAddFavouriteRoute(
+      makeFavReq("PUT", `/api/v1/catalog/favourites/${SEED_IDS.event1PuentesViejas}`),
+      SEED_IDS.event1PuentesViejas,
+      {
+        actor: makeActor(SEED_IDS.adminMfa, "ADMIN"),
+        catalogRepository: repo,
+        rateLimiter,
+        appUrl: APP_URL,
+        appEnv: "test",
+      },
+    );
+    expect(adminRes.status).toBe(403);
+
+    const csrfRes = await executeAddFavouriteRoute(
+      makeFavReq("PUT", `/api/v1/catalog/favourites/${SEED_IDS.event1PuentesViejas}`, {
+        origin: "https://evil.invalid",
+        "sec-fetch-site": "cross-site",
+      }),
+      SEED_IDS.event1PuentesViejas,
+      { actor: userA, catalogRepository: repo, rateLimiter, appUrl: APP_URL, appEnv: "test" },
+    );
+    expect(csrfRes.status).toBe(403);
+    expect(await countFavRows(FAV_USER_A, SEED_IDS.event1PuentesViejas)).toBe(0);
+
+    const spoofRes = await executeAddFavouriteRoute(
+      makeFavReq(
+        "PUT",
+        `/api/v1/catalog/favourites/${SEED_IDS.event1PuentesViejas}?user_id=${FAV_USER_B}`,
+        { "content-type": "application/json" },
+        JSON.stringify({ userId: FAV_USER_B, user_id: FAV_USER_B }),
+      ),
+      SEED_IDS.event1PuentesViejas,
+      { actor: userA, catalogRepository: repo, rateLimiter, appUrl: APP_URL, appEnv: "test" },
+    );
+    expect(spoofRes.status).toBe(200);
+    expect(FavouriteToggleResponseSchema.parse(spoofRes.body)).toEqual({
+      eventId: SEED_IDS.event1PuentesViejas,
+      isFavourite: true,
+    });
+    expect(await countFavRows(FAV_USER_A, SEED_IDS.event1PuentesViejas)).toBe(1);
+    expect(await countFavRows(FAV_USER_B, SEED_IDS.event1PuentesViejas)).toBe(0);
+
+    const concurrent = await Promise.all([
+      executeAddFavouriteRoute(
+        makeFavReq("PUT", `/api/v1/catalog/favourites/${SEED_IDS.event1PuentesViejas}`),
+        SEED_IDS.event1PuentesViejas,
+        { actor: userA, catalogRepository: repo, rateLimiter, appUrl: APP_URL, appEnv: "test" },
+      ),
+      executeAddFavouriteRoute(
+        makeFavReq("PUT", `/api/v1/catalog/favourites/${SEED_IDS.event1PuentesViejas}`),
+        SEED_IDS.event1PuentesViejas,
+        { actor: userA, catalogRepository: repo, rateLimiter, appUrl: APP_URL, appEnv: "test" },
+      ),
+    ]);
+    for (const res of concurrent) {
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ eventId: SEED_IDS.event1PuentesViejas, isFavourite: true });
+      expect(res.headers["Cache-Control"]).toBe("private, no-store");
+      expect(res.headers.Vary).toBe("Cookie");
+    }
+    expect(await countFavRows(FAV_USER_A, SEED_IDS.event1PuentesViejas)).toBe(1);
+
+    const ownerRes = await executeAddFavouriteRoute(
+      makeFavReq("PUT", `/api/v1/catalog/favourites/${SEED_IDS.event2Najarra}`),
+      SEED_IDS.event2Najarra,
+      {
+        actor: makeActor(SEED_IDS.org1Owner),
+        catalogRepository: repo,
+        rateLimiter,
+        appUrl: APP_URL,
+        appEnv: "test",
+      },
+    );
+    expect(ownerRes.status).toBe(200);
+    expect(await countFavRows(SEED_IDS.org1Owner, SEED_IDS.event2Najarra)).toBe(1);
+
+    const hiddenTargets: Array<[ActorContext, string]> = [
+      [userA, "not-a-uuid"],
+      [userA, MISSING_EVENT_ID],
+      [userA, SEED_IDS.event4Draft],
+      [makeActor(SEED_IDS.org1Owner), SEED_IDS.event4Draft],
+      [userA, SEED_IDS.event11Closed],
+      [userA, SEED_IDS.event5Cancelled],
+      [userA, SEED_IDS.event6Completed],
+      [userA, EXTRA_IDS.eventSuspendedOrg],
+      [makeActor(FAV_ORG_SUSP_OWNER), EXTRA_IDS.eventSuspendedOrg],
+    ];
+    for (const [actor, targetId] of hiddenTargets) {
+      const res = await executeAddFavouriteRoute(
+        makeFavReq("PUT", `/api/v1/catalog/favourites/${targetId}`),
+        targetId,
+        { actor, catalogRepository: repo, rateLimiter, appUrl: APP_URL, appEnv: "test" },
+      );
+      expect(res.status, `expected 404 for ${targetId}`).toBe(404);
+      expect(res.body).toMatchObject({
+        code: "NOT_FOUND",
+        httpStatus: 404,
+        messageKey: "oak.errors.resource.notFound",
+      });
+    }
+    expect(await countFavRows(FAV_USER_A)).toBe(1);
+  });
+
+  it("lists favourites in deterministic order respecting PUBLIC_NON_DRAFT and isolates A vs B", async () => {
+    vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const repo = createPgCatalogRepository(sharedExecutor!);
+    const rateLimiter = createInMemoryRateLimiter();
+    const userA = makeActor(FAV_USER_A);
+    const userB = makeActor(FAV_USER_B);
+
+    await withSystemBypassTx(
+      {
+        scope: "MIGRATION_OR_SEED",
+        correlationId: FAV_CORR_ID,
+        reason:
+          "Seed deterministic timestamps for favourite ordering, PUBLIC_NON_DRAFT and isolation",
+      },
+      async (tx) => {
+        await tx.query(`DELETE FROM public.favourites WHERE user_id IN ($1, $2)`, [
+          FAV_USER_A,
+          FAV_USER_B,
+        ]);
+        await tx.query(
+          `INSERT INTO public.favourites (user_id, event_id, created_at_utc) VALUES
+             ($1, $3, '2026-12-20T10:00:00Z'),
+             ($1, $4, '2026-12-20T10:00:00Z'),
+             ($1, $5, '2026-12-20T11:00:00Z'),
+             ($1, $6, '2026-12-20T12:00:00Z'),
+             ($1, $7, '2026-12-20T13:00:00Z'),
+             ($1, $8, '2026-12-20T14:00:00Z'),
+             ($2, $9, '2026-12-20T15:00:00Z')`,
+          [
+            FAV_USER_A,
+            FAV_USER_B,
+            SEED_IDS.event2Najarra, // 2027-05-09 (same created_at as event1, later start)
+            SEED_IDS.event1PuentesViejas, // 2027-04-18 (same created_at as event2, earlier start)
+            SEED_IDS.event11Closed, // CLOSED (published_at_utc NOT NULL -> visible)
+            SEED_IDS.event5Cancelled, // CANCELLED (published_at_utc NOT NULL -> visible)
+            SEED_IDS.event4Draft, // DRAFT -> MUST BE HIDDEN
+            EXTRA_IDS.eventSuspendedOrg, // SUSPENDED org -> MUST BE HIDDEN
+            SEED_IDS.event8HenaresFree, // Athlete B only
+          ],
+        );
+      },
+      sharedExecutor!,
+    );
+
+    const page1Res = await executeListFavouritesRoute(
+      makeFavReq("GET", "/api/v1/catalog/favourites?pagina=1&pageSize=2"),
+      { actor: userA, catalogRepository: repo, rateLimiter, nowUtc: REFERENCE_NOW },
+    );
+    expect(page1Res.status).toBe(200);
+    expect(page1Res.headers["Cache-Control"]).toBe("private, no-store");
+    expect(page1Res.headers.Vary).toBe("Cookie");
+    expect(page1Res.headers["x-correlation-id"]).toBe(FAV_CORR_ID);
+    expect(page1Res.headers["x-oak-correlation-id"]).toBe(FAV_CORR_ID);
+    const page1 = FavouriteListResponseSchema.parse(page1Res.body);
+    expect(page1.totalItems).toBe(4);
+    expect(page1.totalPages).toBe(2);
+    expect(page1.items.map((item) => item.id)).toEqual([
+      SEED_IDS.event5Cancelled,
+      SEED_IDS.event11Closed,
+    ]);
+    expect(page1.items.every((item) => item.isFavourite)).toBe(true);
+
+    const page2Res = await executeListFavouritesRoute(
+      makeFavReq("GET", "/api/v1/catalog/favourites?pagina=2&pageSize=2"),
+      { actor: userA, catalogRepository: repo, rateLimiter, nowUtc: REFERENCE_NOW },
+    );
+    const page2 = FavouriteListResponseSchema.parse(page2Res.body);
+    expect(page2.items.map((item) => item.id)).toEqual([
+      SEED_IDS.event1PuentesViejas,
+      SEED_IDS.event2Najarra,
+    ]);
+    expect(page2.items.every((item) => item.isFavourite)).toBe(true);
+
+    const serialized = JSON.stringify([page1, page2]);
+    assertNoBannedMockData(serialized);
+    for (const secret of [
+      "internalNotes",
+      "privateOpsContactEmail",
+      "privateOpsPhone",
+      "commercialNotes",
+      "SECRET_INTERNAL_NOTE_XYZ",
+      "ops-secret@oak-demo.invalid",
+      "COMMERCIAL_SECRET_ABC",
+      SEED_IDS.event4Draft,
+      EXTRA_IDS.eventSuspendedOrg,
+      SEED_IDS.event8HenaresFree,
+    ]) {
+      expect(serialized).not.toContain(secret);
+    }
+
+    const userBRes = await executeListFavouritesRoute(
+      makeFavReq("GET", "/api/v1/catalog/favourites"),
+      { actor: userB, catalogRepository: repo, rateLimiter, nowUtc: REFERENCE_NOW },
+    );
+    const userBList = FavouriteListResponseSchema.parse(userBRes.body);
+    expect(userBList.items.map((item) => item.id)).toEqual([SEED_IDS.event8HenaresFree]);
+
+    const invalidPageSize = await executeListFavouritesRoute(
+      makeFavReq("GET", "/api/v1/catalog/favourites?pageSize=25"),
+      { actor: userA, catalogRepository: repo, rateLimiter, nowUtc: REFERENCE_NOW },
+    );
+    expect(invalidPageSize.status).toBe(422);
+
+    const spoofQuery = await executeListFavouritesRoute(
+      makeFavReq("GET", `/api/v1/catalog/favourites?user_id=${FAV_USER_B}`),
+      { actor: userA, catalogRepository: repo, rateLimiter, nowUtc: REFERENCE_NOW },
+    );
+    expect(spoofQuery.status).toBe(422);
+
+    const adminGet = await executeListFavouritesRoute(
+      makeFavReq("GET", "/api/v1/catalog/favourites"),
+      {
+        actor: makeActor(SEED_IDS.adminMfa, "ADMIN"),
+        catalogRepository: repo,
+        rateLimiter,
+        nowUtc: REFERENCE_NOW,
+      },
+    );
+    expect(adminGet.status).toBe(403);
+  });
+
+  it("enforces idempotent DELETE, safe malformed UUID rejection, CSRF and cross-athlete isolation", async () => {
+    vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const repo = createPgCatalogRepository(sharedExecutor!);
+    const rateLimiter = createInMemoryRateLimiter();
+    const userA = makeActor(FAV_USER_A);
+
+    const csrfDel = await executeRemoveFavouriteRoute(
+      makeFavReq("DELETE", `/api/v1/catalog/favourites/${SEED_IDS.event8HenaresFree}`, {
+        origin: "https://evil.invalid",
+      }),
+      SEED_IDS.event8HenaresFree,
+      { actor: userA, catalogRepository: repo, rateLimiter, appUrl: APP_URL, appEnv: "test" },
+    );
+    expect(csrfDel.status).toBe(403);
+    expect(await countFavRows(FAV_USER_B, SEED_IDS.event8HenaresFree)).toBe(1);
+
+    const crossDelete = await executeRemoveFavouriteRoute(
+      makeFavReq("DELETE", `/api/v1/catalog/favourites/${SEED_IDS.event8HenaresFree}`),
+      SEED_IDS.event8HenaresFree,
+      { actor: userA, catalogRepository: repo, rateLimiter, appUrl: APP_URL, appEnv: "test" },
+    );
+    expect(crossDelete.status).toBe(200);
+    expect(crossDelete.body).toEqual({ eventId: SEED_IDS.event8HenaresFree, isFavourite: false });
+    expect(await countFavRows(FAV_USER_B, SEED_IDS.event8HenaresFree)).toBe(1);
+
+    const delOwn = await executeRemoveFavouriteRoute(
+      makeFavReq("DELETE", `/api/v1/catalog/favourites/${SEED_IDS.event1PuentesViejas}`),
+      SEED_IDS.event1PuentesViejas,
+      { actor: userA, catalogRepository: repo, rateLimiter, appUrl: APP_URL, appEnv: "test" },
+    );
+    expect(delOwn.status).toBe(200);
+    expect(delOwn.body).toEqual({ eventId: SEED_IDS.event1PuentesViejas, isFavourite: false });
+    expect(await countFavRows(FAV_USER_A, SEED_IDS.event1PuentesViejas)).toBe(0);
+
+    const delAgain = await executeRemoveFavouriteRoute(
+      makeFavReq("DELETE", `/api/v1/catalog/favourites/${SEED_IDS.event1PuentesViejas}`),
+      SEED_IDS.event1PuentesViejas,
+      { actor: userA, catalogRepository: repo, rateLimiter, appUrl: APP_URL, appEnv: "test" },
+    );
+    expect(delAgain.status).toBe(200);
+    expect(delAgain.body).toEqual({ eventId: SEED_IDS.event1PuentesViejas, isFavourite: false });
+
+    const malformed = await executeRemoveFavouriteRoute(
+      makeFavReq("DELETE", "/api/v1/catalog/favourites/not-a-uuid"),
+      "not-a-uuid",
+      { actor: userA, catalogRepository: repo, rateLimiter, appUrl: APP_URL, appEnv: "test" },
+    );
+    expect(malformed.status).toBe(422);
+    expect(malformed.body).toMatchObject({ code: "VALIDATION_ERROR", httpStatus: 422 });
   });
 });

@@ -11,6 +11,7 @@ import { MEMBERSHIP_STATUSES } from "../../src/modules/organization/domain/membe
 import {
   CATALOG_ALLOWED_QUERY_PARAMS,
   CATALOG_DISTANCE_BUCKETS,
+  CATALOG_FAVOURITES_ALLOWED_QUERY_PARAMS,
   CATALOG_MAX_DISTANCE_KM,
   CATALOG_MIN_DISTANCE_KM,
   CATALOG_QUERY_MAX_LENGTH,
@@ -38,6 +39,10 @@ import {
 import {
   EventMediaDtoSchema,
   EventSlugPathParamSchema,
+  FavouriteEventIdPathParamSchema,
+  FavouriteListQuerySchema,
+  FavouriteListResponseSchema,
+  FavouriteToggleResponseSchema,
   PublicCatalogPaginationQuerySchema,
   PublicCatalogSearchQuerySchema,
   PublicCatalogSearchResponseSchema,
@@ -138,6 +143,17 @@ interface OpenApiDocument {
         readonly required?: readonly string[];
       };
       readonly EventMediaDto?: {
+        readonly required?: readonly string[];
+      };
+      readonly FavouriteListResponse?: {
+        readonly required?: readonly string[];
+        readonly properties?: {
+          readonly items?: { readonly maxItems?: number };
+          readonly pagina?: { readonly minimum?: number };
+          readonly pageSize?: { readonly minimum?: number; readonly maximum?: number };
+        };
+      };
+      readonly FavouriteToggleResponse?: {
         readonly required?: readonly string[];
       };
       readonly SafeInternalReturnTo?: {
@@ -770,7 +786,134 @@ export function evaluateContractChecks(): ContractReportPayload {
         );
       }
 
-      return "Catalog Zod contracts, 12 searchPublicEvents params, PublicEventDetail (20 fields + org/modality/priceTier/slug), 55 Madrid municipalities, enums, bounds and OpenAPI examples match oak-api.v1.json 1:1.";
+      const listFavOp = operations.find((item) => item.op.operationId === "listMyFavourites");
+      const addFavOp = operations.find((item) => item.op.operationId === "addFavourite");
+      const removeFavOp = operations.find((item) => item.op.operationId === "removeFavourite");
+      assert.ok(listFavOp, "listMyFavourites operation missing in oak-api.v1.json.");
+      assert.ok(addFavOp, "addFavourite operation missing in oak-api.v1.json.");
+      assert.ok(removeFavOp, "removeFavourite operation missing in oak-api.v1.json.");
+      assert.deepEqual(Object.keys(listFavOp.op.responses ?? {}).sort(), [
+        "200",
+        "401",
+        "403",
+        "422",
+        "429",
+      ]);
+      assert.deepEqual(Object.keys(addFavOp.op.responses ?? {}).sort(), [
+        "200",
+        "401",
+        "403",
+        "404",
+        "429",
+      ]);
+      assert.deepEqual(Object.keys(removeFavOp.op.responses ?? {}).sort(), [
+        "200",
+        "401",
+        "403",
+        "429",
+      ]);
+      assert.equal(listFavOp.op["x-oak-slo"]?.rateLimitPolicy, "athlete-read-60rpm");
+      assert.equal(addFavOp.op["x-oak-slo"]?.rateLimitPolicy, "athlete-write-30rpm");
+      assert.equal(removeFavOp.op["x-oak-slo"]?.rateLimitPolicy, "athlete-write-30rpm");
+      for (const favOp of [listFavOp, addFavOp, removeFavOp]) {
+        assert.deepEqual(favOp.op["x-oak-rbac"]?.allowedRoles, [
+          "ATHLETE",
+          "ORG_OWNER",
+          "ORG_MANAGER",
+          "ORG_VIEWER",
+        ]);
+        assert.deepEqual(favOp.op["x-oak-rbac"]?.deniedRoles, ["ANONYMOUS", "ADMIN"]);
+      }
+
+      const favQueryParams: string[] = [];
+      for (const paramRef of listFavOp.op.parameters ?? []) {
+        const refPrefix = "#/components/parameters/";
+        const refName = paramRef.$ref?.startsWith(refPrefix)
+          ? paramRef.$ref.slice(refPrefix.length)
+          : null;
+        const resolved = refName ? paramComponents.get(refName) : paramRef;
+        if (resolved?.in === "query" && resolved.name) {
+          favQueryParams.push(resolved.name);
+        }
+      }
+      assert.deepEqual(
+        favQueryParams.sort(),
+        [...CATALOG_FAVOURITES_ALLOWED_QUERY_PARAMS].sort(),
+        "listMyFavourites query parameters drifted from oak-api.v1.json.",
+      );
+
+      const favListSchemaDoc = apiDoc.components?.schemas?.FavouriteListResponse;
+      assert.ok(favListSchemaDoc, "FavouriteListResponse schema missing in oak-api.v1.json.");
+      assert.deepEqual(
+        [...(favListSchemaDoc.required ?? [])].sort(),
+        Object.keys(FavouriteListResponseSchema.shape).sort(),
+      );
+      assert.equal(favListSchemaDoc.properties?.items?.maxItems, MAX_CATALOG_PAGE_SIZE);
+      assert.equal(favListSchemaDoc.properties?.pagina?.minimum, 1);
+      assert.equal(favListSchemaDoc.properties?.pageSize?.minimum, 1);
+      assert.equal(favListSchemaDoc.properties?.pageSize?.maximum, MAX_CATALOG_PAGE_SIZE);
+
+      const favToggleSchemaDoc = apiDoc.components?.schemas?.FavouriteToggleResponse;
+      assert.ok(favToggleSchemaDoc, "FavouriteToggleResponse schema missing in oak-api.v1.json.");
+      assert.deepEqual(
+        [...(favToggleSchemaDoc.required ?? [])].sort(),
+        Object.keys(FavouriteToggleResponseSchema.shape).sort(),
+      );
+
+      const exampleSummary = (responseSchemaDoc.example as { items: Record<string, unknown>[] })
+        .items[0];
+      assert.ok(exampleSummary, "Missing PublicEventSummary item in search response example.");
+      assert.equal(
+        FavouriteListResponseSchema.safeParse({
+          items: [{ ...exampleSummary, isFavourite: true }],
+          pagina: 1,
+          pageSize: 12,
+          totalItems: 1,
+          totalPages: 1,
+        }).success,
+        true,
+      );
+      assert.equal(
+        FavouriteListResponseSchema.safeParse({
+          items: [],
+          pagina: 1,
+          pageSize: 25,
+          totalItems: 0,
+          totalPages: 0,
+        }).success,
+        false,
+      );
+      assert.equal(
+        FavouriteToggleResponseSchema.safeParse({
+          eventId: "40000000-0000-4000-8000-000000000001",
+          isFavourite: true,
+        }).success,
+        true,
+      );
+      assert.equal(
+        FavouriteToggleResponseSchema.safeParse({
+          eventId: "not-a-uuid",
+          isFavourite: true,
+        }).success,
+        false,
+      );
+      assert.equal(
+        FavouriteToggleResponseSchema.safeParse({
+          eventId: "40000000-0000-4000-8000-000000000001",
+          isFavourite: true,
+          userId: "20000000-0000-4000-8000-000000000001",
+        }).success,
+        false,
+      );
+      assert.equal(FavouriteListQuerySchema.safeParse({ user_id: "spoof" }).success, false);
+      assert.equal(FavouriteListQuerySchema.safeParse({ pageSize: "25" }).success, false);
+      assert.equal(
+        FavouriteEventIdPathParamSchema.safeParse("40000000-0000-4000-8000-000000000001").success,
+        true,
+      );
+      assert.equal(FavouriteEventIdPathParamSchema.safeParse("invalid-id").success, false);
+
+      return "Catalog Zod contracts, 12 searchPublicEvents params, PublicEventDetail, FavouriteListResponse/FavouriteToggleResponse (UC-CAT-03..05), 55 Madrid municipalities, enums, bounds and OpenAPI examples match oak-api.v1.json 1:1.";
     }),
     runCheck("synthetic_dataset_contract", "P0-009", () => {
       const validated = validateSyntheticDataset(seedData);

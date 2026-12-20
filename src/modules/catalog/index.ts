@@ -5,6 +5,8 @@ import {
   resolveCorrelationId,
 } from "@/modules/audit-observability";
 import {
+  assertNonAdminActor,
+  assertSameOriginMutation,
   createAnonymousActorContext,
   extractClientIp,
   getActorContextFromRequest,
@@ -15,10 +17,15 @@ import {
   type IdentityRuntimeOverrides,
 } from "@/modules/identity";
 import { createOakErrorEnvelope, toOakErrorEnvelope } from "@/shared/contracts/http-errors";
+import { getPublicEnv } from "@/shared/public-env";
+import { addFavourite } from "./application/add-favourite";
 import { getPublicEventDetail } from "./application/get-public-event-detail";
+import { listMyFavourites } from "./application/list-my-favourites";
+import { removeFavourite } from "./application/remove-favourite";
 import { searchPublishedEvents } from "./application/search-published-events";
 import {
   CATALOG_ALLOWED_QUERY_PARAMS,
+  CATALOG_FAVOURITES_ALLOWED_QUERY_PARAMS,
   MAX_CATALOG_PAGE,
   MAX_CATALOG_PAGE_SIZE,
 } from "./domain/catalog";
@@ -28,6 +35,8 @@ import {
   type CatalogFieldError,
 } from "./domain/catalog-errors";
 import {
+  assertAthleteReadRateLimit,
+  assertAthleteWriteRateLimit,
   assertPublicCatalogSearchRateLimit,
   getDefaultCatalogRateLimiter,
 } from "./infrastructure/catalog-rate-limiter";
@@ -42,6 +51,7 @@ export {
   CATALOG_DATE_RANGE_INVERTED_ISSUE,
   CATALOG_DISTANCE_BUCKETS,
   CATALOG_DISTANCE_RANGE_INVERTED_ISSUE,
+  CATALOG_FAVOURITES_ALLOWED_QUERY_PARAMS,
   CATALOG_MAX_DISTANCE_KM,
   CATALOG_MIN_DISTANCE_KM,
   CATALOG_QUERY_MAX_LENGTH,
@@ -85,6 +95,7 @@ export {
   type CatalogAllowedQueryParam,
   type CatalogAppliedFiltersState,
   type CatalogDistanceBucket,
+  type CatalogFavouritesAllowedQueryParam,
   type CatalogSortOrder,
   type Discipline,
   type DistanceBucketBoundsMeters,
@@ -107,15 +118,23 @@ export {
   type CatalogDomainErrorOptions,
   type CatalogFieldError,
 } from "./domain/catalog-errors";
+export { addFavourite, type MutateFavouriteDependencies } from "./application/add-favourite";
 export {
   getPublicEventDetail,
   type GetPublicEventDetailDependencies,
 } from "./application/get-public-event-detail";
 export {
+  listMyFavourites,
+  type ListMyFavouritesDependencies,
+} from "./application/list-my-favourites";
+export { removeFavourite } from "./application/remove-favourite";
+export {
   searchPublishedEvents,
   type SearchPublishedEventsDependencies,
 } from "./application/search-published-events";
 export {
+  assertAthleteReadRateLimit,
+  assertAthleteWriteRateLimit,
   assertPublicCatalogSearchRateLimit,
   CATALOG_RATE_LIMIT_POLICIES,
   getDefaultCatalogRateLimiter,
@@ -123,12 +142,16 @@ export {
 } from "./infrastructure/catalog-rate-limiter";
 export {
   createPgCatalogRepository,
+  type AddFavouriteRepoResult,
   type CatalogRepository,
   type CatalogRepositoryActor,
   type CatalogSearchFilters,
   type GetPublicEventDetailRepoInput,
+  type ListMyFavouritesRepoInput,
   type ListPublishedEventsRepoInput,
+  type MutateFavouriteRepoInput,
   type PublishedEventsPage,
+  type RemoveFavouriteRepoResult,
 } from "./infrastructure/catalog-repository";
 
 export interface CatalogRuntimeOverrides {
@@ -136,6 +159,8 @@ export interface CatalogRuntimeOverrides {
   readonly identityOverrides?: IdentityRuntimeOverrides;
   readonly catalogRepository?: CatalogRepository;
   readonly rateLimiter?: AuthRateLimiter;
+  readonly appUrl?: string;
+  readonly appEnv?: string;
   readonly nowUtc?: Date;
 }
 
@@ -181,6 +206,7 @@ async function resolveOptionalActor(
 }
 
 const ALLOWED_QUERY_PARAMS_SET = new Set<string>(CATALOG_ALLOWED_QUERY_PARAMS);
+const ALLOWED_FAVOURITE_QUERY_PARAMS_SET = new Set<string>(CATALOG_FAVOURITES_ALLOWED_QUERY_PARAMS);
 
 function buildDuplicateParamError(key: string): CatalogFieldError {
   if (key === "pageSize") {
@@ -207,7 +233,10 @@ function buildDuplicateParamError(key: string): CatalogFieldError {
   };
 }
 
-export function extractCatalogSearchQuery(url: URL): Record<string, string> {
+function extractAllowedQueryParams(
+  url: URL,
+  allowedParams: ReadonlySet<string>,
+): Record<string, string> {
   const fieldErrors: CatalogFieldError[] = [];
   const entries: Array<[string, string]> = [];
   const seenKeys = new Set<string>();
@@ -219,7 +248,7 @@ export function extractCatalogSearchQuery(url: URL): Record<string, string> {
     }
     seenKeys.add(key);
 
-    if (!ALLOWED_QUERY_PARAMS_SET.has(key)) {
+    if (!allowedParams.has(key)) {
       hasUnknownParam = true;
       continue;
     }
@@ -248,8 +277,16 @@ export function extractCatalogSearchQuery(url: URL): Record<string, string> {
   return Object.fromEntries(entries);
 }
 
+export function extractCatalogSearchQuery(url: URL): Record<string, string> {
+  return extractAllowedQueryParams(url, ALLOWED_QUERY_PARAMS_SET);
+}
+
 export function extractCatalogPaginationQuery(url: URL): Record<string, string> {
-  return extractCatalogSearchQuery(url);
+  return extractAllowedQueryParams(url, ALLOWED_QUERY_PARAMS_SET);
+}
+
+export function extractFavouriteListQuery(url: URL): Record<string, string> {
+  return extractAllowedQueryParams(url, ALLOWED_FAVOURITE_QUERY_PARAMS_SET);
 }
 
 function mapCatalogError(
@@ -285,6 +322,37 @@ function buildBaseHeaders(correlationId: string): Record<string, string> {
     [CORRELATION_ID_HEADER]: correlationId,
     [CORRELATION_ID_ALIAS_HEADER]: correlationId,
   };
+}
+
+function buildPrivateBaseHeaders(correlationId: string): Record<string, string> {
+  return {
+    ...buildBaseHeaders(correlationId),
+    "Cache-Control": "private, no-store",
+  };
+}
+
+async function resolveRequiredActor(
+  request: Request,
+  overrides?: CatalogRuntimeOverrides,
+): Promise<ActorContext> {
+  if (overrides?.actor) {
+    return overrides.actor;
+  }
+  if (!overrides?.identityOverrides && !hasSupabaseAuthCookie(request.headers.get("cookie"))) {
+    return createAnonymousActorContext();
+  }
+  return getActorContextFromRequest(request, overrides?.identityOverrides);
+}
+
+function resolveFavouriteRateLimitKey(
+  prefix: "fav-read" | "fav-write",
+  actor: ActorContext,
+  clientIp: string,
+): string {
+  if (actor.authenticated && actor.userId) {
+    return hashRateLimitIdentifier(`${prefix}:${actor.userId}`);
+  }
+  return hashRateLimitIdentifier(`${prefix}-ip:${clientIp}`);
 }
 
 function buildErrorResult(
@@ -391,6 +459,132 @@ export async function executeCatalogEventDetailRoute(
         ...baseHeaders,
         "Cache-Control": actor.authenticated ? "private, no-store" : "no-store",
       },
+    };
+  } catch (error) {
+    return buildErrorResult(error, correlationId, baseHeaders);
+  }
+}
+
+export async function executeListFavouritesRoute(
+  request: Request,
+  overrides?: CatalogRuntimeOverrides,
+): Promise<CatalogRouteResult> {
+  const correlationId = resolveCorrelationId(request.headers);
+  const baseHeaders = buildPrivateBaseHeaders(correlationId);
+
+  try {
+    const actor = await resolveRequiredActor(request, overrides);
+    const rateLimiter = overrides?.rateLimiter ?? getDefaultCatalogRateLimiter();
+    const clientIp = extractClientIp(request.headers);
+    assertAthleteReadRateLimit(
+      rateLimiter,
+      resolveFavouriteRateLimitKey("fav-read", actor, clientIp),
+    );
+    const authenticatedActor = assertNonAdminActor(actor);
+
+    const rawQuery = extractFavouriteListQuery(new URL(request.url));
+    const catalogRepository = overrides?.catalogRepository ?? createPgCatalogRepository();
+    const nowUtc = overrides?.nowUtc ?? new Date();
+
+    const responseBody = await listMyFavourites(rawQuery, {
+      actor: authenticatedActor,
+      catalogRepository,
+      rateLimiter,
+      correlationId,
+      nowUtc,
+      enforceRateLimit: false,
+    });
+
+    return {
+      status: 200,
+      body: responseBody,
+      headers: baseHeaders,
+    };
+  } catch (error) {
+    return buildErrorResult(error, correlationId, baseHeaders);
+  }
+}
+
+export async function executeAddFavouriteRoute(
+  request: Request,
+  rawEventId: string,
+  overrides?: CatalogRuntimeOverrides,
+): Promise<CatalogRouteResult> {
+  const correlationId = resolveCorrelationId(request.headers);
+  const baseHeaders = buildPrivateBaseHeaders(correlationId);
+
+  try {
+    const allowedOrigin = overrides?.appUrl ?? getPublicEnv().NEXT_PUBLIC_APP_URL;
+    assertSameOriginMutation(request, {
+      allowedOrigin,
+      appEnv: overrides?.appEnv,
+    });
+
+    const actor = await resolveRequiredActor(request, overrides);
+    const rateLimiter = overrides?.rateLimiter ?? getDefaultCatalogRateLimiter();
+    const clientIp = extractClientIp(request.headers);
+    assertAthleteWriteRateLimit(
+      rateLimiter,
+      resolveFavouriteRateLimitKey("fav-write", actor, clientIp),
+    );
+    const authenticatedActor = assertNonAdminActor(actor);
+
+    const catalogRepository = overrides?.catalogRepository ?? createPgCatalogRepository();
+    const responseBody = await addFavourite(rawEventId, {
+      actor: authenticatedActor,
+      catalogRepository,
+      rateLimiter,
+      correlationId,
+      enforceRateLimit: false,
+    });
+
+    return {
+      status: 200,
+      body: responseBody,
+      headers: baseHeaders,
+    };
+  } catch (error) {
+    return buildErrorResult(error, correlationId, baseHeaders);
+  }
+}
+
+export async function executeRemoveFavouriteRoute(
+  request: Request,
+  rawEventId: string,
+  overrides?: CatalogRuntimeOverrides,
+): Promise<CatalogRouteResult> {
+  const correlationId = resolveCorrelationId(request.headers);
+  const baseHeaders = buildPrivateBaseHeaders(correlationId);
+
+  try {
+    const allowedOrigin = overrides?.appUrl ?? getPublicEnv().NEXT_PUBLIC_APP_URL;
+    assertSameOriginMutation(request, {
+      allowedOrigin,
+      appEnv: overrides?.appEnv,
+    });
+
+    const actor = await resolveRequiredActor(request, overrides);
+    const rateLimiter = overrides?.rateLimiter ?? getDefaultCatalogRateLimiter();
+    const clientIp = extractClientIp(request.headers);
+    assertAthleteWriteRateLimit(
+      rateLimiter,
+      resolveFavouriteRateLimitKey("fav-write", actor, clientIp),
+    );
+    const authenticatedActor = assertNonAdminActor(actor);
+
+    const catalogRepository = overrides?.catalogRepository ?? createPgCatalogRepository();
+    const responseBody = await removeFavourite(rawEventId, {
+      actor: authenticatedActor,
+      catalogRepository,
+      rateLimiter,
+      correlationId,
+      enforceRateLimit: false,
+    });
+
+    return {
+      status: 200,
+      body: responseBody,
+      headers: baseHeaders,
     };
   } catch (error) {
     return buildErrorResult(error, correlationId, baseHeaders);
