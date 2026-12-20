@@ -1,0 +1,65 @@
+# Comandos ejecutados y resultados verificables — P3-005
+# Rama: feat/p3-005-home-discovery (base: master @ 5b9c676)
+# Fecha UTC: 2026-12-20
+
+[1] git fetch origin master; git checkout -B feat/p3-005-home-discovery origin/master
+EXIT=0
+HEAD_BASE=5b9c676
+
+[2] corepack pnpm install --frozen-lockfile
+EXIT=0
+Packages: +1070 (reused 1070, downloaded 0, done in 1m 20.9s)
+
+[3] Step 1 (static + unit + coverage tras añadir afterEach(cleanup) en tests/unit/{page,home-catalog}.test.tsx)
+corepack pnpm run format:check
+EXIT=0 ("All matched files use Prettier code style!")
+
+corepack pnpm run lint
+EXIT=0 (ESLint --max-warnings=0: 0 errors, 0 warnings)
+
+corepack pnpm run typecheck
+EXIT=0 (tsc --noEmit: 0 errors)
+
+corepack pnpm run test:unit
+EXIT=0 (14/14 test files passed, 141/141 tests passed)
+
+corepack pnpm run test:coverage
+EXIT=0
+Global: Statements=98.15% | Branches=94.22% | Functions=98.72% | Lines=98.27%
+Diff P3-005 (7 archivos src/): Lines=71/71 (100.00%) | Branches=34/34 (100.00%) | Functions=19/19 (100.00%) | Stmts=71/71 (100.00%)
+  - src/app/page.tsx: 10/10 L (100%) | 6/6 B (100%) | 2/2 F (100%)
+  - src/components/catalog/HomeEditorialGrid.tsx: 7/7 L (100%) | 5/5 B (100%) | 3/3 F (100%)
+  - src/components/catalog/HomeFooter.tsx: 3/3 L (100%) | 0/0 B (100%) | 2/2 F (100%)
+  - src/components/catalog/HomeHeader.tsx: 3/3 L (100%) | 0/0 B (100%) | 2/2 F (100%)
+  - src/components/catalog/HomeSearchForm.tsx: 3/3 L (100%) | 0/0 B (100%) | 2/2 F (100%)
+  - src/components/catalog/catalog-format.ts: 45/45 L (100%) | 23/23 B (100%) | 8/8 F (100%)
+  - src/components/catalog/index.ts: 0/0 L (100%) | 0/0 B (100%) | 0/0 F (100%)
+
+[4] Step 2 (build + test:e2e:critical + test:a11y)
+corepack pnpm run build
+EXIT=0 (Next.js 16.4.6 Turbopack; ruta dinamica / compilada)
+
+corepack pnpm run test:e2e:critical
+EXIT=0 ([E2E_CRITICAL] PASS (expected=14 unexpected=0 flaky=0 skipped=0 engine=system-chrome) -> reports/e2e/critical-results.json)
+
+corepack pnpm run test:a11y
+EXIT=0 ([A11Y] PASS (tests=8 matrix=20/20 blockingCriticalSerious=0 engine=system-chrome) -> reports/a11y/axe-results.json)
+Ruta / verificada en reports/a11y/axe-results.json:
+  - mobile-320: h1=1 overflow=false blocking=0 total=0
+  - mobile-390: h1=1 overflow=false blocking=0 total=0
+  - tablet-768: h1=1 overflow=false blocking=0 total=0
+  - desktop-1200: h1=1 overflow=false blocking=0 total=0
+  - desktop-1440: h1=1 overflow=false blocking=0 total=0
+
+[5] Step 3 (security:sast + security:secrets + sites SHA-256 + higiene)
+corepack pnpm run security:sast
+EXIT=0 ([SAST] PASS (6/6), ESLint files=146 errors=0 warnings=0, 0 bypass violations, 0 UI DB/storage leaks -> reports/security/sast-fail-closed.json)
+
+corepack pnpm run security:secrets
+EXIT=0 ([SECRET_SCAN] PASS (files=436, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH) -> reports/security/secret-scan.json)
+
+Verificacion SHA-256 docs/evidence/W01/P0-001/sha256-sites.txt
+EXIT=0 (SITES_SHA256=19/19 FAIL=0)
+
+Higiene LF / sin BOM / emails .invalid / D1 (#FFF/#000/fonts.googleapis/unicode-ui-glyph/muted-on-sand) / BANNED_DECK_TERMS sobre 11 archivos codigo/tests/packet
+EXIT=0 (HYGIENE_CHECK=11/11 FAIL=0)
