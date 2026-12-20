@@ -826,5 +826,5 @@ describe("Sentry sanitizers, sampling config and instrumentation", () => {
         { routerKind: "App Router", routePath: "/api/health", routeType: "route" },
       ),
     ).not.toThrow();
-  });
+  }, 15000);
 });

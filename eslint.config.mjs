@@ -124,11 +124,36 @@ const eslintConfig = [
               group: [
                 "@/shared/infrastructure/db*",
                 "@/shared/infrastructure/db/*",
+                "**/db/admin-client*",
                 "**/infrastructure/**",
                 "@/modules/*/infrastructure/*",
               ],
               message:
                 "Presentation layer must invoke application contracts, never infrastructure.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/modules/*/application/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@/shared/infrastructure/db/admin-client",
+              message:
+                "Admin DB bypass client (withSystemBypassTx) is forbidden in application layer (SEC-CTRL-12).",
+            },
+          ],
+          patterns: [
+            {
+              group: ["**/db/admin-client*", "**/admin-client*"],
+              message:
+                "Admin DB bypass client (withSystemBypassTx) must remain confined to infrastructure/db/admin-client.ts, organization-repository.ts and scripts/db/** (SEC-CTRL-12).",
             },
           ],
         },

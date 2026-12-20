@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { detectBrowserEnvironment } from "./tests/e2e/support/browser-detect";
 
 export const REFERENCE_VIEWPORTS = {
   mobileSmall: { width: 320, height: 568 },
@@ -7,6 +8,11 @@ export const REFERENCE_VIEWPORTS = {
   desktopMinimum: { width: 1200, height: 800 },
   desktopMain: { width: 1440, height: 900 },
 } as const;
+
+const browserEnv = detectBrowserEnvironment();
+const chromiumLaunchOptions = browserEnv.executablePath
+  ? { executablePath: browserEnv.executablePath }
+  : undefined;
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -19,6 +25,7 @@ export default defineConfig({
     locale: "es-ES",
     timezoneId: "Europe/Madrid",
     trace: "retain-on-failure",
+    screenshot: "only-on-failure",
   },
   projects: [
     {
@@ -26,6 +33,7 @@ export default defineConfig({
       use: {
         ...devices["Desktop Chrome"],
         viewport: REFERENCE_VIEWPORTS.desktopMain,
+        ...(chromiumLaunchOptions ? { launchOptions: chromiumLaunchOptions } : {}),
       },
     },
     {
@@ -33,6 +41,7 @@ export default defineConfig({
       use: {
         ...devices["Desktop Chrome"],
         viewport: REFERENCE_VIEWPORTS.desktopMinimum,
+        ...(chromiumLaunchOptions ? { launchOptions: chromiumLaunchOptions } : {}),
       },
     },
     {
@@ -40,6 +49,7 @@ export default defineConfig({
       use: {
         ...devices["Desktop Chrome"],
         viewport: REFERENCE_VIEWPORTS.tablet,
+        ...(chromiumLaunchOptions ? { launchOptions: chromiumLaunchOptions } : {}),
       },
     },
     {
@@ -47,6 +57,7 @@ export default defineConfig({
       use: {
         ...devices["Pixel 7"],
         viewport: REFERENCE_VIEWPORTS.mobileStandard,
+        ...(chromiumLaunchOptions ? { launchOptions: chromiumLaunchOptions } : {}),
       },
     },
     {
@@ -54,6 +65,7 @@ export default defineConfig({
       use: {
         ...devices["Pixel 7"],
         viewport: REFERENCE_VIEWPORTS.mobileSmall,
+        ...(chromiumLaunchOptions ? { launchOptions: chromiumLaunchOptions } : {}),
       },
     },
     {
