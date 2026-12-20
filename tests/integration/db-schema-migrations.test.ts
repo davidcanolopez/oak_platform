@@ -266,8 +266,10 @@ describe("P2-002 Initial Schema, Migrations, FORCE RLS & Security Controls", () 
     expect(report.token).toBe("DB_MIGRATE_FROM_PREVIOUS");
     expect(report.status).toBe("PASS");
     expect(report.baselineMarkerCount).toBe(1);
-    expect(report.appliedFromPreviousVersions).toContain("20261217000001");
-    expect(report.idempotentRetrySkippedVersions).toContain("20261217000001");
+    expect(report.appliedFromPreviousVersions).toContain("20261219000001");
+    expect(report.idempotentRetrySkippedVersions).toEqual(
+      expect.arrayContaining(["20261217000001", "20261219000001"]),
+    );
     expect(report.referentialIntegrityErrors).toBe(0);
     expect(report.forceRlsTableCount).toBe(17);
     expect(Object.keys(report.tableCounts).sort()).toEqual([...EXPECTED_BUSINESS_TABLES].sort());
