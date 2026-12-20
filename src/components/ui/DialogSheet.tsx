@@ -45,7 +45,6 @@ export function DialogSheet({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[var(--oak-z-overlay)] bg-[var(--oak-surface-backdrop)]" />
         <Dialog.Content
-          aria-describedby={description ? undefined : undefined}
           className={[
             "fixed z-[var(--oak-z-modal)] flex flex-col overflow-hidden border-2 border-[var(--oak-border-control-strong)] bg-[var(--oak-surface-raised)] text-[var(--oak-text-primary)] shadow-[var(--oak-elevation-lg)]",
             positionClass,

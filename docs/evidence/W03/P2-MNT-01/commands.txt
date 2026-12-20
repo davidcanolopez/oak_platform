@@ -1,0 +1,53 @@
+# Comandos y salidas verificadas — P2-MNT-01
+# Rama: feat/p2-mnt-01-ui-a11y-closure
+# Base SHA: 1b2b32895c47f5dce2245ed7d0ca8ea608bba145
+
+## Paso 1 — Formato, lint, typecheck, unit tests y cobertura (exit 0)
+Command:
+  corepack pnpm exec prettier --write tests/unit/auth-pages.test.tsx &&
+  corepack pnpm run format:check &&
+  corepack pnpm run lint &&
+  corepack pnpm run typecheck &&
+  corepack pnpm run test:unit &&
+  corepack pnpm run test:coverage
+
+Key output:
+  All matched files use Prettier code style!
+  eslint . --max-warnings=0 -> exit 0
+  tsc --noEmit -> exit 0
+  Test Files  11 passed (11)
+       Tests  108 passed (108)
+  GLOBAL_COVERAGE: lines=98.11% (2443/2490), statements=97.97% (2470/2521), functions=98.58% (487/494), branches=93.29% (2116/2268)
+
+## Nota previa sobre task-96
+En el primer intento tras instalar dependencias (--frozen-lockfile), format:check, lint, typecheck y 10/11 ficheros pasaron (101/108 tests). Los 7 fallos de tests/unit/auth-pages.test.tsx se debían a screen.getByLabelText(/Contraseña/i) encontrando tanto <input> como <button aria-label="Mostrar contraseña">; se resolvió precisando { selector: "input" } en las 8 consultas de tests/unit/auth-pages.test.tsx.
+
+## Paso 2 — Production build y scans de seguridad (exit 0)
+Command:
+  corepack pnpm run build &&
+  corepack pnpm run security:sca &&
+  corepack pnpm run security:secrets
+
+Key output:
+  Next.js 16.4.6 (Turbopack) — Compiled successfully in 24.1s, Finished TypeScript in 40s, Generating static pages (3/3)
+  Dynamic routes: /entrar, /recuperar-acceso, /registro
+  [SCA] PASS (high=0, critical=0, moderate=14, low=1) -> reports/security/sca-audit.json
+  [SECRET_SCAN] PASS (files=380, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH) -> reports/security/secret-scan.json
+
+## Paso 3 — Cobertura del diff, SHA-256 sites/** e invariantes estáticos (exit 0)
+Command:
+  tsx script reading reports/coverage/{coverage-summary.json,lcov.info}, git diff -U0 origin/master, docs/evidence/W01/P0-001/sha256-sites.txt, and data/fixtures/schema.ts (assertNoBannedMockData)
+
+Key output:
+  FILE_COV src/components/icons/OakIcons.tsx lines=100% (40/40) branches=100% (42/42) stmts=100% funcs=100%
+  FILE_COV src/components/ui/FormFields.tsx lines=100% (69/69) branches=85.92% (171/199) stmts=100% funcs=100%
+  FILE_COV src/components/ui/Button.tsx lines=100% (31/31) branches=96.33% (105/109) stmts=100% funcs=100%
+  FILE_COV src/components/ui/AppNavigation.tsx lines=100% (30/30) branches=94% (47/50) stmts=100% funcs=100%
+  FILE_COV src/components/ui/DialogSheet.tsx lines=100% (3/3) branches=91.66% (11/12) stmts=100% funcs=100%
+  FILE_COV src/components/ui/StatusBadge.tsx lines=100% (14/14) branches=100% (26/26) stmts=100% funcs=100%
+  FILE_COV src/components/auth/LoginForm.tsx lines=97.4% (75/77) branches=93.61% (44/47) stmts=97.5% funcs=100%
+  FILE_COV src/components/auth/RegisterForm.tsx lines=96.55% (84/87) branches=92.85% (52/56) stmts=95.6% funcs=90.9%
+  FILE_COV src/components/auth/RecoverAccessForm.tsx lines=96.66% (58/60) branches=92.85% (26/28) stmts=96.72% funcs=100%
+  DIFF_COV lines=56/56 (100.00%) branches=51/51 (100.00%) missed=NONE
+  SITES_SHA256=19/19
+  STATIC_INVARIANTS=PASS files=11

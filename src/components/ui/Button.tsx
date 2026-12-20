@@ -209,6 +209,7 @@ export function FavouriteToggleButton({
   compact = false,
   className,
 }: FavouriteToggleButtonProps) {
+  const authHintId = useId();
   const actionLabel = pressed ? "Guardado en favoritos" : "Guardar reto";
   const accessibleLabel = pressed
     ? `Quitar ${eventTitle} de favoritos`
@@ -228,6 +229,7 @@ export function FavouriteToggleButton({
         aria-pressed={pressed}
         aria-busy={loading ? true : undefined}
         aria-label={accessibleLabel}
+        aria-describedby={requiresAuthHint ? authHintId : undefined}
         onClick={() => {
           if (!disabled && !loading) {
             onToggle();
@@ -248,7 +250,10 @@ export function FavouriteToggleButton({
         {compact ? null : <span>{actionLabel}</span>}
       </button>
       {requiresAuthHint ? (
-        <span className="text-[12px] text-[var(--oak-text-secondary)]">
+        <span
+          id={authHintId}
+          className="rounded-[var(--oak-radius-sm)] bg-[var(--oak-surface-raised)] px-2 py-0.5 text-[12px] text-[var(--oak-text-secondary)]"
+        >
           Al pulsar volverás a este reto tras entrar.
         </span>
       ) : null}

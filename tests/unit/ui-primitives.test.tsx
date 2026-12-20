@@ -1,4 +1,5 @@
 import "@testing-library/jest-dom/vitest";
+import { createRef } from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -63,7 +64,7 @@ afterEach(() => {
 });
 
 describe("P2-007 OAK UI Primitives & Accessibility Contract", () => {
-  it("renders all 32 SVG icons without Unicode UI glyphs and respects reduced motion", () => {
+  it("renders all 34 SVG icons without Unicode UI glyphs and respects reduced motion", () => {
     vi.stubGlobal("matchMedia", vi.fn().mockReturnValue({ matches: false }));
     const { container, rerender } = render(
       <div>
@@ -166,7 +167,10 @@ describe("P2-007 OAK UI Primitives & Accessibility Contract", () => {
       name: "Guardar Trail Puentes Viejas en favoritos",
     });
     expect(favBtn).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getByText("Al pulsar volverás a este reto tras entrar.")).toBeInTheDocument();
+    const authHint = screen.getByText("Al pulsar volverás a este reto tras entrar.");
+    expect(authHint).toBeInTheDocument();
+    expect(authHint.className).toContain("bg-[var(--oak-surface-raised)]");
+    expect(favBtn).toHaveAccessibleDescription("Al pulsar volverás a este reto tras entrar.");
     await user.click(favBtn);
     expect(onToggleFav).toHaveBeenCalledTimes(1);
 
@@ -214,7 +218,12 @@ describe("P2-007 OAK UI Primitives & Accessibility Contract", () => {
         <OakLink href="#politica" variant="inline" surface="dark">
           Política de cancelación
         </OakLink>
-        <OakLink href="https://stripe.com/es" target="_blank" variant="return" surface="dark">
+        <OakLink
+          href="https://pagos-demo.invalid/es"
+          target="_blank"
+          variant="return"
+          surface="dark"
+        >
           Pasarela externa
         </OakLink>
       </div>,
@@ -490,6 +499,13 @@ describe("P2-007 OAK UI Primitives & Accessibility Contract", () => {
     expect(
       screen.getByRole("navigation", { name: "Navegación inferior móvil" }),
     ).toBeInTheDocument();
+    const breadcrumbsNav = screen.getByRole("navigation", { name: "Ruta de migas de pan" });
+    const breadcrumbChevrons = breadcrumbsNav.querySelectorAll("svg");
+    expect(breadcrumbChevrons.length).toBeGreaterThan(0);
+    for (const chevron of breadcrumbChevrons) {
+      expect(chevron.getAttribute("class")).toContain("text-[var(--oak-text-brand)]");
+      expect(chevron.getAttribute("class")).not.toContain("text-[var(--oak-text-secondary)]");
+    }
 
     rerender(
       <div>
@@ -586,6 +602,7 @@ describe("P2-007 OAK UI Primitives & Accessibility Contract", () => {
     expect(onOpenChange).toHaveBeenCalledWith(true);
     const dialog = screen.getByRole("dialog", { name: "Filtros de retos" });
     expect(dialog).toBeInTheDocument();
+    expect(dialog).toHaveAccessibleDescription("Selecciona disciplina y municipio.");
     await user.keyboard("{Escape}");
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -689,6 +706,8 @@ describe("P2-007 OAK UI Primitives & Accessibility Contract", () => {
     );
 
     expect(screen.getAllByText("Sofía Molina").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("Prueba cancelada")).toBeInTheDocument();
+    expect(screen.queryByText("Evento cancelado")).not.toBeInTheDocument();
     await user.click(screen.getAllByRole("button", { name: "Ver detalle" })[0]!);
     expect(onInspect).toHaveBeenCalledTimes(1);
 
@@ -946,7 +965,9 @@ describe("P2-007 OAK UI Primitives & Accessibility Contract", () => {
         </DialogSheet>
       </div>,
     );
-    expect(screen.getByRole("dialog", { name: "Panel rápido" })).toBeInTheDocument();
+    const fallbackDialog = screen.getByRole("dialog", { name: "Panel rápido" });
+    expect(fallbackDialog).toBeInTheDocument();
+    expect(fallbackDialog).toHaveAccessibleDescription("Panel rápido");
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
@@ -954,5 +975,91 @@ describe("P2-007 OAK UI Primitives & Accessibility Contract", () => {
     expect(onSearch).toHaveBeenCalledTimes(1);
 
     vi.unstubAllGlobals();
+  });
+
+  it("supports accessible password visibility toggle (uncontrolled, controlled, disabled) and FormErrorSummary ref focus", async () => {
+    const user = userEvent.setup();
+    const onVisibleChange = vi.fn();
+    const summaryRef = createRef<HTMLDivElement>();
+
+    const { rerender } = render(
+      <div>
+        <FormErrorSummary
+          ref={summaryRef}
+          errors={[{ fieldId: "pwd-uncontrolled", label: "Clave", message: "Obligatoria." }]}
+        />
+        <TextField id="pwd-plain" type="password" label="Clave sin toggle" />
+        <TextField
+          id="pwd-uncontrolled"
+          type="password"
+          passwordToggle
+          label="Clave libre"
+          onPasswordVisibleChange={onVisibleChange}
+        />
+        <TextField
+          id="pwd-controlled"
+          type="password"
+          passwordToggle
+          passwordVisible={false}
+          label="Clave controlada"
+          onPasswordVisibleChange={onVisibleChange}
+        />
+        <TextField
+          id="pwd-disabled"
+          type="password"
+          passwordToggle
+          disabled
+          label="Clave bloqueada"
+        />
+      </div>,
+    );
+
+    summaryRef.current?.focus();
+    expect(document.activeElement).toBe(summaryRef.current);
+
+    expect(screen.getByLabelText("Clave sin toggle")).toHaveAttribute("type", "password");
+    const toggles = screen.getAllByRole("button", { name: "Mostrar contraseña" });
+    expect(toggles).toHaveLength(3);
+
+    const uncontrolledInput = screen.getByLabelText("Clave libre");
+    const uncontrolledToggle = toggles[0]!;
+    expect(uncontrolledInput).toHaveAttribute("type", "password");
+    expect(uncontrolledToggle).toHaveAttribute("aria-controls", "pwd-uncontrolled");
+    expect(uncontrolledToggle).toHaveAttribute("aria-pressed", "false");
+    expect(uncontrolledToggle).toHaveAttribute("type", "button");
+    expect(uncontrolledToggle.className).toContain("min-h-[48px]");
+    expect(uncontrolledToggle.className).toContain("min-w-[48px]");
+
+    await user.click(uncontrolledToggle);
+    expect(uncontrolledInput).toHaveAttribute("type", "text");
+    expect(onVisibleChange).toHaveBeenCalledWith(true);
+    expect(screen.getByRole("button", { name: "Ocultar contraseña" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    const controlledToggle = toggles[1]!;
+    await user.click(controlledToggle);
+    expect(screen.getByLabelText("Clave controlada")).toHaveAttribute("type", "password");
+    expect(onVisibleChange).toHaveBeenLastCalledWith(true);
+
+    const disabledToggle = toggles[2]!;
+    expect(disabledToggle).toBeDisabled();
+
+    rerender(
+      <TextField
+        id="pwd-controlled"
+        type="password"
+        passwordToggle
+        passwordVisible
+        label="Clave controlada"
+        onPasswordVisibleChange={onVisibleChange}
+      />,
+    );
+    expect(screen.getByLabelText("Clave controlada")).toHaveAttribute("type", "text");
+    expect(screen.getByRole("button", { name: "Ocultar contraseña" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 });

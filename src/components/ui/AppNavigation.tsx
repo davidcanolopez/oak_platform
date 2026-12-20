@@ -318,7 +318,7 @@ export function Breadcrumbs({ items, className }: BreadcrumbsProps) {
                 <OakIcon
                   name="action-chevron-right"
                   size={16}
-                  className="text-[var(--oak-text-secondary)]"
+                  className="text-[var(--oak-text-brand)]"
                 />
               ) : null}
               {isLast || !item.href ? (
