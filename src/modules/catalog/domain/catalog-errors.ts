@@ -1,0 +1,58 @@
+export interface CatalogFieldError {
+  readonly field: string;
+  readonly code: string;
+  readonly messageKey: string;
+  readonly userMessageEs: string;
+}
+
+export interface CatalogDomainErrorOptions {
+  readonly code: string;
+  readonly httpStatus: number;
+  readonly messageKey: string;
+  readonly userMessageEs: string;
+  readonly fieldErrors?: readonly CatalogFieldError[];
+  readonly retryAfterSeconds?: number;
+}
+
+export class CatalogDomainError extends Error {
+  readonly code: string;
+  readonly httpStatus: number;
+  readonly messageKey: string;
+  readonly userMessageEs: string;
+  readonly fieldErrors?: readonly CatalogFieldError[];
+  readonly retryAfterSeconds?: number;
+
+  constructor(options: CatalogDomainErrorOptions) {
+    super(options.userMessageEs);
+    this.name = "CatalogDomainError";
+    this.code = options.code;
+    this.httpStatus = options.httpStatus;
+    this.messageKey = options.messageKey;
+    this.userMessageEs = options.userMessageEs;
+    this.fieldErrors = options.fieldErrors;
+    this.retryAfterSeconds = options.retryAfterSeconds;
+  }
+}
+
+export function catalogValidationError(
+  fieldErrors: readonly CatalogFieldError[],
+): CatalogDomainError {
+  return new CatalogDomainError({
+    code: "VALIDATION_ERROR",
+    httpStatus: 422,
+    messageKey: "oak.errors.validation.failed",
+    userMessageEs: "Revisa los parámetros de consulta indicados antes de continuar.",
+    fieldErrors,
+  });
+}
+
+export function catalogRateLimitExceededError(retryAfterSeconds: number): CatalogDomainError {
+  return new CatalogDomainError({
+    code: "TOO_MANY_REQUESTS",
+    httpStatus: 429,
+    messageKey: "oak.errors.rateLimit.exceeded",
+    userMessageEs:
+      "Has realizado demasiadas solicitudes seguidas. Espera unos segundos antes de volver a intentarlo.",
+    retryAfterSeconds: Math.max(1, Math.ceil(retryAfterSeconds)),
+  });
+}
