@@ -1,6 +1,10 @@
+"use client";
+
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { OakIcon } from "@/components/icons/OakIcons";
-import { Button } from "@/components/ui/Button";
+import { Button, FavouriteToggleButton } from "@/components/ui/Button";
 import { InlineAlert } from "@/components/ui/InlineAlert";
 import { OakLink } from "@/components/ui/OakLink";
 import { formatEurCents } from "@/components/ui/PriceSummary";
@@ -12,15 +16,43 @@ import {
   formatRegistrationBlockedCopy,
   getStartingActivePriceCents,
 } from "./catalog-format";
+import {
+  buildSessionExpiredLoginHref,
+  FAVOURITE_ADMIN_NOTICE_ES,
+  FAVOURITE_CLOSED_EVENT_NOTE_ES,
+  FAVOURITE_CLOSED_REMOVE_NOTE_ES,
+  FAVOURITE_REMOVED_MESSAGE_ES,
+  FAVOURITE_SAVED_MESSAGE_ES,
+  FAVOURITES_PATH,
+  hasPendingFavouriteIntentFlag,
+  replaceCurrentUrlWithoutFavouriteIntent,
+  toggleFavouriteRequest,
+  type FavouriteFeedbackNotice,
+} from "./favourites-client";
 
 export interface RetoDetailCtaPanelProps {
   readonly detail: PublicEventDetail;
+  readonly isAuthenticated?: boolean;
+  readonly canManageFavourites?: boolean;
 }
 
 /**
- * Sticky desktop / stacked mobile registration CTA panel enforcing server-computed canRegister and registrationBlockedReason.
+ * Sticky desktop / stacked mobile registration and favourites CTA panel enforcing server-computed
+ * canRegister, registrationBlockedReason and domain rule (PUT only on PUBLISHED, DELETE always allowed).
  */
-export function RetoDetailCtaPanel({ detail }: RetoDetailCtaPanelProps) {
+export function RetoDetailCtaPanel({
+  detail,
+  isAuthenticated = false,
+  canManageFavourites = false,
+}: RetoDetailCtaPanelProps) {
+  const router = useRouter();
+  const [isFavourite, setIsFavourite] = useState(detail.isFavourite);
+  const [isSaving, setIsSaving] = useState(false);
+  const [feedback, setFeedback] = useState<FavouriteFeedbackNotice | null>(null);
+  const inFlightRef = useRef(false);
+  const handledIntentRef = useRef(false);
+
+  const isPublished = detail.status === "PUBLISHED";
   const startingPriceCents = getStartingActivePriceCents(detail.modalities);
   const priceHeadline =
     startingPriceCents === null
@@ -29,6 +61,89 @@ export function RetoDetailCtaPanel({ detail }: RetoDetailCtaPanelProps) {
         ? "Gratuita (0,00 EUR)"
         : `Desde ${formatEurCents(startingPriceCents)}`;
   const blockedCopy = formatRegistrationBlockedCopy(detail.registrationBlockedReason);
+
+  const executeToggle = useCallback(
+    async (nextFavourite: boolean, previousFavourite: boolean) => {
+      if (inFlightRef.current) {
+        return;
+      }
+
+      inFlightRef.current = true;
+      setIsSaving(true);
+      setFeedback(null);
+      setIsFavourite(nextFavourite);
+
+      try {
+        const result = await toggleFavouriteRequest(detail.id, nextFavourite);
+
+        if (!result.ok) {
+          setIsFavourite(previousFavourite);
+          if (result.kind === "unauthorized") {
+            router.push(buildSessionExpiredLoginHref(`/retos/${detail.slug}`));
+            return;
+          }
+          setFeedback({
+            tone: "danger",
+            title: result.title,
+            description: result.description,
+          });
+          return;
+        }
+
+        setIsFavourite(result.isFavourite);
+        setFeedback({
+          tone: "success",
+          title: result.isFavourite ? FAVOURITE_SAVED_MESSAGE_ES : FAVOURITE_REMOVED_MESSAGE_ES,
+          description: result.isFavourite
+            ? "Puedes consultar todos tus retos guardados en Favoritos."
+            : "El reto se ha eliminado de tu lista de favoritos.",
+          showFavouritesLink: result.isFavourite,
+        });
+      } finally {
+        inFlightRef.current = false;
+        setIsSaving(false);
+      }
+    },
+    [detail.id, detail.slug, router],
+  );
+
+  useEffect(() => {
+    if (!canManageFavourites || handledIntentRef.current) {
+      return;
+    }
+    if (!hasPendingFavouriteIntentFlag(window.location.search)) {
+      return;
+    }
+    handledIntentRef.current = true;
+    replaceCurrentUrlWithoutFavouriteIntent();
+
+    if (detail.isFavourite) {
+      queueMicrotask(() => {
+        setFeedback({
+          tone: "success",
+          title: FAVOURITE_SAVED_MESSAGE_ES,
+          description: "Puedes consultar todos tus retos guardados en Favoritos.",
+          showFavouritesLink: true,
+        });
+      });
+      return;
+    }
+
+    if (!isPublished) {
+      queueMicrotask(() => {
+        setFeedback({
+          tone: "info",
+          title: "No se pudo añadir a favoritos",
+          description: FAVOURITE_CLOSED_EVENT_NOTE_ES,
+        });
+      });
+      return;
+    }
+
+    queueMicrotask(() => {
+      void executeToggle(true, false);
+    });
+  }, [canManageFavourites, detail.isFavourite, executeToggle, isPublished]);
 
   return (
     <aside
@@ -79,17 +194,66 @@ export function RetoDetailCtaPanel({ detail }: RetoDetailCtaPanelProps) {
       )}
 
       <div className="flex flex-col gap-2 border-t border-[var(--oak-border-divider-decorative)] pt-4">
-        <OakLink
-          href={buildRetoFavouriteAuthReturnHref(detail.slug)}
-          variant="return"
-          icon="fav-outline"
-          className="w-full justify-center"
-        >
-          Guardar reto
-        </OakLink>
-        <p className="m-0 text-[12px] leading-[1.4] text-[var(--oak-text-secondary)]">
-          Inicia sesión para guardar este reto y volver aquí automáticamente.
-        </p>
+        {feedback ? (
+          <InlineAlert
+            tone={feedback.tone}
+            title={feedback.title}
+            description={feedback.description}
+            liveMode={feedback.tone === "danger" ? "assertive" : "polite"}
+            onDismiss={() => setFeedback(null)}
+            action={
+              feedback.showFavouritesLink ? (
+                <OakLink href={FAVOURITES_PATH} variant="return" icon="fav-saved">
+                  Ver mis favoritos
+                </OakLink>
+              ) : undefined
+            }
+          />
+        ) : null}
+
+        {isAuthenticated && !canManageFavourites ? (
+          <p className="m-0 text-[13px] leading-[1.45] text-[var(--oak-text-primary)]">
+            {FAVOURITE_ADMIN_NOTICE_ES}
+          </p>
+        ) : !isPublished && !isFavourite ? (
+          <p className="m-0 text-[13px] leading-[1.45] text-[var(--oak-text-primary)]">
+            {FAVOURITE_CLOSED_EVENT_NOTE_ES}
+          </p>
+        ) : canManageFavourites ? (
+          <>
+            <FavouriteToggleButton
+              eventTitle={detail.title}
+              pressed={isFavourite}
+              loading={isSaving}
+              onToggle={() => {
+                void executeToggle(!isFavourite, isFavourite);
+              }}
+              className="w-full justify-center"
+            />
+            <p className="m-0 text-[12px] leading-[1.4] text-[var(--oak-text-secondary)]">
+              {!isPublished && isFavourite
+                ? FAVOURITE_CLOSED_REMOVE_NOTE_ES
+                : isFavourite
+                  ? "Este reto está guardado en tu lista privada de favoritos."
+                  : "Guarda este reto para tenerlo a mano en tu lista de favoritos."}
+            </p>
+          </>
+        ) : (
+          <>
+            <OakLink
+              href={buildRetoFavouriteAuthReturnHref(detail.slug)}
+              variant="return"
+              icon="fav-outline"
+              className="w-full justify-center"
+            >
+              Guardar reto
+            </OakLink>
+            <p className="m-0 text-[12px] leading-[1.4] text-[var(--oak-text-secondary)]">
+              Inicia sesión para guardar este reto y volver aquí automáticamente.
+            </p>
+          </>
+        )}
+
         <OakLink
           href="/explorar"
           variant="return"

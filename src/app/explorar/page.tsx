@@ -10,11 +10,16 @@ import {
   ExplorarFilterPanel,
   ExplorarPagination,
   ExplorarResultsGrid,
+  FavouritesIntentHandler,
   HomeFooter,
   HomeHeader,
   parseExplorarSearchParams,
   type ExplorarRawSearchParams,
 } from "@/components/catalog";
+import {
+  deriveCatalogViewerState,
+  resolveCatalogSsrActor,
+} from "@/components/catalog/catalog-ssr-actor";
 import { OakIcon } from "@/components/icons/OakIcons";
 import { MobileBottomNav } from "@/components/ui/AppNavigation";
 import { InlineAlert } from "@/components/ui/InlineAlert";
@@ -25,7 +30,7 @@ import {
   getDefaultCatalogRateLimiter,
   searchPublishedEvents,
 } from "@/modules/catalog";
-import { createAnonymousActorContext } from "@/modules/identity";
+import { createAnonymousActorContext, type ActorContext } from "@/modules/identity";
 import type { PublicCatalogSearchQuery, PublicEventSummary } from "@/shared/contracts/catalog";
 
 export const dynamic = "force-dynamic";
@@ -67,10 +72,11 @@ export type ExplorarCatalogLoadResult =
  */
 export async function loadExplorarCatalog(
   query: PublicCatalogSearchQuery,
+  actor: ActorContext = createAnonymousActorContext(),
 ): Promise<ExplorarCatalogLoadResult> {
   try {
     const response = await searchPublishedEvents(query, {
-      actor: createAnonymousActorContext(),
+      actor,
       catalogRepository: createPgCatalogRepository(),
       rateLimiter: getDefaultCatalogRateLimiter(),
       clientIp: "ssr-explorar",
@@ -114,7 +120,9 @@ export default async function ExplorarPage({ searchParams }: ExplorarPageProps) 
   const currentHref = buildExplorarHref(parsed.filters);
   const loginHref = buildExploreLoginHref(currentQueryString);
   const activeChips = buildActiveFilterChips(parsed.filters);
-  const catalogResult = await loadExplorarCatalog(parsed.query);
+  const actor = await resolveCatalogSsrActor();
+  const viewer = deriveCatalogViewerState(actor);
+  const catalogResult = await loadExplorarCatalog(parsed.query, actor);
   const hasActiveFilters = activeChips.length > 0;
   const isOutOfRangePage =
     catalogResult.status === "empty" &&
@@ -123,7 +131,12 @@ export default async function ExplorarPage({ searchParams }: ExplorarPageProps) 
 
   return (
     <div className="flex min-h-screen flex-col">
-      <HomeHeader activeNav="explore" loginHref={loginHref} />
+      <HomeHeader
+        activeNav="explore"
+        loginHref={loginHref}
+        isAuthenticated={viewer.isAuthenticated}
+        canManageFavourites={viewer.canManageFavourites}
+      />
 
       <main
         id="contenido-principal"
@@ -201,6 +214,8 @@ export default async function ExplorarPage({ searchParams }: ExplorarPageProps) 
               <ExplorarResultsGrid
                 items={catalogResult.items}
                 returnQueryString={currentQueryString}
+                isAuthenticated={viewer.isAuthenticated}
+                canManageFavourites={viewer.canManageFavourites}
               />
               <ExplorarPagination
                 filters={parsed.filters}
@@ -209,51 +224,67 @@ export default async function ExplorarPage({ searchParams }: ExplorarPageProps) 
               />
             </>
           ) : catalogResult.status === "empty" ? (
-            isOutOfRangePage ? (
-              <StateShell
-                kind="filtered-empty"
-                asPageShell={false}
-                title={`No hay resultados en la página ${String(catalogResult.pagina)}`}
-                description="La página solicitada supera el total de páginas disponibles para los filtros actuales. Vuelve a la primera página para ver todos los retos coincidentes."
-                primaryHref={buildExplorarHref(parsed.filters, 1)}
-                primaryLabel="Volver a la primera página"
-                secondaryHref="/explorar"
-                secondaryLabel="Limpiar filtros"
-              />
-            ) : hasActiveFilters ? (
-              <StateShell
-                kind="filtered-empty"
-                asPageShell={false}
-                title="No hay retos que coincidan con tus filtros"
-                description="Prueba a ampliar el rango de fechas, la distancia o el municipio, o limpia los filtros activos para consultar todo el catálogo abierto en Madrid."
-                primaryHref="/explorar"
-                primaryLabel="Limpiar filtros"
-                secondaryHref="/"
-                secondaryLabel="Volver al inicio"
-              />
-            ) : (
-              <StateShell
-                kind="empty"
-                asPageShell={false}
-                title="Aún no hay retos abiertos publicados"
-                description="Estamos preparando las próximas pruebas de trail y running en la Comunidad de Madrid. Puedes volver al inicio o crear tu cuenta para volver más adelante."
-                primaryHref="/"
-                primaryLabel="Ir al inicio"
-                secondaryHref="/registro"
-                secondaryLabel="Crear cuenta"
-              />
-            )
+            <>
+              {viewer.canManageFavourites ? (
+                <FavouritesIntentHandler
+                  canManageFavourites={viewer.canManageFavourites}
+                  sessionReturnPath={currentHref}
+                />
+              ) : null}
+              {isOutOfRangePage ? (
+                <StateShell
+                  kind="filtered-empty"
+                  asPageShell={false}
+                  title={`No hay resultados en la página ${String(catalogResult.pagina)}`}
+                  description="La página solicitada supera el total de páginas disponibles para los filtros actuales. Vuelve a la primera página para ver todos los retos coincidentes."
+                  primaryHref={buildExplorarHref(parsed.filters, 1)}
+                  primaryLabel="Volver a la primera página"
+                  secondaryHref="/explorar"
+                  secondaryLabel="Limpiar filtros"
+                />
+              ) : hasActiveFilters ? (
+                <StateShell
+                  kind="filtered-empty"
+                  asPageShell={false}
+                  title="No hay retos que coincidan con tus filtros"
+                  description="Prueba a ampliar el rango de fechas, la distancia o el municipio, o limpia los filtros activos para consultar todo el catálogo abierto en Madrid."
+                  primaryHref="/explorar"
+                  primaryLabel="Limpiar filtros"
+                  secondaryHref="/"
+                  secondaryLabel="Volver al inicio"
+                />
+              ) : (
+                <StateShell
+                  kind="empty"
+                  asPageShell={false}
+                  title="Aún no hay retos abiertos publicados"
+                  description="Estamos preparando las próximas pruebas de trail y running en la Comunidad de Madrid. Puedes volver al inicio o crear tu cuenta para volver más adelante."
+                  primaryHref="/"
+                  primaryLabel="Ir al inicio"
+                  secondaryHref="/registro"
+                  secondaryLabel="Crear cuenta"
+                />
+              )}
+            </>
           ) : (
-            <StateShell
-              kind="error"
-              asPageShell={false}
-              title="No hemos podido cargar el catálogo de retos"
-              description="El servicio de búsqueda no está disponible temporalmente. Puedes reintentar la consulta o volver al inicio en unos momentos."
-              primaryHref={currentHref}
-              primaryLabel="Reintentar consulta"
-              secondaryHref="/"
-              secondaryLabel="Ir al inicio"
-            />
+            <>
+              {viewer.canManageFavourites ? (
+                <FavouritesIntentHandler
+                  canManageFavourites={viewer.canManageFavourites}
+                  sessionReturnPath={currentHref}
+                />
+              ) : null}
+              <StateShell
+                kind="error"
+                asPageShell={false}
+                title="No hemos podido cargar el catálogo de retos"
+                description="El servicio de búsqueda no está disponible temporalmente. Puedes reintentar la consulta o volver al inicio en unos momentos."
+                primaryHref={currentHref}
+                primaryLabel="Reintentar consulta"
+                secondaryHref="/"
+                secondaryLabel="Ir al inicio"
+              />
+            </>
           )}
         </section>
       </main>

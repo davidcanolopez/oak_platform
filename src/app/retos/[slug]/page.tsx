@@ -15,6 +15,10 @@ import {
   RetoDetailModalities,
   RetoDetailPolicies,
 } from "@/components/catalog";
+import {
+  deriveCatalogViewerState,
+  resolveCatalogSsrActor,
+} from "@/components/catalog/catalog-ssr-actor";
 import { OakIcon } from "@/components/icons/OakIcons";
 import { MobileBottomNav } from "@/components/ui/AppNavigation";
 import { OakLink } from "@/components/ui/OakLink";
@@ -25,7 +29,7 @@ import {
   getDefaultCatalogRateLimiter,
   getPublicEventDetail,
 } from "@/modules/catalog";
-import { createAnonymousActorContext } from "@/modules/identity";
+import { createAnonymousActorContext, type ActorContext } from "@/modules/identity";
 import type { PublicEventDetail } from "@/shared/contracts/catalog";
 
 export const dynamic = "force-dynamic";
@@ -42,10 +46,13 @@ export type RetoDetailLoadResult =
 /**
  * Loads public event detail via catalog application facade, separating 404 anti-enumeration responses from transient errors.
  */
-export async function loadPublicEventDetail(slug: string): Promise<RetoDetailLoadResult> {
+export async function loadPublicEventDetail(
+  slug: string,
+  actor: ActorContext = createAnonymousActorContext(),
+): Promise<RetoDetailLoadResult> {
   try {
     const detail = await getPublicEventDetail(slug, {
-      actor: createAnonymousActorContext(),
+      actor,
       catalogRepository: createPgCatalogRepository(),
       rateLimiter: getDefaultCatalogRateLimiter(),
       clientIp: "ssr-reto-detail",
@@ -117,7 +124,11 @@ function RetoDetailBreadcrumb({ currentLabel }: { readonly currentLabel: string 
 
 export default async function RetoDetailPage({ params }: RetoDetailPageProps) {
   const { slug } = await params;
-  const result = await loadCachedEventDetail(slug);
+  const actor = await resolveCatalogSsrActor();
+  const viewer = deriveCatalogViewerState(actor);
+  const result = actor.authenticated
+    ? await loadPublicEventDetail(slug, actor)
+    : await loadCachedEventDetail(slug);
 
   if (result.status === "not_found") {
     notFound();
@@ -126,7 +137,12 @@ export default async function RetoDetailPage({ params }: RetoDetailPageProps) {
   if (result.status === "error") {
     return (
       <div className="flex min-h-screen flex-col">
-        <HomeHeader activeNav="explore" loginHref={EXPLORAR_LOGIN_HREF} />
+        <HomeHeader
+          activeNav="explore"
+          loginHref={EXPLORAR_LOGIN_HREF}
+          isAuthenticated={viewer.isAuthenticated}
+          canManageFavourites={viewer.canManageFavourites}
+        />
 
         <main
           id="contenido-principal"
@@ -162,7 +178,12 @@ export default async function RetoDetailPage({ params }: RetoDetailPageProps) {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <HomeHeader activeNav="explore" loginHref={loginHref} />
+      <HomeHeader
+        activeNav="explore"
+        loginHref={loginHref}
+        isAuthenticated={viewer.isAuthenticated}
+        canManageFavourites={viewer.canManageFavourites}
+      />
 
       <main
         id="contenido-principal"
@@ -179,7 +200,12 @@ export default async function RetoDetailPage({ params }: RetoDetailPageProps) {
           </div>
 
           <div className="lg:col-span-4">
-            <RetoDetailCtaPanel detail={detail} />
+            <RetoDetailCtaPanel
+              key={`${detail.id}:${String(detail.isFavourite)}`}
+              detail={detail}
+              isAuthenticated={viewer.isAuthenticated}
+              canManageFavourites={viewer.canManageFavourites}
+            />
           </div>
         </div>
       </main>
