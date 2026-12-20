@@ -1,0 +1,60 @@
+# Comandos ejecutados y resultados verificables — P3-001
+# Rama: feat/p3-001-published-events-catalog (base: master @ c7bb8fd06b3627343128addd20dcb8ba2df7bc86)
+# Fecha UTC: 2026-12-20
+
+[1] git fetch origin master; git checkout -B feat/p3-001-published-events-catalog origin/master; git rev-parse HEAD
+EXIT=0
+HEAD_BASE=c7bb8fd06b3627343128addd20dcb8ba2df7bc86
+
+[2] corepack pnpm install --frozen-lockfile --prefer-offline
+EXIT=0
+Packages: +1070 (reused 1070, downloaded 0, done in 1m 21.6s)
+
+[3] Step 1 (static + unit + coverage)
+corepack pnpm run format:check
+EXIT=0 ("All matched files use Prettier code style!")
+
+corepack pnpm run lint
+EXIT=0 (ESLint --max-warnings=0: 0 errors, 0 warnings, files=139)
+
+corepack pnpm run typecheck
+EXIT=0 (tsc --noEmit: 0 errors)
+
+corepack pnpm run test:unit
+EXIT=0 (13/13 test files passed, 130/130 tests passed)
+
+corepack pnpm run test:coverage (re-ejecutado tras añadir 3 aserciones de borde en tests/unit/catalog-discovery.test.ts; prettier --check y eslint --max-warnings=0 PASS sobre dicho archivo)
+EXIT=0 (13/13 test files passed, 130/130 tests passed)
+Global: Statements=98.1% | Branches=93.76% | Functions=98.68% | Lines=98.22%
+Diff P3-001 (8 archivos src/): Lines=202/203 (99.51%) | Branches=131/133 (98.50%) | Functions=38/38 (100.00%) | Statements=202/203 (99.51%)
+  - src/app/api/v1/catalog/events/route.ts: 100% Stmts / 100% Branch / 100% Funcs / 100% Lines
+  - src/shared/contracts/catalog.ts: 100% Stmts / 100% Branch / 100% Funcs / 100% Lines
+  - src/modules/catalog/index.ts: 100% Stmts / 100% Branch / 100% Funcs / 100% Lines
+  - src/modules/catalog/domain/catalog-errors.ts: 100% Stmts / 100% Branch / 100% Funcs / 100% Lines
+  - src/modules/catalog/domain/catalog.ts: 100% Stmts / 97.67% Branch / 100% Funcs / 100% Lines
+  - src/modules/catalog/infrastructure/catalog-rate-limiter.ts: 100% Stmts / 100% Branch / 100% Funcs / 100% Lines
+  - src/modules/catalog/infrastructure/catalog-repository.ts: 100% Stmts / 100% Branch / 100% Funcs / 100% Lines
+  - src/modules/catalog/application/search-published-events.ts: 96.55% Stmts / 93.75% Branch / 100% Funcs / 96.55% Lines
+
+[4] Step 2 (contract + SAST + integration + build)
+corepack pnpm run test:contract
+EXIT=0 ([CONTRACT] PASS (10/10) -> reports/contract/fail-closed.json)
+
+corepack pnpm run security:sast
+EXIT=0 ([SAST] PASS (6/6), ESLint files=139 errors=0 warnings=0, 0 bypass violations, 0 UI DB/storage leaks -> reports/security/sast-fail-closed.json)
+
+corepack pnpm run test:integration
+EXIT=0 (6/6 test files passed, 26/26 tests passed; incl. 3/3 P3-001 PGlite FORCE RLS tests)
+
+corepack pnpm run build
+EXIT=0 (Next.js 16.4.6 Turbopack; ruta dinamica /api/v1/catalog/events compilada)
+
+[5] Step 3 (secrets + sites SHA-256 + higiene)
+corepack pnpm run security:secrets
+EXIT=0 ([SECRET_SCAN] PASS (files=426, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH) -> reports/security/secret-scan.json)
+
+Verificación SHA-256 docs/evidence/W01/P0-001/sha256-sites.txt
+EXIT=0 (SITES_SHA256=19/19 MATCH)
+
+Higiene LF / sin BOM / emails .invalid / assertNoBannedMockData() sobre los 12 archivos de código/test/docs iniciales P3-001
+EXIT=0 (HYGIENE_PASS=12/12)
