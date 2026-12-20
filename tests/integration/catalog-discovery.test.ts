@@ -465,3 +465,352 @@ describe("P3-001 Integration: PGlite FORCE RLS published events catalog", () => 
     expect(invalid.body).toMatchObject({ code: "VALIDATION_ERROR", httpStatus: 422 });
   });
 });
+
+describe("P3-002 Integration: PGlite FORCE RLS catalog filters, sorting and pagination", () => {
+  const P3002_IDS = {
+    eventMidnightMadrid: "48000000-0000-4000-8000-000000000001",
+    modMidnightMadrid: "58000000-0000-4000-8000-000000000001",
+    tierMidnightMadrid: "68000000-0000-4000-8000-000000000001",
+    eventWildcard: "48000000-0000-4000-8000-000000000002",
+    modWildcard: "58000000-0000-4000-8000-000000000002",
+    tierWildcard: "68000000-0000-4000-8000-000000000002",
+    eventTieLow: "48000000-0000-4000-8000-000000000003",
+    modTieLow: "58000000-0000-4000-8000-000000000003",
+    tierTieLow: "68000000-0000-4000-8000-000000000003",
+    eventTieHigh: "48000000-0000-4000-8000-000000000004",
+    modTieHigh: "58000000-0000-4000-8000-000000000004",
+    tierTieHigh: "68000000-0000-4000-8000-000000000004",
+    correlationId: "b8000000-0000-4000-8000-000000000001",
+  } as const;
+
+  let filterExecutor: DbExecutor | null = null;
+
+  beforeAll(async () => {
+    filterExecutor = await setupSeededCatalogDb();
+    await withSystemBypassTx(
+      {
+        scope: "MIGRATION_OR_SEED",
+        correlationId: P3002_IDS.correlationId,
+        reason:
+          "Seed P3-002 edge cases: Madrid midnight DST boundary, literal %_\\ text and price/distance tie events",
+      },
+      async (tx) => {
+        await tx.query(
+          `INSERT INTO public.events (
+             id, organization_id, slug, title, discipline, status, region, municipality,
+             location_name, starts_at_utc, registration_closes_at_utc, timezone,
+             regulation_summary, cancellation_policy_summary, public_contact_email
+           ) VALUES
+             ($1, $5, 'carrera-madrugada-madrid-cest', 'Carrera Madrugada CEST', 'running', 'PUBLISHED', 'Comunidad de Madrid', 'Madrid',
+              'Parque del Retiro', '2027-04-17T23:00:00Z', '2027-04-16T21:59:59Z', 'Europe/Madrid',
+              'Reglamento demo', 'Cancelación demo', 'madrugada@oak-demo.invalid'),
+             ($2, $5, 'trail-literal-comodines-cercedilla', 'Trail 100% Ruta_A\\B', 'trail', 'PUBLISHED', 'Comunidad de Madrid', 'Cercedilla',
+              'Puerto de la Fuenfría', '2027-07-10T07:00:00Z', '2027-07-08T21:59:59Z', 'Europe/Madrid',
+              'Reglamento demo', 'Cancelación demo', 'comodines@oak-demo.invalid'),
+             ($3, $5, 'trail-desempate-a-patones', 'Trail Desempate A', 'trail', 'PUBLISHED', 'Comunidad de Madrid', 'Patones',
+              'Presa del Atazar', '2027-09-05T07:00:00Z', '2027-09-02T21:59:59Z', 'Europe/Madrid',
+              'Reglamento demo', 'Cancelación demo', 'desempate-a@oak-demo.invalid'),
+             ($4, $5, 'trail-desempate-b-patones', 'Trail Desempate B', 'trail', 'PUBLISHED', 'Comunidad de Madrid', 'Patones',
+              'Presa del Atazar', '2027-09-05T07:00:00Z', '2027-09-02T21:59:59Z', 'Europe/Madrid',
+              'Reglamento demo', 'Cancelación demo', 'desempate-b@oak-demo.invalid')`,
+          [
+            P3002_IDS.eventMidnightMadrid,
+            P3002_IDS.eventWildcard,
+            P3002_IDS.eventTieLow,
+            P3002_IDS.eventTieHigh,
+            SEED_IDS.org1,
+          ],
+        );
+
+        await tx.query(
+          `INSERT INTO public.event_modalities (
+             id, event_id, name, distance_meters, elevation_gain_meters, level, time_limit_minutes, capacity_limit, reserved_count
+           ) VALUES
+             ($1, $5, '10K Exacto', 10000, 40, 'INICIACION', 90, 100, 10),
+             ($2, $6, '25K Exacto', 25000, 950, 'AVANZADO', 270, 120, 20),
+             ($3, $7, '18K Empate', 18000, 600, 'MEDIO', 200, 100, 5),
+             ($4, $8, '18K Empate', 18000, 600, 'MEDIO', 200, 100, 5)`,
+          [
+            P3002_IDS.modMidnightMadrid,
+            P3002_IDS.modWildcard,
+            P3002_IDS.modTieLow,
+            P3002_IDS.modTieHigh,
+            P3002_IDS.eventMidnightMadrid,
+            P3002_IDS.eventWildcard,
+            P3002_IDS.eventTieLow,
+            P3002_IDS.eventTieHigh,
+          ],
+        );
+
+        await tx.query(
+          `INSERT INTO public.price_tiers (
+             id, event_modality_id, label, amount_cents, management_fee_cents, total_cents, currency,
+             valid_from_utc, valid_until_utc, max_quantity
+           ) VALUES
+             ($1, $5, 'General', 1700, 100, 1800, 'EUR', '2026-11-01T00:00:00Z', '2027-04-16T21:59:59Z', 100),
+             ($2, $6, 'General', 3900, 100, 4000, 'EUR', '2026-11-01T00:00:00Z', '2027-07-08T21:59:59Z', 120),
+             ($3, $7, 'General', 2500, 200, 2700, 'EUR', '2026-11-01T00:00:00Z', '2027-09-02T21:59:59Z', 100),
+             ($4, $8, 'General', 2500, 200, 2700, 'EUR', '2026-11-01T00:00:00Z', '2027-09-02T21:59:59Z', 100)`,
+          [
+            P3002_IDS.tierMidnightMadrid,
+            P3002_IDS.tierWildcard,
+            P3002_IDS.tierTieLow,
+            P3002_IDS.tierTieHigh,
+            P3002_IDS.modMidnightMadrid,
+            P3002_IDS.modWildcard,
+            P3002_IDS.modTieLow,
+            P3002_IDS.modTieHigh,
+          ],
+        );
+      },
+      filterExecutor,
+    );
+  }, 30_000);
+
+  afterAll(async () => {
+    if (filterExecutor) {
+      await filterExecutor.close();
+      filterExecutor = null;
+    }
+  });
+
+  async function queryCatalog(queryString: string) {
+    vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const repo = createPgCatalogRepository(filterExecutor!);
+    const rateLimiter = createInMemoryRateLimiter();
+    return executeCatalogSearchRoute(
+      new Request(`http://127.0.0.1:3000/api/v1/catalog/events${queryString}`),
+      {
+        actor: createAnonymousActorContext(),
+        catalogRepository: repo,
+        rateLimiter,
+        nowUtc: REFERENCE_NOW,
+      },
+    );
+  }
+
+  it("filters by q (accents, apostrophe, org name, literal wildcards %_\\, SQLi and private notes)", async () => {
+    const accented = PublicCatalogSearchResponseSchema.parse(
+      (await queryCatalog("?q=alhondiga")).body,
+    );
+    expect(accented.items.map((item) => item.id)).toEqual([SEED_IDS.event7Alhondiga]);
+    expect(accented.appliedFilters.q).toBe("alhondiga");
+
+    const apostrophe = PublicCatalogSearchResponseSchema.parse(
+      (await queryCatalog("?q=O'Donnell")).body,
+    );
+    expect(apostrophe.items.map((item) => item.id)).toEqual([SEED_IDS.event8HenaresFree]);
+
+    const collapsed = PublicCatalogSearchResponseSchema.parse(
+      (await queryCatalog("?q=%20%20Puentes%20%20%20Viejas%20")).body,
+    );
+    expect(collapsed.items.map((item) => item.id)).toEqual([SEED_IDS.event1PuentesViejas]);
+    expect(collapsed.appliedFilters.q).toBe("Puentes Viejas");
+
+    const orgMatch = PublicCatalogSearchResponseSchema.parse(
+      (await queryCatalog("?q=senderos")).body,
+    );
+    expect(orgMatch.totalItems).toBe(8);
+
+    const pct = PublicCatalogSearchResponseSchema.parse((await queryCatalog("?q=%25")).body);
+    expect(pct.items.map((item) => item.id)).toEqual([P3002_IDS.eventWildcard]);
+
+    const underscore = PublicCatalogSearchResponseSchema.parse((await queryCatalog("?q=_")).body);
+    expect(underscore.items.map((item) => item.id)).toEqual([P3002_IDS.eventWildcard]);
+
+    const backslash = PublicCatalogSearchResponseSchema.parse((await queryCatalog("?q=%5C")).body);
+    expect(backslash.items.map((item) => item.id)).toEqual([P3002_IDS.eventWildcard]);
+
+    const sqli = PublicCatalogSearchResponseSchema.parse(
+      (await queryCatalog("?q=%27%20OR%20%271%27%3D%271")).body,
+    );
+    expect(sqli.items).toEqual([]);
+    expect(sqli.totalItems).toBe(0);
+    expect(sqli.totalPages).toBe(0);
+
+    const privateNote = PublicCatalogSearchResponseSchema.parse(
+      (await queryCatalog("?q=SECRET_INTERNAL_NOTE_XYZ")).body,
+    );
+    expect(privateNote.items).toEqual([]);
+  });
+
+  it("filters by disciplina and municipio with D0 allowlist enforcement", async () => {
+    const trails = PublicCatalogSearchResponseSchema.parse(
+      (await queryCatalog("?disciplina=trail")).body,
+    );
+    expect(trails.items.every((item) => item.discipline === "trail")).toBe(true);
+    expect(trails.totalItems).toBe(6);
+    expect(trails.appliedFilters.disciplina).toBe("trail");
+
+    const running = PublicCatalogSearchResponseSchema.parse(
+      (await queryCatalog("?disciplina=running")).body,
+    );
+    expect(running.items.every((item) => item.discipline === "running")).toBe(true);
+    expect(running.totalItems).toBe(5);
+
+    const alcala = PublicCatalogSearchResponseSchema.parse(
+      (await queryCatalog("?municipio=Alcal%C3%A1%20de%20Henares")).body,
+    );
+    expect(alcala.items.map((item) => item.id)).toEqual([SEED_IDS.event8HenaresFree]);
+    expect(alcala.appliedFilters.municipio).toBe("alcala de henares");
+
+    const badDisc = await queryCatalog("?disciplina=ciclismo");
+    expect(badDisc.status).toBe(422);
+    expect(badDisc.body).toMatchObject({ code: "DOMAIN_SCOPE_VIOLATION_D0" });
+
+    const badMuni = await queryCatalog("?municipio=Segovia");
+    expect(badMuni.status).toBe(422);
+    expect(badMuni.body).toMatchObject({ code: "DOMAIN_SCOPE_VIOLATION_D0" });
+  });
+
+  it("filters fechaDesde/fechaHasta using Europe/Madrid day boundaries and rejects invalid/inverted ranges", async () => {
+    const april18 = PublicCatalogSearchResponseSchema.parse(
+      (await queryCatalog("?fechaDesde=2027-04-18&fechaHasta=2027-04-18")).body,
+    );
+    expect(april18.items.map((item) => item.id)).toEqual([
+      P3002_IDS.eventMidnightMadrid,
+      SEED_IDS.event1PuentesViejas,
+    ]);
+
+    const april17 = PublicCatalogSearchResponseSchema.parse(
+      (await queryCatalog("?fechaDesde=2027-04-17&fechaHasta=2027-04-17")).body,
+    );
+    expect(april17.items).toEqual([]);
+
+    const pastRange = PublicCatalogSearchResponseSchema.parse(
+      (await queryCatalog("?fechaDesde=2026-01-01&fechaHasta=2026-12-31")).body,
+    );
+    expect(pastRange.items).toEqual([]);
+
+    const inverted = await queryCatalog("?fechaDesde=2027-06-01&fechaHasta=2027-05-01");
+    expect(inverted.status).toBe(422);
+    expect(inverted.body).toMatchObject({
+      code: "DATE_RANGE_INVERTED",
+      fieldErrors: [expect.objectContaining({ field: "fechaHasta", code: "DATE_RANGE_INVERTED" })],
+    });
+
+    const invalidCal = await queryCatalog("?fechaDesde=2026-02-30");
+    expect(invalidCal.status).toBe(422);
+    expect(invalidCal.body).toMatchObject({ code: "VALIDATION_ERROR" });
+  });
+
+  it("filters distancia buckets, distMinKm/MaxKm and nivel via EXISTS without duplicating multi-modality events", async () => {
+    const upto10 = PublicCatalogSearchResponseSchema.parse(
+      (await queryCatalog("?distancia=hasta-10k")).body,
+    );
+    expect(upto10.items.map((item) => item.id)).toEqual([
+      SEED_IDS.event7Alhondiga,
+      P3002_IDS.eventMidnightMadrid,
+      SEED_IDS.event8HenaresFree,
+      SEED_IDS.event9Polvoranca,
+    ]);
+
+    const mid = PublicCatalogSearchResponseSchema.parse(
+      (await queryCatalog("?distancia=10k-25k")).body,
+    );
+    const midIds = mid.items.map((item) => item.id);
+    expect(midIds).toContain(SEED_IDS.event7Alhondiga);
+    expect(midIds).toContain(SEED_IDS.event1PuentesViejas);
+    expect(midIds).toContain(P3002_IDS.eventWildcard);
+    expect(midIds).not.toContain(P3002_IDS.eventMidnightMadrid);
+    expect(new Set(midIds).size).toBe(midIds.length);
+
+    const long = PublicCatalogSearchResponseSchema.parse(
+      (await queryCatalog("?distancia=mas-25k")).body,
+    );
+    expect(long.items.map((item) => item.id)).toEqual([SEED_IDS.event1PuentesViejas]);
+
+    const kmRange = PublicCatalogSearchResponseSchema.parse(
+      (await queryCatalog("?distMinKm=15&distMaxKm=22")).body,
+    );
+    expect(kmRange.items.map((item) => item.id)).toEqual([
+      SEED_IDS.event7Alhondiga,
+      SEED_IDS.event2Najarra,
+      SEED_IDS.event3AbantosFull,
+      EXTRA_IDS.eventFutureTier,
+      P3002_IDS.eventTieLow,
+      P3002_IDS.eventTieHigh,
+    ]);
+
+    const sameModMismatch = PublicCatalogSearchResponseSchema.parse(
+      (await queryCatalog("?nivel=MEDIO&distancia=mas-25k")).body,
+    );
+    expect(sameModMismatch.items).toEqual([]);
+
+    const sameModMismatch2 = PublicCatalogSearchResponseSchema.parse(
+      (await queryCatalog("?nivel=INICIACION&distancia=10k-25k")).body,
+    );
+    expect(sameModMismatch2.items).toEqual([]);
+
+    const multiCombo = PublicCatalogSearchResponseSchema.parse(
+      (
+        await queryCatalog(
+          "?disciplina=trail&municipio=Buitrago%20del%20Lozoya&nivel=AVANZADO&distancia=mas-25k",
+        )
+      ).body,
+    );
+    expect(multiCombo.items.map((item) => item.id)).toEqual([SEED_IDS.event1PuentesViejas]);
+    expect(multiCombo.totalItems).toBe(1);
+    expect(multiCombo.appliedFilters).toMatchObject({
+      disciplina: "trail",
+      municipio: "buitrago del lozoya",
+      nivel: "AVANZADO",
+      distancia: "mas-25k",
+    });
+
+    const badKm = await queryCatalog("?distMinKm=25&distMaxKm=10");
+    expect(badKm.status).toBe(422);
+    expect(badKm.body).toMatchObject({ code: "VALIDATION_ERROR" });
+  });
+
+  it("sorts deterministically by fecha_asc, precio_asc and distancia_asc with id ASC tie-break and consistent filtered pagination", async () => {
+    const byPrice = PublicCatalogSearchResponseSchema.parse(
+      (await queryCatalog("?orden=precio_asc")).body,
+    );
+    expect(byPrice.appliedFilters.orden).toBe("precio_asc");
+    expect(byPrice.items[0]?.id).toBe(SEED_IDS.event8HenaresFree);
+    expect(byPrice.items[0]?.minTotalCents).toBe(0);
+    const prices = byPrice.items.map((item) => item.minTotalCents);
+    expect(prices).toEqual([...prices].sort((a, b) => a - b));
+
+    const tiePriceIds = byPrice.items
+      .filter((item) => item.minTotalCents === 2700)
+      .map((item) => item.id);
+    expect(tiePriceIds).toEqual([P3002_IDS.eventTieLow, P3002_IDS.eventTieHigh]);
+
+    const byDistance = PublicCatalogSearchResponseSchema.parse(
+      (await queryCatalog("?orden=distancia_asc")).body,
+    );
+    expect(byDistance.appliedFilters.orden).toBe("distancia_asc");
+    expect(byDistance.items[0]?.id).toBe(SEED_IDS.event8HenaresFree);
+    const distances = byDistance.items.map((item) => item.minDistanceMeters);
+    expect(distances).toEqual([...distances].sort((a, b) => a - b));
+
+    const tieDistIds = byDistance.items
+      .filter((item) => item.minDistanceMeters === 18000)
+      .map((item) => item.id);
+    expect(tieDistIds).toEqual([P3002_IDS.eventTieLow, P3002_IDS.eventTieHigh]);
+
+    const page1 = PublicCatalogSearchResponseSchema.parse(
+      (await queryCatalog("?disciplina=trail&orden=precio_asc&pagina=1&pageSize=2")).body,
+    );
+    const page2 = PublicCatalogSearchResponseSchema.parse(
+      (await queryCatalog("?disciplina=trail&orden=precio_asc&pagina=2&pageSize=2")).body,
+    );
+    const page3 = PublicCatalogSearchResponseSchema.parse(
+      (await queryCatalog("?disciplina=trail&orden=precio_asc&pagina=3&pageSize=2")).body,
+    );
+    expect(page1.totalItems).toBe(6);
+    expect(page1.totalPages).toBe(3);
+    const allTrailIds = [...page1.items, ...page2.items, ...page3.items].map((i) => i.id);
+    expect(allTrailIds).toHaveLength(6);
+    expect(new Set(allTrailIds).size).toBe(6);
+
+    const dupParam = await queryCatalog("?disciplina=trail&disciplina=running");
+    expect(dupParam.status).toBe(422);
+
+    const unknownPii = await queryCatalog("?email=leaked@oak-demo.invalid");
+    expect(unknownPii.status).toBe(422);
+    expect(JSON.stringify(unknownPii.body)).not.toContain("leaked@oak-demo.invalid");
+  });
+});

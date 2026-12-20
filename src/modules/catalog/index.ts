@@ -16,7 +16,11 @@ import {
 } from "@/modules/identity";
 import { createOakErrorEnvelope, toOakErrorEnvelope } from "@/shared/contracts/http-errors";
 import { searchPublishedEvents } from "./application/search-published-events";
-import { MAX_CATALOG_PAGE, MAX_CATALOG_PAGE_SIZE } from "./domain/catalog";
+import {
+  CATALOG_ALLOWED_QUERY_PARAMS,
+  MAX_CATALOG_PAGE,
+  MAX_CATALOG_PAGE_SIZE,
+} from "./domain/catalog";
 import {
   CatalogDomainError,
   catalogValidationError,
@@ -33,6 +37,13 @@ import {
 
 export {
   buildDefaultAppliedFilters,
+  CATALOG_ALLOWED_QUERY_PARAMS,
+  CATALOG_DATE_RANGE_INVERTED_ISSUE,
+  CATALOG_DISTANCE_BUCKETS,
+  CATALOG_DISTANCE_RANGE_INVERTED_ISSUE,
+  CATALOG_MAX_DISTANCE_KM,
+  CATALOG_MIN_DISTANCE_KM,
+  CATALOG_QUERY_MAX_LENGTH,
   CATALOG_SORT_ORDERS,
   computePaginationOffset,
   computeTotalPages,
@@ -41,28 +52,39 @@ export {
   DEFAULT_CATALOG_PAGE_SIZE,
   DEFAULT_CATALOG_SORT_ORDER,
   DISCIPLINES,
+  escapeSqlLikePattern,
   EVENT_LEVELS,
   EVENT_MEDIA_MAX_BYTES,
   EVENT_MEDIA_MIME_TYPES,
   EVENT_STATUSES,
   EVENT_TIMEZONE,
+  getDistanceBucketBoundsMeters,
+  getMadridDateUpperBoundUtc,
   isEventEligibleForPublicCatalog,
   isStrictUtcTimestamp,
+  isValidIsoCalendarDate,
   isValidKebabSlug,
   isValidMadridMunicipality,
   MADRID_MUNICIPALITIES_NORMALIZED,
+  madridLocalDateStartToUtcIso,
   MAX_CATALOG_PAGE,
   MAX_CATALOG_PAGE_SIZE,
+  normalizeCatalogMunicipality,
+  normalizeCatalogSearchQuery,
   normalizeCatalogText,
   parseStrictPositiveInteger,
   REGION_MADRID,
   sortUniqueEventLevels,
+  type CatalogAllowedQueryParam,
   type CatalogAppliedFiltersState,
+  type CatalogDistanceBucket,
   type CatalogSortOrder,
   type Discipline,
+  type DistanceBucketBoundsMeters,
   type EventLevel,
   type EventMediaMimeType,
   type EventStatus,
+  type MadridDateUpperBoundUtc,
   type PublicCatalogEligibilityInput,
 } from "./domain/catalog";
 export {
@@ -86,6 +108,7 @@ export {
   createPgCatalogRepository,
   type CatalogRepository,
   type CatalogRepositoryActor,
+  type CatalogSearchFilters,
   type ListPublishedEventsRepoInput,
   type PublishedEventsPage,
 } from "./infrastructure/catalog-repository";
@@ -139,39 +162,76 @@ async function resolveOptionalActor(
   }
 }
 
-export function extractCatalogPaginationQuery(url: URL): Record<string, string> {
-  const duplicateFieldErrors: CatalogFieldError[] = [];
-  const rawQuery: Record<string, string> = {};
+const ALLOWED_QUERY_PARAMS_SET = new Set<string>(CATALOG_ALLOWED_QUERY_PARAMS);
 
-  for (const key of ["pagina", "pageSize"] as const) {
+function buildDuplicateParamError(key: string): CatalogFieldError {
+  if (key === "pageSize") {
+    return {
+      field: "pageSize",
+      code: "INVALID_PAGE_SIZE",
+      messageKey: "oak.errors.fields.invalidPageSize",
+      userMessageEs: `Indica un único valor entero de tamaño de página entre 1 y ${MAX_CATALOG_PAGE_SIZE}.`,
+    };
+  }
+  if (key === "pagina") {
+    return {
+      field: "pagina",
+      code: "INVALID_PAGE",
+      messageKey: "oak.errors.fields.invalidPage",
+      userMessageEs: `Indica un único valor entero de página entre 1 y ${MAX_CATALOG_PAGE}.`,
+    };
+  }
+  return {
+    field: key,
+    code: "DUPLICATE_PARAMETER",
+    messageKey: "oak.errors.fields.duplicateParameter",
+    userMessageEs: "Indica un único valor para este parámetro de consulta.",
+  };
+}
+
+export function extractCatalogSearchQuery(url: URL): Record<string, string> {
+  const fieldErrors: CatalogFieldError[] = [];
+  const entries: Array<[string, string]> = [];
+  const seenKeys = new Set<string>();
+  let hasUnknownParam = false;
+
+  for (const key of url.searchParams.keys()) {
+    if (seenKeys.has(key)) {
+      continue;
+    }
+    seenKeys.add(key);
+
+    if (!ALLOWED_QUERY_PARAMS_SET.has(key)) {
+      hasUnknownParam = true;
+      continue;
+    }
+
     const values = url.searchParams.getAll(key);
     if (values.length > 1) {
-      duplicateFieldErrors.push({
-        field: key,
-        code: key === "pageSize" ? "INVALID_PAGE_SIZE" : "INVALID_PAGE",
-        messageKey:
-          key === "pageSize"
-            ? "oak.errors.fields.invalidPageSize"
-            : "oak.errors.fields.invalidPage",
-        userMessageEs:
-          key === "pageSize"
-            ? `Indica un único valor entero de tamaño de página entre 1 y ${MAX_CATALOG_PAGE_SIZE}.`
-            : `Indica un único valor entero de página entre 1 y ${MAX_CATALOG_PAGE}.`,
-      });
+      fieldErrors.push(buildDuplicateParamError(key));
     } else if (values.length === 1 && values[0] !== undefined) {
-      if (key === "pagina") {
-        rawQuery.pagina = values[0];
-      } else {
-        rawQuery.pageSize = values[0];
-      }
+      entries.push([key, values[0]]);
     }
   }
 
-  if (duplicateFieldErrors.length > 0) {
-    throw catalogValidationError(duplicateFieldErrors);
+  if (hasUnknownParam) {
+    fieldErrors.push({
+      field: "query",
+      code: "INVALID_FIELD",
+      messageKey: "oak.errors.fields.invalid",
+      userMessageEs: "La consulta incluye parámetros no permitidos.",
+    });
   }
 
-  return rawQuery;
+  if (fieldErrors.length > 0) {
+    throw catalogValidationError(fieldErrors);
+  }
+
+  return Object.fromEntries(entries);
+}
+
+export function extractCatalogPaginationQuery(url: URL): Record<string, string> {
+  return extractCatalogSearchQuery(url);
 }
 
 function mapCatalogError(
@@ -217,7 +277,7 @@ export async function executeCatalogSearchRoute(
     const clientIp = extractClientIp(request.headers);
     assertPublicCatalogSearchRateLimit(rateLimiter, hashRateLimitIdentifier(`catalog:${clientIp}`));
 
-    const rawQuery = extractCatalogPaginationQuery(new URL(request.url));
+    const rawQuery = extractCatalogSearchQuery(new URL(request.url));
     const actor = await resolveOptionalActor(request, correlationId, overrides);
     const catalogRepository = overrides?.catalogRepository ?? createPgCatalogRepository();
     const nowUtc = overrides?.nowUtc ?? new Date();

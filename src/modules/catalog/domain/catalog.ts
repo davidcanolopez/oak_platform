@@ -18,16 +18,41 @@ export type EventMediaMimeType = (typeof EVENT_MEDIA_MIME_TYPES)[number];
 export const CATALOG_SORT_ORDERS = ["fecha_asc", "precio_asc", "distancia_asc"] as const;
 export type CatalogSortOrder = (typeof CATALOG_SORT_ORDERS)[number];
 
+export const CATALOG_DISTANCE_BUCKETS = ["hasta-10k", "10k-25k", "mas-25k"] as const;
+export type CatalogDistanceBucket = (typeof CATALOG_DISTANCE_BUCKETS)[number];
+
+export const CATALOG_ALLOWED_QUERY_PARAMS = [
+  "q",
+  "disciplina",
+  "municipio",
+  "fechaDesde",
+  "fechaHasta",
+  "distancia",
+  "distMinKm",
+  "distMaxKm",
+  "nivel",
+  "orden",
+  "pagina",
+  "pageSize",
+] as const;
+export type CatalogAllowedQueryParam = (typeof CATALOG_ALLOWED_QUERY_PARAMS)[number];
+
 export const REGION_MADRID = "Comunidad de Madrid" as const;
 export const EVENT_TIMEZONE = "Europe/Madrid" as const;
 export const CURRENCY_EUR = "EUR" as const;
 
 export const EVENT_MEDIA_MAX_BYTES = 5_242_880;
+export const CATALOG_QUERY_MAX_LENGTH = 80;
+export const CATALOG_MIN_DISTANCE_KM = 1;
+export const CATALOG_MAX_DISTANCE_KM = 500;
 export const DEFAULT_CATALOG_SORT_ORDER: CatalogSortOrder = "fecha_asc";
 export const DEFAULT_CATALOG_PAGE = 1;
 export const DEFAULT_CATALOG_PAGE_SIZE = 12;
 export const MAX_CATALOG_PAGE_SIZE = 24;
 export const MAX_CATALOG_PAGE = 1_000_000;
+
+export const CATALOG_DATE_RANGE_INVERTED_ISSUE = "DATE_RANGE_INVERTED";
+export const CATALOG_DISTANCE_RANGE_INVERTED_ISSUE = "DISTANCE_RANGE_INVERTED";
 
 export const MADRID_MUNICIPALITIES_NORMALIZED = [
   "alcala de henares",
@@ -95,8 +120,20 @@ const EVENT_LEVEL_ORDER = new Map<EventLevel, number>(
 
 const UTC_ISO_SECONDS_REGEX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 const UTC_ISO_MILLIS_REGEX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+const ISO_CALENDAR_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const KEBAB_CHARSET_REGEX = /^[a-z0-9-]+$/;
 const POSITIVE_INTEGER_REGEX = /^[0-9]+$/;
+
+const MADRID_OFFSET_FORMATTER = new Intl.DateTimeFormat("en-GB", {
+  timeZone: EVENT_TIMEZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
 
 export interface CatalogAppliedFiltersState {
   readonly q: string | null;
@@ -104,11 +141,21 @@ export interface CatalogAppliedFiltersState {
   readonly municipio: string | null;
   readonly fechaDesde: string | null;
   readonly fechaHasta: string | null;
-  readonly distancia: string | null;
+  readonly distancia: CatalogDistanceBucket | null;
   readonly distMinKm: number | null;
   readonly distMaxKm: number | null;
   readonly nivel: EventLevel | null;
   readonly orden: CatalogSortOrder;
+}
+
+export interface DistanceBucketBoundsMeters {
+  readonly minMeters: number;
+  readonly maxMeters: number | null;
+}
+
+export interface MadridDateUpperBoundUtc {
+  readonly operator: "<" | "<=";
+  readonly boundUtcIso: string;
 }
 
 export interface PublicCatalogEligibilityInput {
@@ -130,6 +177,132 @@ export function isValidMadridMunicipality(value: string): boolean {
   return (
     normalized.length >= 3 && normalized.length <= 60 && MADRID_MUNICIPALITIES_SET.has(normalized)
   );
+}
+
+export function normalizeCatalogMunicipality(value: string): string | null {
+  const normalized = normalizeCatalogText(value);
+  if (
+    normalized.length < 3 ||
+    normalized.length > 60 ||
+    !MADRID_MUNICIPALITIES_SET.has(normalized)
+  ) {
+    return null;
+  }
+  return normalized;
+}
+
+function hasControlOrHtmlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f || code === 0x3c || code === 0x3e) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function normalizeCatalogSearchQuery(
+  raw: string,
+): { readonly ok: true; readonly value: string | null } | { readonly ok: false } {
+  if (hasControlOrHtmlChars(raw)) {
+    return { ok: false };
+  }
+  const normalized = raw.normalize("NFC").replace(/\s+/g, " ").trim();
+  if (normalized.length === 0) {
+    return { ok: true, value: null };
+  }
+  if (normalized.length > CATALOG_QUERY_MAX_LENGTH) {
+    return { ok: false };
+  }
+  return { ok: true, value: normalized };
+}
+
+export function escapeSqlLikePattern(value: string): string {
+  return value.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
+}
+
+export function isValidIsoCalendarDate(value: string): boolean {
+  if (!ISO_CALENDAR_DATE_REGEX.test(value)) {
+    return false;
+  }
+  const parts = value.split("-").map(Number);
+  const year = parts[0];
+  const month = parts[1];
+  const day = parts[2];
+  if (
+    year === undefined ||
+    month === undefined ||
+    day === undefined ||
+    year < 1000 ||
+    year > 9999 ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31
+  ) {
+    return false;
+  }
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  return (
+    parsed.getUTCFullYear() === year &&
+    parsed.getUTCMonth() === month - 1 &&
+    parsed.getUTCDate() === day
+  );
+}
+
+function getMadridOffsetMs(utcMs: number): number {
+  const parts = MADRID_OFFSET_FORMATTER.formatToParts(new Date(utcMs));
+  const read = (type: Intl.DateTimeFormatPartTypes): number =>
+    Number(parts.find((part) => part.type === type)?.value ?? "0");
+  const asUtcMs = Date.UTC(
+    read("year"),
+    read("month") - 1,
+    read("day"),
+    read("hour"),
+    read("minute"),
+    read("second"),
+  );
+  return asUtcMs - utcMs;
+}
+
+export function madridLocalDateStartToUtcIso(isoDate: string): string {
+  if (!isValidIsoCalendarDate(isoDate)) {
+    throw new RangeError(`Invalid calendar date: ${isoDate}`);
+  }
+  const [year, month, day] = isoDate.split("-").map(Number) as [number, number, number];
+  const nominalUtcMs = Date.UTC(year, month - 1, day, 0, 0, 0);
+  const firstOffsetMs = getMadridOffsetMs(nominalUtcMs);
+  const candidateMs = nominalUtcMs - firstOffsetMs;
+  const refinedOffsetMs = getMadridOffsetMs(candidateMs);
+  return new Date(nominalUtcMs - refinedOffsetMs).toISOString();
+}
+
+export function getMadridDateUpperBoundUtc(isoDate: string): MadridDateUpperBoundUtc {
+  if (!isValidIsoCalendarDate(isoDate)) {
+    throw new RangeError(`Invalid calendar date: ${isoDate}`);
+  }
+  if (isoDate === "9999-12-31") {
+    return { operator: "<=", boundUtcIso: "9999-12-31T23:59:59.999Z" };
+  }
+  const [year, month, day] = isoDate.split("-").map(Number) as [number, number, number];
+  const nextDateIso = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
+  return {
+    operator: "<",
+    boundUtcIso: madridLocalDateStartToUtcIso(nextDateIso),
+  };
+}
+
+export function getDistanceBucketBoundsMeters(
+  bucket: CatalogDistanceBucket,
+): DistanceBucketBoundsMeters {
+  switch (bucket) {
+    case "hasta-10k":
+      return { minMeters: 1, maxMeters: 10_000 };
+    case "10k-25k":
+      return { minMeters: 10_001, maxMeters: 25_000 };
+    case "mas-25k":
+      return { minMeters: 25_001, maxMeters: null };
+  }
 }
 
 export function isStrictUtcTimestamp(value: string): boolean {

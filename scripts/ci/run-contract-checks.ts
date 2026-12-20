@@ -9,6 +9,22 @@ import { ORG_ROLES } from "../../src/modules/identity/domain/actor";
 import { validateSafeInternalReturnTo } from "../../src/modules/identity/domain/return-to";
 import { MEMBERSHIP_STATUSES } from "../../src/modules/organization/domain/membership";
 import {
+  CATALOG_ALLOWED_QUERY_PARAMS,
+  CATALOG_DISTANCE_BUCKETS,
+  CATALOG_MAX_DISTANCE_KM,
+  CATALOG_MIN_DISTANCE_KM,
+  CATALOG_QUERY_MAX_LENGTH,
+  CATALOG_SORT_ORDERS,
+  DEFAULT_CATALOG_PAGE,
+  DEFAULT_CATALOG_PAGE_SIZE,
+  DEFAULT_CATALOG_SORT_ORDER,
+  DISCIPLINES,
+  EVENT_LEVELS,
+  EVENT_STATUSES,
+  MADRID_MUNICIPALITIES_NORMALIZED,
+  MAX_CATALOG_PAGE_SIZE,
+} from "../../src/modules/catalog/domain/catalog";
+import {
   ActorSessionResponseSchema,
   LoginPasswordRequestSchema,
   LoginSuccessResponseSchema,
@@ -17,6 +33,12 @@ import {
   PasswordRecoveryRequestSchema,
   RegisterAthleteRequestSchema,
 } from "../../src/shared/contracts/auth";
+import {
+  PublicCatalogPaginationQuerySchema,
+  PublicCatalogSearchQuerySchema,
+  PublicCatalogSearchResponseSchema,
+  PublicEventSummarySchema,
+} from "../../src/shared/contracts/catalog";
 import {
   OAK_ERROR_CODES,
   OakErrorEnvelopeSchema,
@@ -38,8 +60,23 @@ interface ContractCheckResult {
   readonly details: string;
 }
 
+interface OpenApiParameter {
+  readonly name?: string;
+  readonly in?: string;
+  readonly $ref?: string;
+  readonly schema?: {
+    readonly type?: string;
+    readonly enum?: readonly string[];
+    readonly default?: unknown;
+    readonly minimum?: number;
+    readonly maximum?: number;
+    readonly maxLength?: number;
+  };
+}
+
 interface OpenApiOperation {
   readonly operationId?: string;
+  readonly parameters?: readonly OpenApiParameter[];
   readonly responses?: Record<string, { readonly $ref?: string }>;
   readonly "x-oak-slo"?: { readonly rateLimitPolicy?: string };
   readonly "x-oak-rbac"?: {
@@ -56,7 +93,23 @@ interface OpenApiDocument {
   readonly "x-oak-excluded-d0-capabilities"?: readonly string[];
   readonly paths?: Record<string, Record<string, OpenApiOperation>>;
   readonly components?: {
+    readonly parameters?: Record<string, OpenApiParameter>;
     readonly schemas?: {
+      readonly Discipline?: { readonly enum?: readonly string[] };
+      readonly EventLevel?: { readonly enum?: readonly string[] };
+      readonly EventStatus?: { readonly enum?: readonly string[] };
+      readonly MadridMunicipality?: {
+        readonly "x-oak-allowlist-count"?: number;
+        readonly "x-oak-allowlist-normalized"?: readonly string[];
+      };
+      readonly PublicCatalogSearchResponse?: {
+        readonly properties?: {
+          readonly appliedFilters?: {
+            readonly properties?: Record<string, unknown>;
+          };
+        };
+        readonly example?: unknown;
+      };
       readonly SafeInternalReturnTo?: {
         readonly "x-oak-runtime-validation"?: Record<string, unknown>;
         readonly allOf?: readonly { readonly pattern?: string }[];
@@ -496,6 +549,134 @@ export function evaluateContractChecks(): ContractReportPayload {
         false,
       );
       return "All strict Zod schemas (auth, organization, pagination <= 50, OakErrorEnvelope) enforced negative rejections cleanly.";
+    }),
+    runCheck("zod_catalog_openapi_parity", "P3-001-P3-03/P3-002", () => {
+      const searchOp = operations.find((item) => item.op.operationId === "searchPublicEvents");
+      assert.ok(searchOp, "searchPublicEvents operation missing in oak-api.v1.json.");
+
+      const paramComponents = new Map<string, OpenApiParameter>(
+        Object.entries(apiDoc.components?.parameters ?? {}),
+      );
+      const resolvedQueryParams = new Map<string, OpenApiParameter>();
+      for (const paramRef of searchOp.op.parameters ?? []) {
+        const refPrefix = "#/components/parameters/";
+        const refName = paramRef.$ref?.startsWith(refPrefix)
+          ? paramRef.$ref.slice(refPrefix.length)
+          : null;
+        const resolved = refName ? paramComponents.get(refName) : paramRef;
+        if (resolved?.in === "query" && resolved.name) {
+          resolvedQueryParams.set(resolved.name, resolved);
+        }
+      }
+
+      assert.deepEqual(
+        [...resolvedQueryParams.keys()].sort(),
+        [...CATALOG_ALLOWED_QUERY_PARAMS].sort(),
+        "Catalog query parameter set drifted from oak-api.v1.json searchPublicEvents.",
+      );
+      assert.equal(resolvedQueryParams.get("q")?.schema?.maxLength, CATALOG_QUERY_MAX_LENGTH);
+      assert.deepEqual(
+        resolvedQueryParams.get("distancia")?.schema?.enum,
+        CATALOG_DISTANCE_BUCKETS,
+      );
+      assert.equal(resolvedQueryParams.get("distMinKm")?.schema?.minimum, CATALOG_MIN_DISTANCE_KM);
+      assert.equal(resolvedQueryParams.get("distMinKm")?.schema?.maximum, CATALOG_MAX_DISTANCE_KM);
+      assert.equal(resolvedQueryParams.get("distMaxKm")?.schema?.minimum, CATALOG_MIN_DISTANCE_KM);
+      assert.equal(resolvedQueryParams.get("distMaxKm")?.schema?.maximum, CATALOG_MAX_DISTANCE_KM);
+      assert.deepEqual(resolvedQueryParams.get("orden")?.schema?.enum, CATALOG_SORT_ORDERS);
+      assert.equal(resolvedQueryParams.get("orden")?.schema?.default, DEFAULT_CATALOG_SORT_ORDER);
+      assert.equal(resolvedQueryParams.get("pagina")?.schema?.minimum, 1);
+      assert.equal(resolvedQueryParams.get("pagina")?.schema?.default, DEFAULT_CATALOG_PAGE);
+      assert.equal(resolvedQueryParams.get("pageSize")?.schema?.minimum, 1);
+      assert.equal(resolvedQueryParams.get("pageSize")?.schema?.maximum, MAX_CATALOG_PAGE_SIZE);
+      assert.equal(resolvedQueryParams.get("pageSize")?.schema?.default, DEFAULT_CATALOG_PAGE_SIZE);
+
+      assert.deepEqual(apiDoc.components?.schemas?.Discipline?.enum, DISCIPLINES);
+      assert.deepEqual(apiDoc.components?.schemas?.EventLevel?.enum, EVENT_LEVELS);
+      assert.deepEqual(apiDoc.components?.schemas?.EventStatus?.enum, EVENT_STATUSES);
+      assert.equal(apiDoc.components?.schemas?.MadridMunicipality?.["x-oak-allowlist-count"], 55);
+      assert.deepEqual(
+        apiDoc.components?.schemas?.MadridMunicipality?.["x-oak-allowlist-normalized"],
+        MADRID_MUNICIPALITIES_NORMALIZED,
+      );
+
+      const responseSchemaDoc = apiDoc.components?.schemas?.PublicCatalogSearchResponse;
+      assert.ok(responseSchemaDoc?.example, "Missing PublicCatalogSearchResponse OpenAPI example.");
+      const parsedExample = PublicCatalogSearchResponseSchema.safeParse(responseSchemaDoc.example);
+      assert.equal(
+        parsedExample.success,
+        true,
+        "PublicCatalogSearchResponse OpenAPI example failed Zod strict validation.",
+      );
+      const openApiAppliedKeys = Object.keys(
+        responseSchemaDoc.properties?.appliedFilters?.properties ?? {},
+      ).sort();
+      assert.deepEqual(openApiAppliedKeys, [
+        "disciplina",
+        "distMaxKm",
+        "distMinKm",
+        "distancia",
+        "fechaDesde",
+        "fechaHasta",
+        "municipio",
+        "nivel",
+        "orden",
+        "q",
+      ]);
+
+      const validFullQuery = PublicCatalogSearchQuerySchema.safeParse({
+        q: "  Puentes   Viejas ",
+        disciplina: "trail",
+        municipio: "Buitrago del Lozoya",
+        fechaDesde: "2027-04-01",
+        fechaHasta: "2027-04-30",
+        distancia: "10k-25k",
+        distMinKm: "10",
+        distMaxKm: "25",
+        nivel: "MEDIO",
+        orden: "precio_asc",
+        pagina: "2",
+        pageSize: "24",
+      });
+      assert.equal(validFullQuery.success, true);
+      if (validFullQuery.success) {
+        assert.equal(validFullQuery.data.municipio, "buitrago del lozoya");
+        assert.equal(validFullQuery.data.q, "Puentes Viejas");
+      }
+
+      assert.equal(
+        PublicCatalogSearchQuerySchema.safeParse({ disciplina: "ciclismo" }).success,
+        false,
+      );
+      assert.equal(
+        PublicCatalogSearchQuerySchema.safeParse({ municipio: "Segovia" }).success,
+        false,
+      );
+      assert.equal(
+        PublicCatalogSearchQuerySchema.safeParse({
+          fechaDesde: "2027-06-01",
+          fechaHasta: "2027-05-01",
+        }).success,
+        false,
+      );
+      assert.equal(
+        PublicCatalogSearchQuerySchema.safeParse({ distMinKm: "30", distMaxKm: "10" }).success,
+        false,
+      );
+      assert.equal(PublicCatalogSearchQuerySchema.safeParse({ distMaxKm: "501" }).success, false);
+      assert.equal(PublicCatalogSearchQuerySchema.safeParse({ q: "a".repeat(81) }).success, false);
+      assert.equal(PublicCatalogSearchQuerySchema.safeParse({ pageSize: "25" }).success, false);
+      assert.equal(PublicCatalogSearchQuerySchema.safeParse({ extra: "1" }).success, false);
+      assert.equal(PublicCatalogPaginationQuerySchema.safeParse({ pageSize: "25" }).success, false);
+      assert.equal(
+        PublicEventSummarySchema.safeParse({
+          ...((responseSchemaDoc.example as { items: Record<string, unknown>[] }).items[0] ?? {}),
+          internalNotes: "forbidden",
+        }).success,
+        false,
+      );
+
+      return "Catalog Zod contracts, 12 searchPublicEvents params, 55 Madrid municipalities, enums, bounds and OpenAPI example match oak-api.v1.json 1:1.";
     }),
     runCheck("synthetic_dataset_contract", "P0-009", () => {
       const validated = validateSyntheticDataset(seedData);
