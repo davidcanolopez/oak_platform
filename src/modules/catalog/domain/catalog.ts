@@ -4,6 +4,26 @@ export type Discipline = (typeof DISCIPLINES)[number];
 export const EVENT_STATUSES = ["DRAFT", "PUBLISHED", "CLOSED", "CANCELLED", "COMPLETED"] as const;
 export type EventStatus = (typeof EVENT_STATUSES)[number];
 
+export const PUBLIC_EVENT_DETAIL_STATUSES = [
+  "PUBLISHED",
+  "CLOSED",
+  "CANCELLED",
+  "COMPLETED",
+] as const;
+export type PublicEventDetailStatus = (typeof PUBLIC_EVENT_DETAIL_STATUSES)[number];
+
+export const MODALITY_AVAILABILITY_STATES = ["AVAILABLE", "LAST_SPOT", "SOLD_OUT"] as const;
+export type ModalityAvailabilityState = (typeof MODALITY_AVAILABILITY_STATES)[number];
+
+export const REGISTRATION_BLOCKED_REASONS = [
+  "EVENT_CLOSED",
+  "EVENT_CANCELLED",
+  "EVENT_COMPLETED",
+  "REGISTRATION_DEADLINE_PASSED",
+  "CAPACITY_EXHAUSTED",
+] as const;
+export type RegistrationBlockedReason = (typeof REGISTRATION_BLOCKED_REASONS)[number];
+
 export const EVENT_LEVELS = ["INICIACION", "MEDIO", "AVANZADO"] as const;
 export type EventLevel = (typeof EVENT_LEVELS)[number];
 
@@ -388,4 +408,57 @@ export function buildDefaultAppliedFilters(): CatalogAppliedFiltersState {
     nivel: null,
     orden: DEFAULT_CATALOG_SORT_ORDER,
   };
+}
+
+export interface EventRegistrationAvailabilityInput {
+  readonly status: PublicEventDetailStatus;
+  readonly registrationClosesAtUtc: string;
+  readonly modalityRemainingSpots: readonly number[];
+}
+
+export interface EventRegistrationAvailability {
+  readonly canRegister: boolean;
+  readonly registrationBlockedReason: RegistrationBlockedReason | null;
+}
+
+export function resolveModalityAvailabilityState(
+  remainingSpots: number,
+): ModalityAvailabilityState {
+  if (remainingSpots <= 0) {
+    return "SOLD_OUT";
+  }
+  if (remainingSpots === 1) {
+    return "LAST_SPOT";
+  }
+  return "AVAILABLE";
+}
+
+export function isPriceTierActiveAt(
+  tier: { readonly validFromUtc: string; readonly validUntilUtc: string },
+  referenceNowUtc: Date,
+): boolean {
+  const nowMs = referenceNowUtc.getTime();
+  return nowMs >= Date.parse(tier.validFromUtc) && nowMs <= Date.parse(tier.validUntilUtc);
+}
+
+export function evaluateEventRegistrationAvailability(
+  input: EventRegistrationAvailabilityInput,
+  referenceNowUtc: Date,
+): EventRegistrationAvailability {
+  if (input.status === "CANCELLED") {
+    return { canRegister: false, registrationBlockedReason: "EVENT_CANCELLED" };
+  }
+  if (input.status === "COMPLETED") {
+    return { canRegister: false, registrationBlockedReason: "EVENT_COMPLETED" };
+  }
+  if (input.status === "CLOSED") {
+    return { canRegister: false, registrationBlockedReason: "EVENT_CLOSED" };
+  }
+  if (Date.parse(input.registrationClosesAtUtc) <= referenceNowUtc.getTime()) {
+    return { canRegister: false, registrationBlockedReason: "REGISTRATION_DEADLINE_PASSED" };
+  }
+  if (!input.modalityRemainingSpots.some((spots) => spots > 0)) {
+    return { canRegister: false, registrationBlockedReason: "CAPACITY_EXHAUSTED" };
+  }
+  return { canRegister: true, registrationBlockedReason: null };
 }

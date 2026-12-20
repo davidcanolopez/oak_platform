@@ -5,6 +5,7 @@ import { seedDeterministicDataset } from "../../scripts/db/seed";
 import { listMigrationFiles } from "../../scripts/db/with-ephemeral-pg";
 import {
   createPgCatalogRepository,
+  executeCatalogEventDetailRoute,
   executeCatalogSearchRoute,
   resetCatalogRateLimiterForTests,
 } from "@/modules/catalog";
@@ -12,10 +13,13 @@ import {
   buildAuthenticatedActorContext,
   createAnonymousActorContext,
   createInMemoryRateLimiter,
+  type ActorContext,
 } from "@/modules/identity";
 import {
   PublicCatalogSearchResponseSchema,
+  PublicEventDetailSchema,
   type PublicCatalogSearchResponse,
+  type PublicEventDetail,
 } from "@/shared/contracts/catalog";
 import { createPgliteDbExecutor, type DbExecutor } from "@/shared/infrastructure/db";
 import { withSystemBypassTx } from "@/shared/infrastructure/db/admin-client";
@@ -812,5 +816,258 @@ describe("P3-002 Integration: PGlite FORCE RLS catalog filters, sorting and pagi
     const unknownPii = await queryCatalog("?email=leaked@oak-demo.invalid");
     expect(unknownPii.status).toBe(422);
     expect(JSON.stringify(unknownPii.body)).not.toContain("leaked@oak-demo.invalid");
+  });
+});
+
+describe("P3-003 Integration: PGlite FORCE RLS public event detail (UC-CAT-02)", () => {
+  const P3003_IDS = {
+    orgSuspendedOwner: "29000000-0000-4000-8000-000000000091",
+    memSuspendedOwner: "39000000-0000-4000-8000-000000000091",
+    orgOnlyClosed: "19000000-0000-4000-8000-000000000092",
+    evOnlyClosed: "49000000-0000-4000-8000-000000000092",
+    modOnlyClosed: "59000000-0000-4000-8000-000000000092",
+    tierOnlyClosed: "69000000-0000-4000-8000-000000000092",
+    evDraftCancelled: "49000000-0000-4000-8000-000000000093",
+    modDraftCancelled: "59000000-0000-4000-8000-000000000093",
+    tierDraftCancelled: "69000000-0000-4000-8000-000000000093",
+    evPubDraftCancelled: "49000000-0000-4000-8000-000000000094",
+    modPubDraftCancelled: "59000000-0000-4000-8000-000000000094",
+    tierPubDraftCancelled: "69000000-0000-4000-8000-000000000094",
+  } as const;
+
+  beforeAll(async () => {
+    await withSystemBypassTx(
+      {
+        scope: "MIGRATION_OR_SEED",
+        correlationId: "b9000000-0000-4000-8000-000000000003",
+        reason:
+          "Seed P3-003 edge cases: suspended org owner, closed-only org, draft->cancelled, published->draft->cancelled",
+      },
+      async (tx) => {
+        await tx.query(
+          `INSERT INTO public.users (id, email, platform_role, mfa_enabled)
+           VALUES ($1, 'owner-susp@oak-demo.invalid', 'ATHLETE', false)
+           ON CONFLICT (id) DO NOTHING`,
+          [P3003_IDS.orgSuspendedOwner],
+        );
+        await tx.query(
+          `INSERT INTO public.organization_memberships (id, organization_id, user_id, org_role, status, accepted_at_utc)
+           VALUES ($1, $2, $3, 'ORG_OWNER', 'ACTIVE', '2026-12-01T08:00:00Z')
+           ON CONFLICT (id) DO NOTHING`,
+          [P3003_IDS.memSuspendedOwner, EXTRA_IDS.suspendedOrg, P3003_IDS.orgSuspendedOwner],
+        );
+        await tx.query(
+          `INSERT INTO public.organizations (
+             id, slug, display_name, region, municipality, public_description, public_contact_email, status
+           ) VALUES ($1, 'club-solo-cerrado-demo', 'Club Solo Cerrado Demo', 'Comunidad de Madrid', 'Alcobendas', 'Org activa solo con evento cerrado', 'solo-cerrado@oak-demo.invalid', 'ACTIVE')
+           ON CONFLICT (id) DO NOTHING`,
+          [P3003_IDS.orgOnlyClosed],
+        );
+        await tx.query(
+          `INSERT INTO public.events (
+             id, organization_id, slug, title, discipline, status, region, municipality,
+             location_name, starts_at_utc, registration_closes_at_utc, timezone,
+             regulation_summary, cancellation_policy_summary, public_contact_email, published_at_utc
+           ) VALUES
+             ($1, $2, 'evento-org-solo-cerrada', 'Evento Org Solo Cerrada', 'running', 'CLOSED', 'Comunidad de Madrid', 'Alcobendas',
+              'Parque de Andalucía', '2027-02-20T08:00:00Z', '2027-02-18T21:59:59Z', 'Europe/Madrid',
+              'Reglamento demo', 'Cancelación demo', 'solo-cerrada@oak-demo.invalid', '2026-11-10T00:00:00Z'),
+             ($3, $4, 'borrador-cancelado-demo', 'Borrador Cancelado Demo', 'trail', 'DRAFT', 'Comunidad de Madrid', 'Cercedilla',
+              'Dehesas', '2027-09-10T08:00:00Z', '2027-09-08T21:59:59Z', 'Europe/Madrid',
+              'Reglamento demo', 'Cancelación demo', 'draft-cancel@oak-demo.invalid', NULL),
+             ($5, $4, 'publicado-borrador-cancelado-demo', 'Publicado Borrador Cancelado Demo', 'trail', 'PUBLISHED', 'Comunidad de Madrid', 'Cercedilla',
+              'Dehesas', '2027-09-15T08:00:00Z', '2027-09-13T21:59:59Z', 'Europe/Madrid',
+              'Reglamento demo', 'Cancelación demo', 'pub-draft-cancel@oak-demo.invalid', '2026-11-15T00:00:00Z')
+           ON CONFLICT (id) DO NOTHING`,
+          [
+            P3003_IDS.evOnlyClosed,
+            P3003_IDS.orgOnlyClosed,
+            P3003_IDS.evDraftCancelled,
+            SEED_IDS.org1,
+            P3003_IDS.evPubDraftCancelled,
+          ],
+        );
+
+        await tx.query(`UPDATE public.events SET status = 'CANCELLED' WHERE id = $1`, [
+          P3003_IDS.evDraftCancelled,
+        ]);
+        await tx.query(`UPDATE public.events SET status = 'DRAFT' WHERE id = $1`, [
+          P3003_IDS.evPubDraftCancelled,
+        ]);
+        await tx.query(`UPDATE public.events SET status = 'CANCELLED' WHERE id = $1`, [
+          P3003_IDS.evPubDraftCancelled,
+        ]);
+
+        await tx.query(
+          `INSERT INTO public.event_modalities (
+             id, event_id, name, distance_meters, elevation_gain_meters, level, time_limit_minutes, capacity_limit, reserved_count
+           ) VALUES
+             ($1, $4, '10K Solo Cerrada', 10000, 50, 'INICIACION', 90, 100, 100),
+             ($2, $5, '12K Borrador Cancelado', 12000, 200, 'MEDIO', 120, 100, 0),
+             ($3, $6, '12K Pub Draft Cancelado', 12000, 200, 'MEDIO', 120, 100, 0)
+           ON CONFLICT (id) DO NOTHING`,
+          [
+            P3003_IDS.modOnlyClosed,
+            P3003_IDS.modDraftCancelled,
+            P3003_IDS.modPubDraftCancelled,
+            P3003_IDS.evOnlyClosed,
+            P3003_IDS.evDraftCancelled,
+            P3003_IDS.evPubDraftCancelled,
+          ],
+        );
+
+        await tx.query(
+          `INSERT INTO public.price_tiers (
+             id, event_modality_id, label, amount_cents, management_fee_cents, total_cents, currency,
+             valid_from_utc, valid_until_utc, max_quantity
+           ) VALUES
+             ($1, $4, 'General', 1500, 100, 1600, 'EUR', '2026-11-01T00:00:00Z', '2027-02-18T21:59:59Z', 100),
+             ($2, $5, 'General', 1500, 100, 1600, 'EUR', '2026-11-01T00:00:00Z', '2027-09-08T21:59:59Z', 100),
+             ($3, $6, 'General', 1500, 100, 1600, 'EUR', '2026-11-01T00:00:00Z', '2027-09-13T21:59:59Z', 100)
+           ON CONFLICT (id) DO NOTHING`,
+          [
+            P3003_IDS.tierOnlyClosed,
+            P3003_IDS.tierDraftCancelled,
+            P3003_IDS.tierPubDraftCancelled,
+            P3003_IDS.modOnlyClosed,
+            P3003_IDS.modDraftCancelled,
+            P3003_IDS.modPubDraftCancelled,
+          ],
+        );
+      },
+      sharedExecutor!,
+    );
+  });
+
+  async function queryDetail(
+    slug: string,
+    actor: ActorContext = createAnonymousActorContext(),
+    ip = "198.51.100.210",
+  ) {
+    const repo = createPgCatalogRepository(sharedExecutor!);
+    const rateLimiter = createInMemoryRateLimiter();
+    return executeCatalogEventDetailRoute(
+      new Request(`http://127.0.0.1:3000/api/v1/catalog/events/${slug}`, {
+        headers: { "x-forwarded-for": ip },
+      }),
+      slug,
+      {
+        actor,
+        catalogRepository: repo,
+        rateLimiter,
+        nowUtc: REFERENCE_NOW,
+      },
+    );
+  }
+
+  function makeActor(userId: string, platformRole: "ATHLETE" | "ADMIN" = "ATHLETE") {
+    return buildAuthenticatedActorContext({
+      userId,
+      platformRole,
+      mfaVerified: platformRole === "ADMIN",
+      lastAuthAtUtc: REFERENCE_NOW.toISOString(),
+      activeOrganizations: [],
+      nowUtc: REFERENCE_NOW,
+    });
+  }
+
+  it("returns 200 with full ordered modalities/media, zero EventPrivateOps and isolated isFavourite", async () => {
+    vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+
+    const anonRes = await queryDetail("trail-puentes-viejas-lozoya", createAnonymousActorContext());
+    expect(anonRes.status).toBe(200);
+    expect(anonRes.headers["Cache-Control"]).toBe("no-store");
+    expect(anonRes.headers.Vary).toBe("Cookie");
+    const anonBody: PublicEventDetail = PublicEventDetailSchema.parse(anonRes.body);
+    assertNoBannedMockData(anonBody);
+    expect(anonBody.canRegister).toBe(true);
+    expect(anonBody.registrationBlockedReason).toBeNull();
+    expect(anonBody.isFavourite).toBe(false);
+    expect(anonBody.modalities.map((m) => m.distanceMeters)).toEqual([14000, 28000]);
+    expect(anonBody.media.map((m) => m.id)).toEqual([
+      EXTRA_IDS.mediaPrimary,
+      EXTRA_IDS.mediaSecondary,
+    ]);
+
+    const rawJson = JSON.stringify(anonBody);
+    expect(rawJson).not.toContain("SECRET_INTERNAL_NOTE_XYZ");
+    expect(rawJson).not.toContain("ops-secret@oak-demo.invalid");
+    expect(rawJson).not.toContain("COMMERCIAL_SECRET_ABC");
+    expect(rawJson).not.toContain("+340000000999");
+
+    const athleteFavRes = await queryDetail(
+      "trail-puentes-viejas-lozoya",
+      makeActor(SEED_IDS.athleteNew),
+    );
+    expect(athleteFavRes.status).toBe(200);
+    expect(athleteFavRes.headers["Cache-Control"]).toBe("private, no-store");
+    expect(athleteFavRes.headers.Vary).toBe("Cookie");
+    expect(PublicEventDetailSchema.parse(athleteFavRes.body).isFavourite).toBe(true);
+
+    const athleteOtherRes = await queryDetail(
+      "trail-puentes-viejas-lozoya",
+      makeActor(SEED_IDS.athleteHistory),
+    );
+    expect(athleteOtherRes.status).toBe(200);
+    expect(PublicEventDetailSchema.parse(athleteOtherRes.body).isFavourite).toBe(false);
+  });
+
+  it("returns 200 for CLOSED, CANCELLED, COMPLETED, sold-out, expired deadline and closed-only active org for anon & unregistered athletes", async () => {
+    const cases: Array<[string, string, string]> = [
+      ["circular-monte-abantos-escorial", "PUBLISHED", "CAPACITY_EXHAUSTED"],
+      ["evento-plazo-expirado", "PUBLISHED", "REGISTRATION_DEADLINE_PASSED"],
+      ["10k-parque-central-tres-cantos", "CLOSED", "EVENT_CLOSED"],
+      ["senda-carcavas-patones", "CANCELLED", "EVENT_CANCELLED"],
+      ["trail-pedriza-sur-manzanares", "COMPLETED", "EVENT_COMPLETED"],
+      ["carrera-camino-santiago-colmenar", "COMPLETED", "EVENT_COMPLETED"],
+      ["evento-org-solo-cerrada", "CLOSED", "EVENT_CLOSED"],
+    ];
+
+    for (const actor of [
+      createAnonymousActorContext(),
+      makeActor(SEED_IDS.athleteNew),
+      makeActor(SEED_IDS.adminMfa, "ADMIN"),
+    ]) {
+      for (const [slug, expectedStatus, expectedReason] of cases) {
+        const res = await queryDetail(slug, actor);
+        expect(res.status, `${slug} failed for ${actor.platformRole}`).toBe(200);
+        const detail = PublicEventDetailSchema.parse(res.body);
+        expect(detail.status).toBe(expectedStatus);
+        expect(detail.canRegister).toBe(false);
+        expect(detail.registrationBlockedReason).toBe(expectedReason);
+      }
+    }
+  });
+
+  it("returns identical 404 NOT_FOUND for invalid slug, missing slug, DRAFT (even ORG_OWNER), DRAFT->CANCELLED, PUBLISHED->DRAFT->CANCELLED and SUSPENDED org", async () => {
+    const hiddenSlugs = [
+      "INVALID_SLUG",
+      "evento-que-no-existe-madrid",
+      "kilometro-vertical-barranca-navacerrada", // DRAFT owned by org1
+      "carrera-jardines-tajo-aranjuez", // DRAFT owned by org2
+      "borrador-cancelado-demo", // DRAFT -> CANCELLED (published_at_utc NULL)
+      "publicado-borrador-cancelado-demo", // PUBLISHED -> DRAFT -> CANCELLED (published_at_utc NULL)
+      "evento-org-suspendida", // org SUSPENDED
+    ];
+
+    const actors = [
+      createAnonymousActorContext(),
+      makeActor(SEED_IDS.athleteHistory),
+      makeActor(SEED_IDS.org1Owner),
+      makeActor(P3003_IDS.orgSuspendedOwner),
+      makeActor(SEED_IDS.adminMfa, "ADMIN"),
+    ];
+
+    for (const actor of actors) {
+      for (const slug of hiddenSlugs) {
+        const res = await queryDetail(slug, actor);
+        expect(res.status, `${slug} must be 404 for actor ${actor.userId ?? "anon"}`).toBe(404);
+        expect(res.body).toMatchObject({
+          code: "NOT_FOUND",
+          httpStatus: 404,
+          messageKey: "oak.errors.resource.notFound",
+        });
+      }
+    }
   });
 });

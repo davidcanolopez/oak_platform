@@ -1,0 +1,22 @@
+# Comandos ejecutados y resultados resumidos — P3-003
+
+git status; git fetch origin master; git checkout -B feat/p3-003-public-event-detail origin/master
+git fetch origin; git merge --no-edit origin/master  # Fast-forward ef70262 -> 16fddbf
+corepack pnpm install --frozen-lockfile --prefer-offline  # EXIT 0 (1070 reused, 0 downloaded)
+
+corepack pnpm run typecheck                               # EXIT 0 (tsc --noEmit)
+corepack pnpm run test:contract                           # EXIT 0 ([CONTRACT] PASS 11/11)
+corepack pnpm run security:sast                           # EXIT 0 ([SAST] PASS 6/6)
+corepack pnpm run test:unit                               # EXIT 0 (152/152 tests, 0 failures)
+corepack pnpm exec vitest run tests/unit/catalog-discovery.test.ts --coverage --coverage.include='src/shared/contracts/catalog.ts' --coverage.include='src/modules/catalog/**' --coverage.include='src/app/api/v1/catalog/events/[eventSlug]/route.ts' --coverage.reporter=text --coverage.reporter=json-summary --coverage.reportsDirectory=reports/coverage-p3-003
+  # EXIT 0: lines 99.81% (544/545), statements 99.82% (558/559), functions 100% (83/83), branches 98.60% (354/359)
+corepack pnpm run security:secrets                        # EXIT 0 ([SECRET_SCAN] PASS files=447, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH)
+
+corepack pnpm run db:migrate:fresh                        # EXIT 0 (mode=pglite-dev, tables=17/17, forceRls=17/17)
+corepack pnpm run db:migrate:previous                     # EXIT 0 (mode=pglite-dev, tables=17/17, forceRls=17/17, refErrors=0)
+corepack pnpm run db:seed:check                           # EXIT 0 (mode=pglite-dev, tables=17/17, forceRls=17/17, regCents=18650, payCents=17050)
+corepack pnpm run test:integration                        # EXIT 0 (6/6 files, 36/36 tests, 0 failures)
+corepack pnpm run build                                   # EXIT 0 (Next.js 16.4.6, route f /api/v1/catalog/events/[eventSlug])
+
+corepack pnpm run format:check                            # EXIT 0 (All matched files use Prettier code style!)
+corepack pnpm run lint                                    # EXIT 0 (eslint . --max-warnings=0, files=148, errors=0, warnings=0)

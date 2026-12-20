@@ -15,6 +15,7 @@ import {
   type IdentityRuntimeOverrides,
 } from "@/modules/identity";
 import { createOakErrorEnvelope, toOakErrorEnvelope } from "@/shared/contracts/http-errors";
+import { getPublicEventDetail } from "./application/get-public-event-detail";
 import { searchPublishedEvents } from "./application/search-published-events";
 import {
   CATALOG_ALLOWED_QUERY_PARAMS,
@@ -53,6 +54,7 @@ export {
   DEFAULT_CATALOG_SORT_ORDER,
   DISCIPLINES,
   escapeSqlLikePattern,
+  evaluateEventRegistrationAvailability,
   EVENT_LEVELS,
   EVENT_MEDIA_MAX_BYTES,
   EVENT_MEDIA_MIME_TYPES,
@@ -61,6 +63,7 @@ export {
   getDistanceBucketBoundsMeters,
   getMadridDateUpperBoundUtc,
   isEventEligibleForPublicCatalog,
+  isPriceTierActiveAt,
   isStrictUtcTimestamp,
   isValidIsoCalendarDate,
   isValidKebabSlug,
@@ -69,11 +72,15 @@ export {
   madridLocalDateStartToUtcIso,
   MAX_CATALOG_PAGE,
   MAX_CATALOG_PAGE_SIZE,
+  MODALITY_AVAILABILITY_STATES,
   normalizeCatalogMunicipality,
   normalizeCatalogSearchQuery,
   normalizeCatalogText,
   parseStrictPositiveInteger,
+  PUBLIC_EVENT_DETAIL_STATUSES,
   REGION_MADRID,
+  REGISTRATION_BLOCKED_REASONS,
+  resolveModalityAvailabilityState,
   sortUniqueEventLevels,
   type CatalogAllowedQueryParam,
   type CatalogAppliedFiltersState,
@@ -83,17 +90,27 @@ export {
   type DistanceBucketBoundsMeters,
   type EventLevel,
   type EventMediaMimeType,
+  type EventRegistrationAvailability,
+  type EventRegistrationAvailabilityInput,
   type EventStatus,
   type MadridDateUpperBoundUtc,
+  type ModalityAvailabilityState,
   type PublicCatalogEligibilityInput,
+  type PublicEventDetailStatus,
+  type RegistrationBlockedReason,
 } from "./domain/catalog";
 export {
   CatalogDomainError,
+  catalogEventNotFoundError,
   catalogRateLimitExceededError,
   catalogValidationError,
   type CatalogDomainErrorOptions,
   type CatalogFieldError,
 } from "./domain/catalog-errors";
+export {
+  getPublicEventDetail,
+  type GetPublicEventDetailDependencies,
+} from "./application/get-public-event-detail";
 export {
   searchPublishedEvents,
   type SearchPublishedEventsDependencies,
@@ -109,6 +126,7 @@ export {
   type CatalogRepository,
   type CatalogRepositoryActor,
   type CatalogSearchFilters,
+  type GetPublicEventDetailRepoInput,
   type ListPublishedEventsRepoInput,
   type PublishedEventsPage,
 } from "./infrastructure/catalog-repository";
@@ -260,17 +278,51 @@ function mapCatalogError(
   return toOakErrorEnvelope(error, correlationId);
 }
 
-export async function executeCatalogSearchRoute(
-  request: Request,
-  overrides?: CatalogRuntimeOverrides,
-): Promise<CatalogRouteResult> {
-  const correlationId = resolveCorrelationId(request.headers);
-  const baseHeaders: Record<string, string> = {
+function buildBaseHeaders(correlationId: string): Record<string, string> {
+  return {
     "Cache-Control": "no-store",
     Vary: "Cookie",
     [CORRELATION_ID_HEADER]: correlationId,
     [CORRELATION_ID_ALIAS_HEADER]: correlationId,
   };
+}
+
+function buildErrorResult(
+  error: unknown,
+  correlationId: string,
+  baseHeaders: Record<string, string>,
+): CatalogRouteResult {
+  const mapped = mapCatalogError(error, correlationId);
+  if (mapped.httpStatus >= 500) {
+    emitStructuredLog({
+      level: "error",
+      event: "catalog.route.internal_error",
+      correlationId,
+      metadataSafe: {
+        statusCode: mapped.httpStatus,
+        code: mapped.envelope.code,
+      },
+    });
+  }
+
+  return {
+    status: mapped.httpStatus,
+    body: mapped.envelope,
+    headers: {
+      ...baseHeaders,
+      ...(mapped.retryAfterSeconds !== undefined
+        ? { "Retry-After": String(mapped.retryAfterSeconds) }
+        : {}),
+    },
+  };
+}
+
+export async function executeCatalogSearchRoute(
+  request: Request,
+  overrides?: CatalogRuntimeOverrides,
+): Promise<CatalogRouteResult> {
+  const correlationId = resolveCorrelationId(request.headers);
+  const baseHeaders = buildBaseHeaders(correlationId);
 
   try {
     const rateLimiter = overrides?.rateLimiter ?? getDefaultCatalogRateLimiter();
@@ -301,28 +353,46 @@ export async function executeCatalogSearchRoute(
       },
     };
   } catch (error) {
-    const mapped = mapCatalogError(error, correlationId);
-    if (mapped.httpStatus >= 500) {
-      emitStructuredLog({
-        level: "error",
-        event: "catalog.route.internal_error",
-        correlationId,
-        metadataSafe: {
-          statusCode: mapped.httpStatus,
-          code: mapped.envelope.code,
-        },
-      });
-    }
+    return buildErrorResult(error, correlationId, baseHeaders);
+  }
+}
+
+export async function executeCatalogEventDetailRoute(
+  request: Request,
+  rawEventSlug: string,
+  overrides?: CatalogRuntimeOverrides,
+): Promise<CatalogRouteResult> {
+  const correlationId = resolveCorrelationId(request.headers);
+  const baseHeaders = buildBaseHeaders(correlationId);
+
+  try {
+    const rateLimiter = overrides?.rateLimiter ?? getDefaultCatalogRateLimiter();
+    const clientIp = extractClientIp(request.headers);
+    assertPublicCatalogSearchRateLimit(rateLimiter, hashRateLimitIdentifier(`catalog:${clientIp}`));
+
+    const actor = await resolveOptionalActor(request, correlationId, overrides);
+    const catalogRepository = overrides?.catalogRepository ?? createPgCatalogRepository();
+    const nowUtc = overrides?.nowUtc ?? new Date();
+
+    const responseBody = await getPublicEventDetail(rawEventSlug, {
+      actor,
+      catalogRepository,
+      rateLimiter,
+      clientIp,
+      correlationId,
+      nowUtc,
+      enforceRateLimit: false,
+    });
 
     return {
-      status: mapped.httpStatus,
-      body: mapped.envelope,
+      status: 200,
+      body: responseBody,
       headers: {
         ...baseHeaders,
-        ...(mapped.retryAfterSeconds !== undefined
-          ? { "Retry-After": String(mapped.retryAfterSeconds) }
-          : {}),
+        "Cache-Control": actor.authenticated ? "private, no-store" : "no-store",
       },
     };
+  } catch (error) {
+    return buildErrorResult(error, correlationId, baseHeaders);
   }
 }

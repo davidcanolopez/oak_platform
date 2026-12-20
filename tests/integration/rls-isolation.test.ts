@@ -328,11 +328,12 @@ async function createMigratedAndSeededDb(): Promise<DbExecutor> {
         ],
       ];
       for (const [id, orgId, slug, title, discipline, status, municipality] of events) {
+        const publishedAtUtc = status === "DRAFT" ? null : "2026-12-01T09:00:00Z";
         await tx.query(
           `INSERT INTO public.events
-             (id, organization_id, slug, title, discipline, status, municipality, location_name, starts_at_utc, registration_closes_at_utc, public_contact_email)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, 'Plaza Central', '2027-06-10T08:00:00Z', '2027-06-08T20:00:00Z', 'ev@test.oak.invalid')`,
-          [id, orgId, slug, title, discipline, status, municipality],
+             (id, organization_id, slug, title, discipline, status, municipality, location_name, starts_at_utc, registration_closes_at_utc, public_contact_email, published_at_utc)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, 'Plaza Central', '2027-06-10T08:00:00Z', '2027-06-08T20:00:00Z', 'ev@test.oak.invalid', $8)`,
+          [id, orgId, slug, title, discipline, status, municipality, publishedAtUtc],
         );
       }
 
@@ -696,7 +697,11 @@ describe("P2-006 Exhaustive RLS Isolation & Hardening Suite (17/17 business tabl
     const migRes = await sharedExecutor.query<{ version: string }>(
       "SELECT version FROM public.oak_schema_migrations ORDER BY version",
     );
-    expect(migRes.rows.map((r) => r.version)).toEqual(["20261217000001", "20261219000001"]);
+    expect(migRes.rows.map((r) => r.version)).toEqual([
+      "20261217000001",
+      "20261219000001",
+      "20261220000001",
+    ]);
 
     const fnRes = await sharedExecutor.query<{ proname: string; prosecdef: boolean }>(
       `SELECT p.proname, p.prosecdef
@@ -751,14 +756,14 @@ describe("P2-006 Exhaustive RLS Isolation & Hardening Suite (17/17 business tabl
           (await tx.query<{ id: string }>("SELECT id FROM public.events ORDER BY id")).rows.map(
             (r) => r.id,
           ),
-        ).toEqual([IDS.evOrg1Pub, IDS.evOrg2Pub, IDS.evOrgSuspPub]);
+        ).toEqual([IDS.evOrg1Pub, IDS.evOrg2Pub, IDS.evOrg2Closed]);
         expect(
           (
             await tx.query<{ event_id: string }>(
-              "SELECT DISTINCT event_id FROM public.event_modalities",
+              "SELECT DISTINCT event_id FROM public.event_modalities ORDER BY event_id",
             )
           ).rows,
-        ).toEqual([{ event_id: IDS.evOrg1Pub }]);
+        ).toEqual([{ event_id: IDS.evOrg1Pub }, { event_id: IDS.evOrg2Closed }]);
         expect(
           (await tx.query("SELECT id FROM public.price_tiers WHERE id = $1", [IDS.tierOrg1Draft]))
             .rows,
@@ -836,7 +841,7 @@ describe("P2-006 Exhaustive RLS Isolation & Hardening Suite (17/17 business tabl
           (await tx.query<{ id: string }>("SELECT id FROM public.events ORDER BY id")).rows.map(
             (r) => r.id,
           ),
-        ).toEqual([IDS.evOrg1Pub, IDS.evOrg2Pub, IDS.evOrg2Closed, IDS.evOrgSuspPub]);
+        ).toEqual([IDS.evOrg1Pub, IDS.evOrg2Pub, IDS.evOrg2Closed]);
         expect((await tx.query("SELECT event_id FROM public.event_private_ops")).rows).toHaveLength(
           0,
         );
@@ -1791,5 +1796,48 @@ describe("P2-006 Exhaustive RLS Isolation & Hardening Suite (17/17 business tabl
       },
       sharedExecutor,
     );
+  });
+
+  it("enforces P3-003 PUBLIC_NON_DRAFT RLS: denies SUSPENDED org events and DRAFT -> CANCELLED to anon and athletes", async () => {
+    const neverPublishedCancelledId = "44000000-0000-4000-8000-000000000099";
+    await withSystemBypassTx(
+      {
+        scope: "MIGRATION_OR_SEED",
+        correlationId: IDS.correlationId,
+        reason: "Insert never-published CANCELLED event (published_at_utc NULL)",
+      },
+      async (tx) => {
+        await tx.query(
+          `INSERT INTO public.events
+             (id, organization_id, slug, title, discipline, status, municipality, location_name, starts_at_utc, registration_closes_at_utc, public_contact_email, published_at_utc)
+           VALUES ($1, $2, 'rls-draft-cancelled', 'RLS Draft Cancelled', 'trail', 'CANCELLED', 'Cercedilla', 'Plaza', '2027-07-10T08:00:00Z', '2027-07-08T20:00:00Z', 'ev@test.oak.invalid', NULL)`,
+          [neverPublishedCancelledId, IDS.org1],
+        );
+      },
+      sharedExecutor,
+    );
+
+    for (const actor of [
+      { kind: "anonymous" as const },
+      { kind: "authenticated" as const, userId: IDS.athleteB },
+    ]) {
+      await withRlsContext(
+        actor,
+        async (tx) => {
+          const hidden = await tx.query<{ id: string }>(
+            `SELECT id FROM public.events WHERE id = ANY($1::uuid[])`,
+            [[IDS.evOrgSuspPub, neverPublishedCancelledId, IDS.evOrg1Draft, IDS.evOrg2Draft]],
+          );
+          expect(hidden.rows).toHaveLength(0);
+
+          const closedRow = await tx.query<{ id: string }>(
+            `SELECT id FROM public.events WHERE id = $1`,
+            [IDS.evOrg2Closed],
+          );
+          expect(closedRow.rows).toEqual([{ id: IDS.evOrg2Closed }]);
+        },
+        sharedExecutor,
+      );
+    }
   });
 });
