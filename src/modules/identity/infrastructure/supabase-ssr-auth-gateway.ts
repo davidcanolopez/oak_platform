@@ -272,7 +272,7 @@ export function assertSameOriginMutation(
   },
 ): void {
   const secFetchSite = request.headers.get("sec-fetch-site")?.trim().toLowerCase();
-  if (secFetchSite === "cross-site") {
+  if (secFetchSite !== undefined && secFetchSite !== "same-origin") {
     throw forbiddenOriginError();
   }
 
@@ -327,6 +327,11 @@ export function assertSameOriginMutation(
     ) {
       throw forbiddenOriginError();
     }
+    return;
+  }
+
+  if (!isLocalOrTest && secFetchSite !== "same-origin") {
+    throw forbiddenOriginError();
   }
 }
 

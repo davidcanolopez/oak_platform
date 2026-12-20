@@ -1,9 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { APP_ENVS, type AppEnv, parseEnv, type RawEnvInput } from "../../src/shared/env";
 import { parsePublicEnv } from "../../src/shared/public-env";
 
-interface CliOptions {
+export interface CliOptions {
   target: AppEnv;
   envFile: string | null;
 }
@@ -12,9 +13,10 @@ function isAppEnv(value: string): value is AppEnv {
   return (APP_ENVS as readonly string[]).includes(value);
 }
 
-function parseCliArgs(argv: string[]): CliOptions {
+export function parseCliArgs(argv: string[]): CliOptions {
   let rawTarget = "";
   let envFile: string | null = null;
+  let envFileFlag: "--file" | "--env-file" | null = null;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv.at(i);
@@ -31,12 +33,20 @@ function parseCliArgs(argv: string[]): CliOptions {
       }
       rawTarget = next.trim();
       i += 1;
-    } else if (arg.startsWith("--env-file=")) {
-      envFile = arg.slice("--env-file=".length).trim();
-    } else if (arg === "--env-file") {
+    } else if (arg.startsWith("--file=") || arg.startsWith("--env-file=")) {
+      if (envFileFlag !== null) {
+        throw new Error("Specify only one of --file or --env-file.");
+      }
+      envFileFlag = arg.startsWith("--file=") ? "--file" : "--env-file";
+      envFile = arg.slice(envFileFlag.length + 1).trim();
+    } else if (arg === "--file" || arg === "--env-file") {
+      if (envFileFlag !== null) {
+        throw new Error("Specify only one of --file or --env-file.");
+      }
+      envFileFlag = arg;
       const next = argv.at(i + 1);
       if (!next) {
-        throw new Error("Missing value after --env-file.");
+        throw new Error(`Missing value after ${arg}.`);
       }
       envFile = next.trim();
       i += 1;
@@ -49,19 +59,19 @@ function parseCliArgs(argv: string[]): CliOptions {
     throw new Error(`Invalid or missing --target. Expected one of: ${APP_ENVS.join("|")}`);
   }
 
-  if (envFile !== null && envFile.length === 0) {
-    throw new Error("--env-file path must be non-empty.");
+  if (envFileFlag !== null && envFile !== null && envFile.length === 0) {
+    throw new Error(`${envFileFlag} path must be non-empty.`);
   }
 
   return { target: rawTarget, envFile };
 }
 
-function resolveEnvFilePath(rawPath: string): string {
+export function resolveEnvFilePath(rawPath: string): string {
   const repoRoot = process.cwd();
   const resolved = path.resolve(repoRoot, rawPath);
   const relative = path.relative(repoRoot, resolved);
   if (relative.startsWith("..") || path.isAbsolute(relative)) {
-    throw new Error(`Refusing --env-file outside repository root: ${rawPath}`);
+    throw new Error(`Refusing env file outside repository root: ${rawPath}`);
   }
   return resolved;
 }
@@ -78,7 +88,7 @@ function stripSurroundingQuotes(rawValue: string): string {
   return trimmed;
 }
 
-function parseDotEnvContent(content: string): RawEnvInput {
+export function parseDotEnvContent(content: string): RawEnvInput {
   const envEntries = new Map<string, string>();
   const lines = content.split(/\r?\n/);
 
@@ -108,7 +118,7 @@ function parseDotEnvContent(content: string): RawEnvInput {
   return Object.fromEntries(envEntries);
 }
 
-function loadRawEnv(envFile: string | null): RawEnvInput {
+export function loadRawEnv(envFile: string | null): RawEnvInput {
   if (envFile === null) {
     return process.env;
   }
@@ -124,8 +134,8 @@ function loadRawEnv(envFile: string | null): RawEnvInput {
   return parseDotEnvContent(content);
 }
 
-function main(): void {
-  const { target, envFile } = parseCliArgs(process.argv.slice(2));
+export function main(argv: string[] = process.argv.slice(2)): void {
+  const { target, envFile } = parseCliArgs(argv);
   const rawEnv = loadRawEnv(envFile);
   const actualAppEnv = rawEnv.APP_ENV?.trim();
 
@@ -150,10 +160,23 @@ function main(): void {
   );
 }
 
-try {
-  main();
-} catch (error) {
-  const message = error instanceof Error ? error.message : String(error);
-  process.stderr.write(`[ENV_CHECK] FAIL ${message}\n`);
-  process.exit(1);
+export function isDirectCliRun(entry: string | undefined = process.argv.at(1)): boolean {
+  if (!entry) {
+    return false;
+  }
+  return pathToFileURL(path.resolve(entry)).href === import.meta.url;
+}
+
+export function runCli(argv: string[] = process.argv.slice(2)): void {
+  try {
+    main(argv);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    process.stderr.write(`[ENV_CHECK] FAIL ${message}\n`);
+    process.exit(1);
+  }
+}
+
+if (isDirectCliRun()) {
+  runCli();
 }

@@ -638,6 +638,113 @@ describe("Http errors, Cookie jar, CSRF Origin/Host, and Rate Limiter", () => {
     for (const req of badRequests) {
       expect(() => assertSameOriginMutation(req)).toThrowError(/origen no autorizado/i);
     }
+
+    const deployedOrigin = "https://staging.oak-platform.invalid";
+    for (const deployedEnv of ["preview", "staging", "production"] as const) {
+      expect(() =>
+        assertSameOriginMutation(
+          new Request(`${deployedOrigin}/api/v1/auth/login`, {
+            method: "POST",
+            headers: { "sec-fetch-site": "same-origin", host: "staging.oak-platform.invalid" },
+          }),
+          { allowedOrigin: deployedOrigin, appEnv: deployedEnv },
+        ),
+      ).not.toThrow();
+
+      expect(() =>
+        assertSameOriginMutation(
+          new Request(`${deployedOrigin}/api/v1/auth/login`, {
+            method: "POST",
+            headers: {
+              referer: `${deployedOrigin}/entrar`,
+              host: "staging.oak-platform.invalid",
+            },
+          }),
+          { allowedOrigin: deployedOrigin, appEnv: deployedEnv },
+        ),
+      ).not.toThrow();
+
+      const deployedBadRequests = [
+        new Request(`${deployedOrigin}/api/v1/auth/login`, {
+          method: "POST",
+          headers: { host: "staging.oak-platform.invalid" },
+        }),
+        new Request(`${deployedOrigin}/api/v1/auth/login`, {
+          method: "POST",
+          headers: { "sec-fetch-site": "cross-site", host: "staging.oak-platform.invalid" },
+        }),
+        new Request(`${deployedOrigin}/api/v1/auth/login`, {
+          method: "POST",
+          headers: { "sec-fetch-site": "same-site", host: "staging.oak-platform.invalid" },
+        }),
+        new Request(`${deployedOrigin}/api/v1/auth/login`, {
+          method: "POST",
+          headers: { "sec-fetch-site": "none", host: "staging.oak-platform.invalid" },
+        }),
+        new Request(`${deployedOrigin}/api/v1/auth/login`, {
+          method: "POST",
+          headers: {
+            "sec-fetch-site": "same-site",
+            origin: deployedOrigin,
+            host: "staging.oak-platform.invalid",
+          },
+        }),
+        new Request(`${deployedOrigin}/api/v1/auth/login`, {
+          method: "POST",
+          headers: {
+            "sec-fetch-site": "none",
+            origin: deployedOrigin,
+            host: "staging.oak-platform.invalid",
+          },
+        }),
+        new Request(`${deployedOrigin}/api/v1/auth/login`, {
+          method: "POST",
+          headers: {
+            "sec-fetch-site": "",
+            host: "staging.oak-platform.invalid",
+          },
+        }),
+        new Request(`${deployedOrigin}/api/v1/auth/login`, {
+          method: "POST",
+          headers: {
+            referer: "not-a-valid-url",
+            host: "staging.oak-platform.invalid",
+          },
+        }),
+      ];
+
+      for (const req of deployedBadRequests) {
+        try {
+          assertSameOriginMutation(req, { allowedOrigin: deployedOrigin, appEnv: deployedEnv });
+          expect.fail("Expected forbiddenOriginError (403 FORBIDDEN)");
+        } catch (error) {
+          expect(error).toMatchObject({
+            httpStatus: 403,
+            code: "FORBIDDEN",
+            messageKey: "oak.errors.authz.csrfOriginForbidden",
+          });
+        }
+      }
+    }
+
+    expect(() =>
+      assertSameOriginMutation(
+        new Request(`${APP_ORIGIN}/api/v1/auth/login`, {
+          method: "POST",
+          headers: { host: "127.0.0.1:3000" },
+        }),
+        { allowedOrigin: APP_ORIGIN, appEnv: "test" },
+      ),
+    ).not.toThrow();
+    expect(() =>
+      assertSameOriginMutation(
+        new Request(`${APP_ORIGIN}/api/v1/auth/login`, {
+          method: "POST",
+          headers: { "sec-fetch-site": "same-site", host: "127.0.0.1:3000" },
+        }),
+        { allowedOrigin: APP_ORIGIN, appEnv: "local" },
+      ),
+    ).toThrowError(/origen no autorizado/i);
   });
 
   it("rate-limits with hashed identifiers, window reset, and bounded buckets", () => {
