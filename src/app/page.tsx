@@ -11,6 +11,10 @@ import {
   HomeHeader,
   HomeSearchForm,
 } from "@/components/catalog";
+import {
+  deriveCatalogViewerState,
+  resolveCatalogSsrActor,
+} from "@/components/catalog/catalog-ssr-actor";
 import { MobileBottomNav } from "@/components/ui/AppNavigation";
 import { OakLink } from "@/components/ui/OakLink";
 import { StateShell } from "@/components/ui/StateShell";
@@ -19,7 +23,7 @@ import {
   getDefaultCatalogRateLimiter,
   searchPublishedEvents,
 } from "@/modules/catalog";
-import { createAnonymousActorContext } from "@/modules/identity";
+import { createAnonymousActorContext, type ActorContext } from "@/modules/identity";
 import type { PublicEventSummary } from "@/shared/contracts/catalog";
 
 export const dynamic = "force-dynamic";
@@ -49,12 +53,14 @@ export type EditorialSelectionResult =
 /**
  * Loads deterministic editorial events via catalog application contract, degrading safely without leaking internals.
  */
-export async function loadEditorialSelection(): Promise<EditorialSelectionResult> {
+export async function loadEditorialSelection(
+  actor: ActorContext = createAnonymousActorContext(),
+): Promise<EditorialSelectionResult> {
   try {
     const response = await searchPublishedEvents(
       { pagina: 1, pageSize: HOME_EDITORIAL_PAGE_SIZE },
       {
-        actor: createAnonymousActorContext(),
+        actor,
         catalogRepository: createPgCatalogRepository(),
         rateLimiter: getDefaultCatalogRateLimiter(),
         clientIp: "ssr-home",
@@ -79,11 +85,16 @@ export async function loadEditorialSelection(): Promise<EditorialSelectionResult
 }
 
 export default async function HomePage() {
-  const selection = await loadEditorialSelection();
+  const actor = await resolveCatalogSsrActor();
+  const viewer = deriveCatalogViewerState(actor);
+  const selection = await loadEditorialSelection(actor);
 
   return (
     <div className="flex min-h-screen flex-col">
-      <HomeHeader />
+      <HomeHeader
+        isAuthenticated={viewer.isAuthenticated}
+        canManageFavourites={viewer.canManageFavourites}
+      />
 
       <main
         id="contenido-principal"
@@ -165,7 +176,11 @@ export default async function HomePage() {
                 Mostrando {String(selection.items.length)} de {String(selection.totalItems)} retos
                 abiertos disponibles.
               </p>
-              <HomeEditorialGrid items={selection.items} />
+              <HomeEditorialGrid
+                items={selection.items}
+                isAuthenticated={viewer.isAuthenticated}
+                canManageFavourites={viewer.canManageFavourites}
+              />
             </>
           ) : selection.status === "empty" ? (
             <StateShell

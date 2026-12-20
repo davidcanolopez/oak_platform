@@ -33,12 +33,14 @@ import type {
 import { assertNoBannedMockData } from "../../data/fixtures/schema";
 
 const getPublicEventDetailMock = vi.fn();
+const routerPushMock = vi.fn();
 const notFoundMock = vi.fn(() => {
   throw new Error("NEXT_NOT_FOUND");
 });
 
 vi.mock("next/navigation", () => ({
   notFound: () => notFoundMock(),
+  useRouter: () => ({ push: routerPushMock }),
 }));
 
 vi.mock("@/modules/catalog", async (importOriginal) => {
