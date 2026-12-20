@@ -12,20 +12,29 @@ import {
   computePaginationOffset,
   computeTotalPages,
   createPgCatalogRepository,
+  escapeSqlLikePattern,
   executeCatalogSearchRoute,
   extractCatalogPaginationQuery,
+  extractCatalogSearchQuery,
   getDefaultCatalogRateLimiter,
+  getDistanceBucketBoundsMeters,
+  getMadridDateUpperBoundUtc,
   isEventEligibleForPublicCatalog,
   isStrictUtcTimestamp,
+  isValidIsoCalendarDate,
   isValidKebabSlug,
   isValidMadridMunicipality,
   MADRID_MUNICIPALITIES_NORMALIZED,
+  madridLocalDateStartToUtcIso,
+  normalizeCatalogMunicipality,
+  normalizeCatalogSearchQuery,
   normalizeCatalogText,
   parseStrictPositiveInteger,
   resetCatalogRateLimiterForTests,
   searchPublishedEvents,
   sortUniqueEventLevels,
   type CatalogRepository,
+  type CatalogSearchFilters,
 } from "@/modules/catalog";
 import {
   buildAuthenticatedActorContext,
@@ -34,6 +43,7 @@ import {
 } from "@/modules/identity";
 import {
   PublicCatalogPaginationQuerySchema,
+  PublicCatalogSearchQuerySchema,
   PublicCatalogSearchResponseSchema,
   PublicEventSummarySchema,
   type PublicEventSummary,
@@ -42,6 +52,18 @@ import { OakHttpError } from "@/shared/contracts/http-errors";
 import type { DbExecutor, DbTransaction } from "@/shared/infrastructure/db";
 
 const FIXED_NOW = new Date("2026-12-20T12:00:00.000Z");
+
+const EMPTY_FILTERS: CatalogSearchFilters = {
+  q: null,
+  disciplina: null,
+  municipio: null,
+  fechaDesde: null,
+  fechaHasta: null,
+  distancia: null,
+  distMinKm: null,
+  distMaxKm: null,
+  nivel: null,
+};
 
 const SAMPLE_MEDIA = {
   id: "a1000000-0000-4000-8000-000000000001",
@@ -366,6 +388,8 @@ describe("P3-001 Catalog application use case & repository mapper", () => {
     expect(repo.calls[0]).toEqual({
       actor: { role: "ANONYMOUS", userId: null },
       referenceNowUtc: FIXED_NOW,
+      filters: EMPTY_FILTERS,
+      sort: "fecha_asc",
       limit: 12,
       offset: 12,
     });
@@ -394,6 +418,8 @@ describe("P3-001 Catalog application use case & repository mapper", () => {
     expect(repo.calls[1]).toEqual({
       actor: { role: "AUTHENTICATED", userId: "20000000-0000-4000-8000-000000000001" },
       referenceNowUtc: FIXED_NOW,
+      filters: EMPTY_FILTERS,
+      sort: "fecha_asc",
       limit: 12,
       offset: 0,
     });
@@ -551,6 +577,8 @@ describe("P3-001 Catalog application use case & repository mapper", () => {
     const anonPage = await anonRepo.listPublishedEvents({
       actor: { role: "ANONYMOUS", userId: null },
       referenceNowUtc: FIXED_NOW,
+      filters: EMPTY_FILTERS,
+      sort: "fecha_asc",
       limit: 12,
       offset: 0,
     });
@@ -570,6 +598,8 @@ describe("P3-001 Catalog application use case & repository mapper", () => {
     const authPage = await authRepo.listPublishedEvents({
       actor: { role: "AUTHENTICATED", userId: "20000000-0000-4000-8000-000000000001" },
       referenceNowUtc: FIXED_NOW,
+      filters: EMPTY_FILTERS,
+      sort: "fecha_asc",
       limit: 12,
       offset: 0,
     });
@@ -769,5 +799,458 @@ describe("P3-001 Route execution and HTTP headers", () => {
     const body = (await response.json()) as { code: string; httpStatus: number };
     expect(body.code).toBe("VALIDATION_ERROR");
     expect(body.httpStatus).toBe(422);
+  });
+});
+
+describe("P3-002 Catalog filters domain, contracts and SQL builder", () => {
+  it("normalizes municipalities, q search text and escapes LIKE wildcards safely", () => {
+    expect(normalizeCatalogMunicipality("  Alcalá de Henares ")).toBe("alcala de henares");
+    expect(normalizeCatalogMunicipality("Rivas-Vaciamadrid")).toBe("rivas-vaciamadrid");
+    expect(normalizeCatalogMunicipality("Segovia")).toBeNull();
+    expect(normalizeCatalogMunicipality("ab")).toBeNull();
+    expect(normalizeCatalogMunicipality("a".repeat(61))).toBeNull();
+
+    expect(normalizeCatalogSearchQuery("   ")).toEqual({ ok: true, value: null });
+    expect(normalizeCatalogSearchQuery("  Trail   Puentes  Viejas ")).toEqual({
+      ok: true,
+      value: "Trail Puentes Viejas",
+    });
+    expect(normalizeCatalogSearchQuery("O'Donnell 100%_test\\ok")).toEqual({
+      ok: true,
+      value: "O'Donnell 100%_test\\ok",
+    });
+    expect(normalizeCatalogSearchQuery("a".repeat(80))).toEqual({
+      ok: true,
+      value: "a".repeat(80),
+    });
+    expect(normalizeCatalogSearchQuery("a".repeat(81))).toEqual({ ok: false });
+    expect(normalizeCatalogSearchQuery("bad\u0000query")).toEqual({ ok: false });
+    expect(normalizeCatalogSearchQuery("bad\nquery")).toEqual({ ok: false });
+    expect(normalizeCatalogSearchQuery("bad\u007fquery")).toEqual({ ok: false });
+    expect(normalizeCatalogSearchQuery("<script>alert(1)</script>")).toEqual({ ok: false });
+
+    expect(escapeSqlLikePattern("100%_a\\b")).toBe("100\\%\\_a\\\\b");
+    expect(escapeSqlLikePattern("Trail Madrid")).toBe("Trail Madrid");
+  });
+
+  it("validates ISO calendar dates, leap years, Europe/Madrid DST bounds and distance buckets", () => {
+    expect(isValidIsoCalendarDate("2028-02-29")).toBe(true);
+    expect(isValidIsoCalendarDate("2027-04-18")).toBe(true);
+    expect(isValidIsoCalendarDate("2026-02-29")).toBe(false);
+    expect(isValidIsoCalendarDate("2026-02-30")).toBe(false);
+    expect(isValidIsoCalendarDate("2027-04-31")).toBe(false);
+    expect(isValidIsoCalendarDate("2027-13-01")).toBe(false);
+    expect(isValidIsoCalendarDate("2027-00-10")).toBe(false);
+    expect(isValidIsoCalendarDate("0999-01-01")).toBe(false);
+    expect(isValidIsoCalendarDate("2027-4-1")).toBe(false);
+    expect(isValidIsoCalendarDate("2027-04-18T00:00:00Z")).toBe(false);
+
+    expect(madridLocalDateStartToUtcIso("2027-01-15")).toBe("2027-01-14T23:00:00.000Z");
+    expect(madridLocalDateStartToUtcIso("2027-04-18")).toBe("2027-04-17T22:00:00.000Z");
+    expect(madridLocalDateStartToUtcIso("2027-03-28")).toBe("2027-03-27T23:00:00.000Z");
+    expect(getMadridDateUpperBoundUtc("2027-03-28")).toEqual({
+      operator: "<",
+      boundUtcIso: "2027-03-28T22:00:00.000Z",
+    });
+    expect(madridLocalDateStartToUtcIso("2027-10-31")).toBe("2027-10-30T22:00:00.000Z");
+    expect(getMadridDateUpperBoundUtc("2027-10-31")).toEqual({
+      operator: "<",
+      boundUtcIso: "2027-10-31T23:00:00.000Z",
+    });
+    expect(getMadridDateUpperBoundUtc("9999-12-31")).toEqual({
+      operator: "<=",
+      boundUtcIso: "9999-12-31T23:59:59.999Z",
+    });
+
+    expect(() => madridLocalDateStartToUtcIso("2026-02-30")).toThrow(RangeError);
+    expect(() => getMadridDateUpperBoundUtc("2026-02-30")).toThrow(RangeError);
+
+    expect(getDistanceBucketBoundsMeters("hasta-10k")).toEqual({ minMeters: 1, maxMeters: 10_000 });
+    expect(getDistanceBucketBoundsMeters("10k-25k")).toEqual({
+      minMeters: 10_001,
+      maxMeters: 25_000,
+    });
+    expect(getDistanceBucketBoundsMeters("mas-25k")).toEqual({
+      minMeters: 25_001,
+      maxMeters: null,
+    });
+
+    expect(
+      catalogValidationError([
+        {
+          field: "fechaHasta",
+          code: "DATE_RANGE_INVERTED",
+          messageKey: "oak.errors.fields.dateRangeInverted",
+          userMessageEs: "Invertido.",
+        },
+        {
+          field: "disciplina",
+          code: "DOMAIN_SCOPE_VIOLATION_D0",
+          messageKey: "oak.errors.fields.domainScopeD0",
+          userMessageEs: "Fuera D0.",
+        },
+      ]).code,
+    ).toBe("DOMAIN_SCOPE_VIOLATION_D0");
+
+    expect(
+      catalogValidationError([
+        {
+          field: "fechaHasta",
+          code: "DATE_RANGE_INVERTED",
+          messageKey: "oak.errors.fields.dateRangeInverted",
+          userMessageEs: "Invertido.",
+        },
+      ]).code,
+    ).toBe("DATE_RANGE_INVERTED");
+  });
+
+  it("validates PublicCatalogSearchQuerySchema strictly across all 12 parameters", () => {
+    expect(
+      PublicCatalogSearchQuerySchema.parse({
+        q: "  Alhóndiga   10K ",
+        disciplina: "running",
+        municipio: "Alcalá de Henares",
+        fechaDesde: "2027-04-01",
+        fechaHasta: "2027-04-30",
+        distancia: "10k-25k",
+        distMinKm: "5",
+        distMaxKm: "25",
+        nivel: "MEDIO",
+        orden: "distancia_asc",
+        pagina: "2",
+        pageSize: "24",
+      }),
+    ).toEqual({
+      q: "Alhóndiga 10K",
+      disciplina: "running",
+      municipio: "alcala de henares",
+      fechaDesde: "2027-04-01",
+      fechaHasta: "2027-04-30",
+      distancia: "10k-25k",
+      distMinKm: 5,
+      distMaxKm: 25,
+      nivel: "MEDIO",
+      orden: "distancia_asc",
+      pagina: 2,
+      pageSize: 24,
+    });
+
+    expect(PublicCatalogSearchQuerySchema.parse({ q: "   " }).q).toBeNull();
+    expect(PublicCatalogSearchQuerySchema.parse({}).orden).toBe("fecha_asc");
+
+    for (const invalid of [
+      { q: 123 },
+      { q: "a".repeat(81) },
+      { q: "<b>xss</b>" },
+      { disciplina: "ciclismo" },
+      { municipio: 42 },
+      { municipio: "Segovia" },
+      { fechaDesde: "2026-02-30" },
+      { fechaDesde: 20270418 },
+      { fechaDesde: "2027-06-01", fechaHasta: "2027-05-01" },
+      { distancia: "ultra" },
+      { distMinKm: "0" },
+      { distMinKm: "-3" },
+      { distMaxKm: "501" },
+      { distMinKm: "25", distMaxKm: "10" },
+      { nivel: "EXPERT" },
+      { orden: "ia_magic" },
+      { pageSize: "25" },
+      { unknownParam: "x" },
+    ]) {
+      expect(() => PublicCatalogSearchQuerySchema.parse(invalid)).toThrow();
+    }
+  });
+
+  it("maps D0, inverted date, inverted distance, validation errors and omits raw q from logs", async () => {
+    const logSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const repo = createFakeRepo([SAMPLE_EVENT], 1);
+    const rateLimiter = createInMemoryRateLimiter();
+
+    const response = await searchPublishedEvents(
+      {
+        q: "  Puentes  Viejas ",
+        disciplina: "trail",
+        municipio: "Buitrago del Lozoya",
+        fechaDesde: "2027-04-01",
+        fechaHasta: "2027-04-30",
+        distancia: "10k-25k",
+        distMinKm: "10",
+        distMaxKm: "25",
+        nivel: "MEDIO",
+        orden: "precio_asc",
+      },
+      {
+        actor: createAnonymousActorContext(),
+        catalogRepository: repo,
+        rateLimiter,
+        clientIp: "198.51.100.40",
+        correlationId: "a0000000-0000-4000-8000-000000000040",
+        nowUtc: FIXED_NOW,
+      },
+    );
+
+    expect(response.appliedFilters).toEqual({
+      q: "Puentes Viejas",
+      disciplina: "trail",
+      municipio: "buitrago del lozoya",
+      fechaDesde: "2027-04-01",
+      fechaHasta: "2027-04-30",
+      distancia: "10k-25k",
+      distMinKm: 10,
+      distMaxKm: 25,
+      nivel: "MEDIO",
+      orden: "precio_asc",
+    });
+    expect(repo.calls[0]).toMatchObject({
+      sort: "precio_asc",
+      filters: {
+        q: "Puentes Viejas",
+        disciplina: "trail",
+        municipio: "buitrago del lozoya",
+        fechaDesde: "2027-04-01",
+        fechaHasta: "2027-04-30",
+        distancia: "10k-25k",
+        distMinKm: 10,
+        distMaxKm: 25,
+        nivel: "MEDIO",
+      },
+    });
+    const logged = logSpy.mock.calls.map((c) => String(c[0])).join("");
+    expect(logged).toContain('"hasSearchQuery":true');
+    expect(logged).toContain('"activeFilterCount":9');
+    expect(logged).not.toContain("Puentes Viejas");
+
+    await expect(
+      searchPublishedEvents(
+        { disciplina: "ciclismo", municipio: "Segovia" },
+        {
+          actor: createAnonymousActorContext(),
+          catalogRepository: repo,
+          rateLimiter,
+          clientIp: "198.51.100.41",
+          correlationId: "a0000000-0000-4000-8000-000000000041",
+          nowUtc: FIXED_NOW,
+          enforceRateLimit: false,
+        },
+      ),
+    ).rejects.toMatchObject({
+      httpStatus: 422,
+      code: "DOMAIN_SCOPE_VIOLATION_D0",
+      fieldErrors: expect.arrayContaining([
+        expect.objectContaining({ field: "disciplina", code: "DOMAIN_SCOPE_VIOLATION_D0" }),
+        expect.objectContaining({ field: "municipio", code: "DOMAIN_SCOPE_VIOLATION_D0" }),
+      ]),
+    });
+
+    await expect(
+      searchPublishedEvents(
+        { fechaDesde: "2027-06-01", fechaHasta: "2027-05-01" },
+        {
+          actor: createAnonymousActorContext(),
+          catalogRepository: repo,
+          rateLimiter,
+          clientIp: "198.51.100.42",
+          correlationId: "a0000000-0000-4000-8000-000000000042",
+          nowUtc: FIXED_NOW,
+          enforceRateLimit: false,
+        },
+      ),
+    ).rejects.toMatchObject({
+      httpStatus: 422,
+      code: "DATE_RANGE_INVERTED",
+      fieldErrors: [expect.objectContaining({ field: "fechaHasta", code: "DATE_RANGE_INVERTED" })],
+    });
+
+    await expect(
+      searchPublishedEvents(
+        {
+          q: "a".repeat(81),
+          fechaDesde: "2026-02-30",
+          distancia: "ultra",
+          nivel: "PRO",
+          orden: "random",
+        },
+        {
+          actor: createAnonymousActorContext(),
+          catalogRepository: repo,
+          rateLimiter,
+          clientIp: "198.51.100.43",
+          correlationId: "a0000000-0000-4000-8000-000000000043",
+          nowUtc: FIXED_NOW,
+          enforceRateLimit: false,
+        },
+      ),
+    ).rejects.toMatchObject({
+      httpStatus: 422,
+      code: "VALIDATION_ERROR",
+      fieldErrors: expect.arrayContaining([
+        expect.objectContaining({ field: "q", code: "INVALID_SEARCH_QUERY" }),
+        expect.objectContaining({ field: "fechaDesde", code: "INVALID_DATE" }),
+        expect.objectContaining({ field: "distancia", code: "INVALID_DISTANCE_BUCKET" }),
+        expect.objectContaining({ field: "nivel", code: "INVALID_LEVEL" }),
+        expect.objectContaining({ field: "orden", code: "INVALID_SORT_ORDER" }),
+      ]),
+    });
+
+    await expect(
+      searchPublishedEvents(
+        { distMinKm: "30", distMaxKm: "10" },
+        {
+          actor: createAnonymousActorContext(),
+          catalogRepository: repo,
+          rateLimiter,
+          clientIp: "198.51.100.45",
+          correlationId: "a0000000-0000-4000-8000-000000000045",
+          nowUtc: FIXED_NOW,
+          enforceRateLimit: false,
+        },
+      ),
+    ).rejects.toMatchObject({
+      httpStatus: 422,
+      code: "VALIDATION_ERROR",
+      fieldErrors: [
+        expect.objectContaining({ field: "distMaxKm", code: "DISTANCE_RANGE_INVERTED" }),
+      ],
+    });
+
+    await expect(
+      searchPublishedEvents(
+        { distMinKm: "0", distMaxKm: "501" },
+        {
+          actor: createAnonymousActorContext(),
+          catalogRepository: repo,
+          rateLimiter,
+          clientIp: "198.51.100.44",
+          correlationId: "a0000000-0000-4000-8000-000000000044",
+          nowUtc: FIXED_NOW,
+          enforceRateLimit: false,
+        },
+      ),
+    ).rejects.toMatchObject({
+      httpStatus: 422,
+      code: "VALIDATION_ERROR",
+      fieldErrors: expect.arrayContaining([
+        expect.objectContaining({ field: "distMinKm", code: "INVALID_DISTANCE_KM" }),
+        expect.objectContaining({ field: "distMaxKm", code: "INVALID_DISTANCE_KM" }),
+      ]),
+    });
+  });
+
+  it("rejects duplicate and unknown HTTP query parameters without echoing PII values", async () => {
+    expect(
+      extractCatalogSearchQuery(
+        new URL("http://127.0.0.1:3000/api/v1/catalog/events?disciplina=trail&orden=precio_asc"),
+      ),
+    ).toEqual({ disciplina: "trail", orden: "precio_asc" });
+
+    expect(() =>
+      extractCatalogSearchQuery(
+        new URL(
+          "http://127.0.0.1:3000/api/v1/catalog/events?disciplina=trail&disciplina=running&email=pii@oak.invalid",
+        ),
+      ),
+    ).toThrow(CatalogDomainError);
+
+    const repo = createFakeRepo([SAMPLE_EVENT], 1);
+    const rateLimiter = createInMemoryRateLimiter();
+
+    const dupRes = await executeCatalogSearchRoute(
+      new Request(
+        "http://127.0.0.1:3000/api/v1/catalog/events?disciplina=trail&disciplina=running",
+        { headers: { "x-forwarded-for": "198.51.100.50" } },
+      ),
+      { catalogRepository: repo, rateLimiter, nowUtc: FIXED_NOW },
+    );
+    expect(dupRes.status).toBe(422);
+    expect(dupRes.body).toMatchObject({
+      code: "VALIDATION_ERROR",
+      fieldErrors: [expect.objectContaining({ field: "disciplina", code: "DUPLICATE_PARAMETER" })],
+    });
+
+    const unknownRes = await executeCatalogSearchRoute(
+      new Request("http://127.0.0.1:3000/api/v1/catalog/events?email=secret-pii@oak.invalid", {
+        headers: { "x-forwarded-for": "198.51.100.51" },
+      }),
+      { catalogRepository: repo, rateLimiter, nowUtc: FIXED_NOW },
+    );
+    expect(unknownRes.status).toBe(422);
+    expect(JSON.stringify(unknownRes.body)).not.toContain("secret-pii@oak.invalid");
+    expect(unknownRes.body).toMatchObject({
+      fieldErrors: [expect.objectContaining({ field: "query", code: "INVALID_FIELD" })],
+    });
+
+    const d0Res = await executeCatalogSearchRoute(
+      new Request("http://127.0.0.1:3000/api/v1/catalog/events?disciplina=ciclismo", {
+        headers: { "x-forwarded-for": "198.51.100.52" },
+      }),
+      { catalogRepository: repo, rateLimiter, nowUtc: FIXED_NOW },
+    );
+    expect(d0Res.status).toBe(422);
+    expect(d0Res.body).toMatchObject({ code: "DOMAIN_SCOPE_VIOLATION_D0" });
+
+    const invDateRes = await executeCatalogSearchRoute(
+      new Request(
+        "http://127.0.0.1:3000/api/v1/catalog/events?fechaDesde=2027-06-01&fechaHasta=2027-05-01",
+        { headers: { "x-forwarded-for": "198.51.100.53" } },
+      ),
+      { catalogRepository: repo, rateLimiter, nowUtc: FIXED_NOW },
+    );
+    expect(invDateRes.status).toBe(422);
+    expect(invDateRes.body).toMatchObject({ code: "DATE_RANGE_INVERTED" });
+  });
+
+  it("builds fully parameterized SQL for all filters and all 3 deterministic sort orders", async () => {
+    const db = createFakeDbExecutor({ countRows: [{ total_items: "0" }], listRows: [] });
+    const repo = createPgCatalogRepository(db.executor);
+
+    await repo.listPublishedEvents({
+      actor: { role: "ANONYMOUS", userId: null },
+      referenceNowUtc: FIXED_NOW,
+      filters: {
+        q: "100%_test\\ok",
+        disciplina: "trail",
+        municipio: "buitrago del lozoya",
+        fechaDesde: "2027-04-18",
+        fechaHasta: "2027-04-18",
+        distancia: "10k-25k",
+        distMinKm: 12,
+        distMaxKm: 24,
+        nivel: "MEDIO",
+      },
+      sort: "precio_asc",
+      limit: 12,
+      offset: 0,
+    });
+
+    const listQuery = db.queries.find((item) => item.sql.includes("ORDER BY"));
+    expect(listQuery).toBeDefined();
+    expect(listQuery!.sql).toContain("ESCAPE E'\\\\'");
+    expect(listQuery!.sql).toContain("EXISTS (");
+    expect(listQuery!.sql).toContain("FROM public.event_modalities em_f");
+    expect(listQuery!.sql).toContain(
+      "ORDER BY COALESCE(price_agg.active_min_total_cents, price_agg.any_min_total_cents) ASC, e.id ASC",
+    );
+    expect(listQuery!.sql).not.toContain("100%_test");
+    expect(listQuery!.sql).not.toContain("event_private_ops");
+    expect(listQuery!.params).toContain("%100\\%\\_test\\\\ok%");
+    expect(listQuery!.params).toContain("2027-04-17T22:00:00.000Z");
+    expect(listQuery!.params).toContain("2027-04-18T22:00:00.000Z");
+    expect(listQuery!.params).toContain(10_001);
+    expect(listQuery!.params).toContain(25_000);
+    expect(listQuery!.params).toContain(12_000);
+    expect(listQuery!.params).toContain(24_000);
+
+    await repo.listPublishedEvents({
+      actor: { role: "ANONYMOUS", userId: null },
+      referenceNowUtc: FIXED_NOW,
+      filters: { ...EMPTY_FILTERS, distancia: "mas-25k" },
+      sort: "distancia_asc",
+      limit: 12,
+      offset: 0,
+    });
+    const distQuery = [...db.queries].reverse().find((item) => item.sql.includes("ORDER BY"));
+    expect(distQuery!.sql).toContain("ORDER BY mod_agg.min_distance_meters ASC, e.id ASC");
+    expect(distQuery!.params).toContain(25_001);
   });
 });

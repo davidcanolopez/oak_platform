@@ -37,6 +37,31 @@ export class CatalogDomainError extends Error {
 export function catalogValidationError(
   fieldErrors: readonly CatalogFieldError[],
 ): CatalogDomainError {
+  const hasDomainScopeViolation = fieldErrors.some(
+    (item) => item.code === "DOMAIN_SCOPE_VIOLATION_D0",
+  );
+  if (hasDomainScopeViolation) {
+    return new CatalogDomainError({
+      code: "DOMAIN_SCOPE_VIOLATION_D0",
+      httpStatus: 422,
+      messageKey: "oak.errors.validation.domainScopeD0",
+      userMessageEs:
+        "El filtro indicado está fuera del alcance permitido (trail o running en la Comunidad de Madrid).",
+      fieldErrors,
+    });
+  }
+
+  const hasInvertedDateRange = fieldErrors.some((item) => item.code === "DATE_RANGE_INVERTED");
+  if (hasInvertedDateRange) {
+    return new CatalogDomainError({
+      code: "DATE_RANGE_INVERTED",
+      httpStatus: 422,
+      messageKey: "oak.errors.fields.dateRangeInverted",
+      userMessageEs: "La fecha de inicio no puede ser posterior a la fecha de fin.",
+      fieldErrors,
+    });
+  }
+
   return new CatalogDomainError({
     code: "VALIDATION_ERROR",
     httpStatus: 422,

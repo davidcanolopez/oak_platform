@@ -1,0 +1,63 @@
+# Comandos ejecutados y resultados verificables — P3-002
+# Rama: feat/p3-002-catalog-filters (base: master @ 5b9c676232b850f8a5272dd80d720671c9f2786d)
+# Fecha UTC: 2026-12-20
+
+[1] git status; git fetch origin master; git log -n 5 --oneline origin/master; git checkout -B feat/p3-002-catalog-filters origin/master
+EXIT=0
+HEAD_BASE=5b9c676232b850f8a5272dd80d720671c9f2786d
+
+[2] corepack pnpm install --frozen-lockfile --prefer-offline
+EXIT=0
+Packages: +1070 (reused 1070, downloaded 0, done in 1m 22.1s)
+
+[3] Step 1 (primera ejecución antes del ajuste Zod v4 en optionalEnumField)
+format:check EXIT=0
+lint (--max-warnings=0) EXIT=0
+typecheck EXIT=2 (generic constraint ZodEnum en optionalEnumField; corregido en src/shared/contracts/catalog.ts)
+
+[4] Step 1 (segunda ejecución tras ajuste optionalEnumField)
+format:check EXIT=0
+lint (--max-warnings=0) EXIT=0
+typecheck EXIT=0
+test:unit EXIT=1 (135/136 passed; 1 test combinaba distMinKm>distMaxKm con campos individuales inválidos donde Zod v4 omite superRefine; separado en aserción dedicada en tests/unit/catalog-discovery.test.ts)
+
+[5] Step 1 (verificación final tras ajuste del test)
+corepack pnpm exec prettier --check tests/unit/catalog-discovery.test.ts
+EXIT=0 ("All matched files use Prettier code style!")
+corepack pnpm exec eslint tests/unit/catalog-discovery.test.ts --max-warnings=0
+EXIT=0
+corepack pnpm run typecheck
+EXIT=0
+corepack pnpm run test:coverage
+EXIT=0 (13/13 test files passed, 136/136 tests passed)
+Global: Statements=98.25% | Branches=94.09% | Functions=98.75% | Lines=98.36%
+CATALOG_MODIFIED_TOTAL (6 archivos src/): Statements=432/433 (99.77%) | Branches=295/299 (98.66%) | Functions=64/64 (100.00%) | Lines=420/421 (99.76%)
+  - src/shared/contracts/catalog.ts: S=85/85 (100%) B=49/49 (100%) F=11/11 (100%) L=85/85 (100%)
+  - src/modules/catalog/domain/catalog.ts: S=118/118 (100%) B=85/87 (97.7%) F=23/23 (100%) L=116/116 (100%)
+  - src/modules/catalog/domain/catalog-errors.ts: S=18/18 (100%) B=4/4 (100%) F=5/5 (100%) L=17/17 (100%)
+  - src/modules/catalog/application/search-published-events.ts: S=69/70 (98.57%) B=61/62 (98.38%) F=4/4 (100%) L=60/61 (98.36%)
+  - src/modules/catalog/infrastructure/catalog-repository.ts: S=82/82 (100%) B=55/55 (100%) F=13/13 (100%) L=82/82 (100%)
+  - src/modules/catalog/index.ts: S=60/60 (100%) B=41/42 (97.61%) F=8/8 (100%) L=60/60 (100%)
+
+[6] Step 2 (contract + SAST + integration + build)
+corepack pnpm run test:contract
+EXIT=0 ([CONTRACT] PASS (11/11) -> reports/contract/fail-closed.json; incluye zod_catalog_openapi_parity P3-001-P3-03/P3-002)
+
+corepack pnpm run security:sast
+EXIT=0 ([SAST] PASS (6/6), ESLint exit=0 files=139 errors=0 warnings=0, tsc exit=0 -> reports/security/sast-fail-closed.json)
+
+corepack pnpm run test:integration
+EXIT=0 (6/6 test files passed, 31/31 tests passed; incl. 8/8 en tests/integration/catalog-discovery.test.ts sobre PGlite real FORCE RLS)
+
+corepack pnpm run build
+EXIT=0 (Next.js 16.4.6 Turbopack; ruta dinamica /api/v1/catalog/events compilada)
+
+[7] Step 3 (secrets + sites SHA-256 + higiene)
+corepack pnpm run security:secrets
+EXIT=0 ([SECRET_SCAN] PASS (files=428, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH) -> reports/security/secret-scan.json)
+
+Verificación SHA-256 docs/evidence/W01/P0-001/sha256-sites.txt
+EXIT=0 (SITES_SHA256=19/19 MATCH)
+
+Higiene LF / sin BOM / emails .invalid / assertNoBannedMockData() sobre los 9 archivos modificados
+EXIT=0 (HYGIENE_PASS=9/9)
