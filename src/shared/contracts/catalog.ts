@@ -1,9 +1,16 @@
 import { z } from "zod";
 import {
+  CATALOG_DATE_RANGE_INVERTED_ISSUE,
+  CATALOG_DISTANCE_BUCKETS,
+  CATALOG_DISTANCE_RANGE_INVERTED_ISSUE,
+  CATALOG_MAX_DISTANCE_KM,
+  CATALOG_MIN_DISTANCE_KM,
+  CATALOG_QUERY_MAX_LENGTH,
   CATALOG_SORT_ORDERS,
   CURRENCY_EUR,
   DEFAULT_CATALOG_PAGE,
   DEFAULT_CATALOG_PAGE_SIZE,
+  DEFAULT_CATALOG_SORT_ORDER,
   DISCIPLINES,
   EVENT_LEVELS,
   EVENT_MEDIA_MAX_BYTES,
@@ -11,10 +18,13 @@ import {
   EVENT_STATUSES,
   EVENT_TIMEZONE,
   isStrictUtcTimestamp,
+  isValidIsoCalendarDate,
   isValidKebabSlug,
   isValidMadridMunicipality,
   MAX_CATALOG_PAGE,
   MAX_CATALOG_PAGE_SIZE,
+  normalizeCatalogMunicipality,
+  normalizeCatalogSearchQuery,
   parseStrictPositiveInteger,
   REGION_MADRID,
 } from "@/modules/catalog/domain/catalog";
@@ -24,6 +34,7 @@ export const EventLevelSchema = z.enum(EVENT_LEVELS);
 export const EventStatusSchema = z.enum(EVENT_STATUSES);
 export const EventMediaMimeTypeSchema = z.enum(EVENT_MEDIA_MIME_TYPES);
 export const CatalogSortOrderSchema = z.enum(CATALOG_SORT_ORDERS);
+export const CatalogDistanceBucketSchema = z.enum(CATALOG_DISTANCE_BUCKETS);
 
 export const RegionMadridSchema = z.literal(REGION_MADRID);
 export const EventTimezoneSchema = z.literal(EVENT_TIMEZONE);
@@ -32,6 +43,10 @@ export const CurrencyEurSchema = z.literal(CURRENCY_EUR);
 export const UtcTimestampSchema = z
   .string()
   .refine(isStrictUtcTimestamp, "Timestamp must be valid ISO 8601 UTC ending with 'Z'.");
+
+export const IsoCalendarDateSchema = z
+  .string()
+  .refine(isValidIsoCalendarDate, "Date must be a valid calendar date in YYYY-MM-DD format.");
 
 export const KebabSlugSchema = z
   .string()
@@ -93,14 +108,26 @@ export const PublicEventSummarySchema = z.strictObject({
 export type PublicEventSummary = z.infer<typeof PublicEventSummarySchema>;
 
 export const CatalogAppliedFiltersSchema = z.strictObject({
-  q: z.string().nullable().optional(),
+  q: z.string().max(CATALOG_QUERY_MAX_LENGTH).nullable().optional(),
   disciplina: DisciplineSchema.nullable().optional(),
-  municipio: z.string().nullable().optional(),
-  fechaDesde: z.string().nullable().optional(),
-  fechaHasta: z.string().nullable().optional(),
-  distancia: z.string().nullable().optional(),
-  distMinKm: z.number().int().nullable().optional(),
-  distMaxKm: z.number().int().nullable().optional(),
+  municipio: MadridMunicipalitySchema.nullable().optional(),
+  fechaDesde: IsoCalendarDateSchema.nullable().optional(),
+  fechaHasta: IsoCalendarDateSchema.nullable().optional(),
+  distancia: CatalogDistanceBucketSchema.nullable().optional(),
+  distMinKm: z
+    .number()
+    .int()
+    .min(CATALOG_MIN_DISTANCE_KM)
+    .max(CATALOG_MAX_DISTANCE_KM)
+    .nullable()
+    .optional(),
+  distMaxKm: z
+    .number()
+    .int()
+    .min(CATALOG_MIN_DISTANCE_KM)
+    .max(CATALOG_MAX_DISTANCE_KM)
+    .nullable()
+    .optional(),
   nivel: EventLevelSchema.nullable().optional(),
   orden: CatalogSortOrderSchema,
 });
@@ -137,6 +164,150 @@ function strictPositiveIntField(max: number, defaultValue: number) {
       return parsed;
     });
 }
+
+function optionalStrictPositiveIntField(min: number, max: number) {
+  return z
+    .unknown()
+    .optional()
+    .transform((value, ctx) => {
+      if (value === undefined) {
+        return null;
+      }
+      const parsed = parseStrictPositiveInteger(value);
+      if (parsed === null || parsed < min || parsed > max) {
+        ctx.addIssue({
+          code: "custom",
+          message: `Expected an integer between ${min} and ${max}.`,
+        });
+        return z.NEVER;
+      }
+      return parsed;
+    });
+}
+
+const OptionalCatalogQueryTextSchema = z
+  .unknown()
+  .optional()
+  .transform((value, ctx) => {
+    if (value === undefined) {
+      return null;
+    }
+    if (typeof value !== "string") {
+      ctx.addIssue({ code: "custom", message: "Expected search query string." });
+      return z.NEVER;
+    }
+    const normalized = normalizeCatalogSearchQuery(value);
+    if (!normalized.ok) {
+      ctx.addIssue({ code: "custom", message: "Invalid search query." });
+      return z.NEVER;
+    }
+    return normalized.value;
+  });
+
+const OptionalCatalogMunicipalitySchema = z
+  .unknown()
+  .optional()
+  .transform((value, ctx) => {
+    if (value === undefined) {
+      return null;
+    }
+    if (typeof value !== "string") {
+      ctx.addIssue({ code: "custom", message: "Expected municipality string." });
+      return z.NEVER;
+    }
+    const canonical = normalizeCatalogMunicipality(value);
+    if (canonical === null) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Municipality must belong to the Community of Madrid allowlist.",
+      });
+      return z.NEVER;
+    }
+    return canonical;
+  });
+
+const OptionalCatalogDateSchema = z
+  .unknown()
+  .optional()
+  .transform((value, ctx) => {
+    if (value === undefined) {
+      return null;
+    }
+    if (typeof value !== "string" || !isValidIsoCalendarDate(value)) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Date must be a valid calendar date in YYYY-MM-DD format.",
+      });
+      return z.NEVER;
+    }
+    return value;
+  });
+
+function optionalEnumField<TOutput extends string>(schema: z.ZodType<TOutput>) {
+  return z
+    .unknown()
+    .optional()
+    .transform((value, ctx): TOutput | null => {
+      if (value === undefined) {
+        return null;
+      }
+      const parsed = schema.safeParse(value);
+      if (!parsed.success) {
+        ctx.addIssue({ code: "custom", message: "Value is not allowed." });
+        return z.NEVER;
+      }
+      return parsed.data;
+    });
+}
+
+const CatalogSortOrderQueryField = z
+  .unknown()
+  .optional()
+  .transform((value, ctx) => {
+    if (value === undefined) {
+      return DEFAULT_CATALOG_SORT_ORDER;
+    }
+    const parsed = CatalogSortOrderSchema.safeParse(value);
+    if (!parsed.success) {
+      ctx.addIssue({ code: "custom", message: "Sort order is not allowed." });
+      return z.NEVER;
+    }
+    return parsed.data;
+  });
+
+export const PublicCatalogSearchQuerySchema = z
+  .strictObject({
+    q: OptionalCatalogQueryTextSchema,
+    disciplina: optionalEnumField(DisciplineSchema),
+    municipio: OptionalCatalogMunicipalitySchema,
+    fechaDesde: OptionalCatalogDateSchema,
+    fechaHasta: OptionalCatalogDateSchema,
+    distancia: optionalEnumField(CatalogDistanceBucketSchema),
+    distMinKm: optionalStrictPositiveIntField(CATALOG_MIN_DISTANCE_KM, CATALOG_MAX_DISTANCE_KM),
+    distMaxKm: optionalStrictPositiveIntField(CATALOG_MIN_DISTANCE_KM, CATALOG_MAX_DISTANCE_KM),
+    nivel: optionalEnumField(EventLevelSchema),
+    orden: CatalogSortOrderQueryField,
+    pagina: strictPositiveIntField(MAX_CATALOG_PAGE, DEFAULT_CATALOG_PAGE),
+    pageSize: strictPositiveIntField(MAX_CATALOG_PAGE_SIZE, DEFAULT_CATALOG_PAGE_SIZE),
+  })
+  .superRefine((data, ctx) => {
+    if (data.fechaDesde !== null && data.fechaHasta !== null && data.fechaDesde > data.fechaHasta) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["fechaHasta"],
+        message: CATALOG_DATE_RANGE_INVERTED_ISSUE,
+      });
+    }
+    if (data.distMinKm !== null && data.distMaxKm !== null && data.distMinKm > data.distMaxKm) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["distMaxKm"],
+        message: CATALOG_DISTANCE_RANGE_INVERTED_ISSUE,
+      });
+    }
+  });
+
+export type PublicCatalogSearchQuery = z.infer<typeof PublicCatalogSearchQuerySchema>;
 
 export const PublicCatalogPaginationQuerySchema = z.strictObject({
   pagina: strictPositiveIntField(MAX_CATALOG_PAGE, DEFAULT_CATALOG_PAGE),

@@ -1,7 +1,14 @@
 import type { EventMediaDto, PublicEventSummary } from "@/shared/contracts/catalog";
 import { withRlsContext, type DbExecutor, type RlsActorContext } from "@/shared/infrastructure/db";
 import {
+  escapeSqlLikePattern,
+  getDistanceBucketBoundsMeters,
+  getMadridDateUpperBoundUtc,
+  madridLocalDateStartToUtcIso,
+  normalizeCatalogText,
   sortUniqueEventLevels,
+  type CatalogDistanceBucket,
+  type CatalogSortOrder,
   type Discipline,
   type EventLevel,
   type EventMediaMimeType,
@@ -13,9 +20,23 @@ export interface CatalogRepositoryActor {
   readonly userId: string | null;
 }
 
+export interface CatalogSearchFilters {
+  readonly q: string | null;
+  readonly disciplina: Discipline | null;
+  readonly municipio: string | null;
+  readonly fechaDesde: string | null;
+  readonly fechaHasta: string | null;
+  readonly distancia: CatalogDistanceBucket | null;
+  readonly distMinKm: number | null;
+  readonly distMaxKm: number | null;
+  readonly nivel: EventLevel | null;
+}
+
 export interface ListPublishedEventsRepoInput {
   readonly actor: CatalogRepositoryActor;
   readonly referenceNowUtc: Date;
+  readonly filters: CatalogSearchFilters;
+  readonly sort: CatalogSortOrder;
   readonly limit: number;
   readonly offset: number;
 }
@@ -101,12 +122,6 @@ WHERE e.status = 'PUBLISHED'
   AND o.status = 'ACTIVE'
 `;
 
-const COUNT_PUBLISHED_EVENTS_SQL = `
-SELECT COUNT(*)::int AS total_items
-${ELIGIBILITY_FROM_CLAUSE}
-${ELIGIBILITY_WHERE_CLAUSE}
-`;
-
 const LIST_PUBLISHED_EVENTS_SELECT_COLUMNS = `
 SELECT
   e.id,
@@ -129,7 +144,7 @@ SELECT
   o.display_name AS organization_display_name,
 `;
 
-const THUMBNAIL_JOIN_AND_ORDER_CLAUSE = `
+const THUMBNAIL_JOIN_CLAUSE = `
   tm.id AS tm_id,
   tm.sort_order AS tm_sort_order,
   tm.storage_path AS tm_storage_path,
@@ -163,26 +178,146 @@ LEFT JOIN LATERAL (
   LIMIT 1
 ) tm ON true
 ${ELIGIBILITY_WHERE_CLAUSE}
-ORDER BY e.starts_at_utc ASC, e.id ASC
-LIMIT $2::int OFFSET $3::int
 `;
 
-const LIST_PUBLISHED_EVENTS_ANON_SQL = `
-${LIST_PUBLISHED_EVENTS_SELECT_COLUMNS}
-  false AS is_favourite,
-${THUMBNAIL_JOIN_AND_ORDER_CLAUSE}
-`;
+interface CompiledFilterClause {
+  readonly sql: string;
+  readonly params: readonly unknown[];
+}
 
-const LIST_PUBLISHED_EVENTS_AUTHENTICATED_SQL = `
-${LIST_PUBLISHED_EVENTS_SELECT_COLUMNS}
-  EXISTS (
+function buildOrderByClause(sort: CatalogSortOrder): string {
+  switch (sort) {
+    case "fecha_asc":
+      return "ORDER BY e.starts_at_utc ASC, e.id ASC";
+    case "precio_asc":
+      return "ORDER BY COALESCE(price_agg.active_min_total_cents, price_agg.any_min_total_cents) ASC, e.id ASC";
+    case "distancia_asc":
+      return "ORDER BY mod_agg.min_distance_meters ASC, e.id ASC";
+  }
+}
+
+function buildCatalogFilterClause(filters: CatalogSearchFilters): CompiledFilterClause {
+  const conditions: string[] = [];
+  const params: unknown[] = [];
+  const bind = (value: unknown): string => {
+    params.push(value);
+    return `$${String(params.length + 1)}`;
+  };
+
+  if (filters.q !== null) {
+    const likePattern = `%${escapeSqlLikePattern(normalizeCatalogText(filters.q))}%`;
+    const placeholder = bind(likePattern);
+    conditions.push(
+      `(public.oak_normalize_text(e.title) LIKE ${placeholder} ESCAPE E'\\\\'
+        OR public.oak_normalize_text(e.municipality) LIKE ${placeholder} ESCAPE E'\\\\'
+        OR public.oak_normalize_text(e.location_name) LIKE ${placeholder} ESCAPE E'\\\\'
+        OR public.oak_normalize_text(o.display_name) LIKE ${placeholder} ESCAPE E'\\\\')`,
+    );
+  }
+
+  if (filters.disciplina !== null) {
+    const placeholder = bind(filters.disciplina);
+    conditions.push(`e.discipline = ${placeholder}`);
+  }
+
+  if (filters.municipio !== null) {
+    const placeholder = bind(filters.municipio);
+    conditions.push(`public.oak_normalize_text(e.municipality) = ${placeholder}`);
+  }
+
+  if (filters.fechaDesde !== null) {
+    const placeholder = bind(madridLocalDateStartToUtcIso(filters.fechaDesde));
+    conditions.push(`e.starts_at_utc >= ${placeholder}::timestamptz`);
+  }
+
+  if (filters.fechaHasta !== null) {
+    const upperBound = getMadridDateUpperBoundUtc(filters.fechaHasta);
+    const placeholder = bind(upperBound.boundUtcIso);
+    conditions.push(`e.starts_at_utc ${upperBound.operator} ${placeholder}::timestamptz`);
+  }
+
+  const modalityConditions: string[] = [];
+  if (filters.distancia !== null) {
+    const bounds = getDistanceBucketBoundsMeters(filters.distancia);
+    const minPlaceholder = bind(bounds.minMeters);
+    modalityConditions.push(`em_f.distance_meters >= ${minPlaceholder}::int`);
+    if (bounds.maxMeters !== null) {
+      const maxPlaceholder = bind(bounds.maxMeters);
+      modalityConditions.push(`em_f.distance_meters <= ${maxPlaceholder}::int`);
+    }
+  }
+
+  if (filters.distMinKm !== null) {
+    const placeholder = bind(filters.distMinKm * 1000);
+    modalityConditions.push(`em_f.distance_meters >= ${placeholder}::int`);
+  }
+
+  if (filters.distMaxKm !== null) {
+    const placeholder = bind(filters.distMaxKm * 1000);
+    modalityConditions.push(`em_f.distance_meters <= ${placeholder}::int`);
+  }
+
+  if (filters.nivel !== null) {
+    const placeholder = bind(filters.nivel);
+    modalityConditions.push(`em_f.level = ${placeholder}`);
+  }
+
+  if (modalityConditions.length > 0) {
+    conditions.push(
+      `EXISTS (
+        SELECT 1
+        FROM public.event_modalities em_f
+        WHERE em_f.event_id = e.id
+          AND ${modalityConditions.join("\n          AND ")}
+      )`,
+    );
+  }
+
+  if (conditions.length === 0) {
+    return { sql: "", params: [] };
+  }
+
+  return {
+    sql: `AND ${conditions.join("\n  AND ")}\n`,
+    params,
+  };
+}
+
+function buildCountSql(filterSql: string): string {
+  return `
+SELECT COUNT(*)::int AS total_items
+${ELIGIBILITY_FROM_CLAUSE}
+${ELIGIBILITY_WHERE_CLAUSE}
+${filterSql}
+`;
+}
+
+function buildListSql(options: {
+  readonly filterSql: string;
+  readonly sort: CatalogSortOrder;
+  readonly limitParamIndex: number;
+  readonly offsetParamIndex: number;
+  readonly userIdParamIndex: number | null;
+}): string {
+  const favColumn =
+    options.userIdParamIndex !== null
+      ? `  EXISTS (
     SELECT 1
     FROM public.favourites f
     WHERE f.event_id = e.id
-      AND f.user_id = $4::uuid
-  ) AS is_favourite,
-${THUMBNAIL_JOIN_AND_ORDER_CLAUSE}
+      AND f.user_id = $${String(options.userIdParamIndex)}::uuid
+  ) AS is_favourite,`
+      : `  false AS is_favourite,`;
+
+  return `
+${LIST_PUBLISHED_EVENTS_SELECT_COLUMNS}
+${favColumn}
+${THUMBNAIL_JOIN_CLAUSE}
+${options.filterSql}
+${buildOrderByClause(options.sort)}
+LIMIT $${String(options.limitParamIndex)}::int OFFSET $${String(options.offsetParamIndex)}::int
 `;
+}
 
 function toUtcIsoString(value: Date | string): string {
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
@@ -259,29 +394,32 @@ export function createPgCatalogRepository(executor?: DbExecutor): CatalogReposit
     async listPublishedEvents(input: ListPublishedEventsRepoInput): Promise<PublishedEventsPage> {
       const rlsActor = toRlsActorContext(input.actor);
       const referenceNowIso = input.referenceNowUtc.toISOString();
+      const filterClause = buildCatalogFilterClause(input.filters);
+      const countSql = buildCountSql(filterClause.sql);
+      const baseParams: unknown[] = [referenceNowIso, ...filterClause.params];
+      const limitParamIndex = baseParams.length + 1;
+      const offsetParamIndex = baseParams.length + 2;
+      const isAuthenticated = rlsActor.kind === "authenticated";
+      const userIdParamIndex = isAuthenticated ? baseParams.length + 3 : null;
+      const listSql = buildListSql({
+        filterSql: filterClause.sql,
+        sort: input.sort,
+        limitParamIndex,
+        offsetParamIndex,
+        userIdParamIndex,
+      });
+      const listParams: unknown[] = isAuthenticated
+        ? [...baseParams, input.limit, input.offset, rlsActor.userId]
+        : [...baseParams, input.limit, input.offset];
 
       return withRlsContext(
         rlsActor,
         async (tx) => {
-          const countResult = await tx.query<Record<string, unknown>>(COUNT_PUBLISHED_EVENTS_SQL, [
-            referenceNowIso,
-          ]);
+          const countResult = await tx.query<Record<string, unknown>>(countSql, baseParams);
           const countRow = countResult.rows[0] as unknown as PublishedEventCountRow | undefined;
           const totalItems = Number(countRow?.total_items ?? 0);
 
-          const isAuthenticated = rlsActor.kind === "authenticated";
-          const listResult = isAuthenticated
-            ? await tx.query<Record<string, unknown>>(LIST_PUBLISHED_EVENTS_AUTHENTICATED_SQL, [
-                referenceNowIso,
-                input.limit,
-                input.offset,
-                rlsActor.userId,
-              ])
-            : await tx.query<Record<string, unknown>>(LIST_PUBLISHED_EVENTS_ANON_SQL, [
-                referenceNowIso,
-                input.limit,
-                input.offset,
-              ]);
+          const listResult = await tx.query<Record<string, unknown>>(listSql, listParams);
 
           return {
             items: listResult.rows.map((raw) =>
