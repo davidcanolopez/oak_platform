@@ -7,3 +7,7 @@ export * from "./HomeEditorialGrid";
 export * from "./HomeFooter";
 export * from "./HomeHeader";
 export * from "./HomeSearchForm";
+export * from "./RetoDetailCtaPanel";
+export * from "./RetoDetailHero";
+export * from "./RetoDetailModalities";
+export * from "./RetoDetailPolicies";
