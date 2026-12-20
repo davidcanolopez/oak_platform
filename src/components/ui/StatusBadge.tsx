@@ -147,7 +147,7 @@ export function CapacityBadge({
           tone="danger"
           surface={surface}
           className={className}
-          label="Evento cancelado"
+          label="Prueba cancelada"
         />
       );
   }

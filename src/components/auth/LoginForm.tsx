@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import {
   Button,
@@ -51,7 +51,13 @@ export function LoginForm({ returnTo, initialNotice, onNavigate }: LoginFormProp
   const [fieldErrors, setFieldErrors] = useState<LoginFieldErrors>({});
   const [submitAlert, setSubmitAlert] = useState<AuthNotice | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitErrorFocusCount, setSubmitErrorFocusCount] = useState(0);
+  const [serverFieldErrorAnnouncement, setServerFieldErrorAnnouncement] = useState<
+    string | undefined
+  >(undefined);
   const submittingRef = useRef(false);
+  const summaryRef = useRef<HTMLDivElement>(null);
+  const shouldFocusSummaryRef = useRef(false);
 
   const errorItems: FormErrorItem[] = [
     ...(fieldErrors.email
@@ -61,6 +67,14 @@ export function LoginForm({ returnTo, initialNotice, onNavigate }: LoginFormProp
       ? [{ fieldId: PASSWORD_FIELD_ID, label: "Contraseña", message: fieldErrors.password }]
       : []),
   ];
+
+  useEffect(() => {
+    if (!shouldFocusSummaryRef.current || errorItems.length === 0) {
+      return;
+    }
+    shouldFocusSummaryRef.current = false;
+    summaryRef.current?.focus();
+  }, [errorItems.length, submitErrorFocusCount]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -83,11 +97,10 @@ export function LoginForm({ returnTo, initialNotice, onNavigate }: LoginFormProp
 
     if (nextErrors.email || nextErrors.password) {
       setFieldErrors(nextErrors);
-      setSubmitAlert({
-        tone: "danger",
-        title: "Revisa los datos antes de entrar",
-        description: "Corrige los campos señalados y vuelve a intentarlo.",
-      });
+      setSubmitAlert(null);
+      setServerFieldErrorAnnouncement(undefined);
+      shouldFocusSummaryRef.current = true;
+      setSubmitErrorFocusCount((prev) => prev + 1);
       return;
     }
 
@@ -95,6 +108,7 @@ export function LoginForm({ returnTo, initialNotice, onNavigate }: LoginFormProp
     setIsSubmitting(true);
     setFieldErrors({});
     setSubmitAlert(null);
+    setServerFieldErrorAnnouncement(undefined);
 
     const requestBody: LoginPasswordRequest = {
       email: trimmedEmail,
@@ -138,12 +152,25 @@ export function LoginForm({ returnTo, initialNotice, onNavigate }: LoginFormProp
           }
         }
 
+        const mappedFieldCount = Object.keys(mappedFieldErrors).length;
+        const hasMappedFieldErrors = mappedFieldCount > 0;
         setFieldErrors(mappedFieldErrors);
-        setSubmitAlert({
-          tone: "danger",
-          title: parsedError.title,
-          description: parsedError.description,
-        });
+        setServerFieldErrorAnnouncement(
+          hasMappedFieldErrors
+            ? mappedFieldCount === 1
+              ? "Revisa el campo señalado en el formulario (1 error)."
+              : `Revisa los campos señalados en el formulario (${String(mappedFieldCount)} errores).`
+            : undefined,
+        );
+        setSubmitAlert(
+          hasMappedFieldErrors
+            ? null
+            : {
+                tone: "danger",
+                title: parsedError.title,
+                description: parsedError.description,
+              },
+        );
         return;
       }
 
@@ -203,7 +230,11 @@ export function LoginForm({ returnTo, initialNotice, onNavigate }: LoginFormProp
         />
       ) : null}
 
-      <FormErrorSummary errors={errorItems} />
+      <FormErrorSummary
+        ref={summaryRef}
+        errors={errorItems}
+        liveStatusMessage={serverFieldErrorAnnouncement}
+      />
 
       <TextField
         id={EMAIL_FIELD_ID}
@@ -228,6 +259,7 @@ export function LoginForm({ returnTo, initialNotice, onNavigate }: LoginFormProp
         id={PASSWORD_FIELD_ID}
         name="password"
         type="password"
+        passwordToggle
         label="Contraseña"
         autoComplete="current-password"
         required

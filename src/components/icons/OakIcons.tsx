@@ -9,6 +9,8 @@ import {
   ChevronRight,
   Compass,
   Download,
+  Eye,
+  EyeOff,
   Flag,
   Heart,
   Home,
@@ -55,6 +57,8 @@ export type OakIconName =
   | "action-retry"
   | "action-menu"
   | "action-logout"
+  | "action-eye"
+  | "action-eye-off"
   | "meta-calendar"
   | "meta-location"
   | "meta-route"
@@ -96,6 +100,8 @@ export const OAK_ICON_NAMES: readonly OakIconName[] = [
   "action-retry",
   "action-menu",
   "action-logout",
+  "action-eye",
+  "action-eye-off",
   "meta-calendar",
   "meta-location",
   "meta-route",
@@ -164,6 +170,10 @@ export function OakIcon({ name, size = 20, className, animate = true }: OakIconP
       return <Menu {...sharedProps} />;
     case "action-logout":
       return <LogOut {...sharedProps} />;
+    case "action-eye":
+      return <Eye {...sharedProps} />;
+    case "action-eye-off":
+      return <EyeOff {...sharedProps} />;
     case "meta-calendar":
       return <Calendar {...sharedProps} />;
     case "meta-location":

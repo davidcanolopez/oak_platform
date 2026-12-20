@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import {
   Button,
@@ -34,11 +34,25 @@ export function RecoverAccessForm() {
   const [fieldErrors, setFieldErrors] = useState<RecoverFieldErrors>({});
   const [submitAlert, setSubmitAlert] = useState<AuthNotice | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitErrorFocusCount, setSubmitErrorFocusCount] = useState(0);
+  const [serverFieldErrorAnnouncement, setServerFieldErrorAnnouncement] = useState<
+    string | undefined
+  >(undefined);
   const submittingRef = useRef(false);
+  const summaryRef = useRef<HTMLDivElement>(null);
+  const shouldFocusSummaryRef = useRef(false);
 
   const errorItems: FormErrorItem[] = fieldErrors.email
     ? [{ fieldId: EMAIL_FIELD_ID, label: "Correo electrónico", message: fieldErrors.email }]
     : [];
+
+  useEffect(() => {
+    if (!shouldFocusSummaryRef.current || errorItems.length === 0) {
+      return;
+    }
+    shouldFocusSummaryRef.current = false;
+    summaryRef.current?.focus();
+  }, [errorItems.length, submitErrorFocusCount]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -57,11 +71,10 @@ export function RecoverAccessForm() {
 
     if (nextErrors.email) {
       setFieldErrors(nextErrors);
-      setSubmitAlert({
-        tone: "danger",
-        title: "Revisa tu correo electrónico",
-        description: "Corrige el campo señalado antes de solicitar instrucciones.",
-      });
+      setSubmitAlert(null);
+      setServerFieldErrorAnnouncement(undefined);
+      shouldFocusSummaryRef.current = true;
+      setSubmitErrorFocusCount((prev) => prev + 1);
       return;
     }
 
@@ -69,6 +82,7 @@ export function RecoverAccessForm() {
     setIsSubmitting(true);
     setFieldErrors({});
     setSubmitAlert(null);
+    setServerFieldErrorAnnouncement(undefined);
 
     const requestBody: PasswordRecoveryRequest = {
       email: trimmedEmail,
@@ -102,12 +116,20 @@ export function RecoverAccessForm() {
           }
         }
 
+        const hasMappedFieldErrors = Object.keys(mappedFieldErrors).length > 0;
         setFieldErrors(mappedFieldErrors);
-        setSubmitAlert({
-          tone: "danger",
-          title: parsedError.title,
-          description: parsedError.description,
-        });
+        setServerFieldErrorAnnouncement(
+          hasMappedFieldErrors ? "Revisa el campo señalado en el formulario (1 error)." : undefined,
+        );
+        setSubmitAlert(
+          hasMappedFieldErrors
+            ? null
+            : {
+                tone: "danger",
+                title: parsedError.title,
+                description: parsedError.description,
+              },
+        );
         return;
       }
 
@@ -147,7 +169,11 @@ export function RecoverAccessForm() {
         />
       ) : null}
 
-      <FormErrorSummary errors={errorItems} />
+      <FormErrorSummary
+        ref={summaryRef}
+        errors={errorItems}
+        liveStatusMessage={serverFieldErrorAnnouncement}
+      />
 
       <TextField
         id={EMAIL_FIELD_ID}

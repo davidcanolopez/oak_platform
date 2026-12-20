@@ -1,7 +1,7 @@
 "use client";
 
-import { useId } from "react";
-import type { InputHTMLAttributes, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+import { useId, useState } from "react";
+import type { InputHTMLAttributes, Ref, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
 import { OakIcon } from "@/components/icons/OakIcons";
 
 interface BaseFieldMetaProps {
@@ -130,10 +130,14 @@ export interface TextFieldProps
     Omit<
       InputHTMLAttributes<HTMLInputElement>,
       "id" | "required" | "disabled" | "readOnly" | "className"
-    > {}
+    > {
+  passwordToggle?: boolean;
+  passwordVisible?: boolean;
+  onPasswordVisibleChange?: (visible: boolean) => void;
+}
 
 /**
- * Accessible text/date/email input with persistent visible <label> and non-color error feedback.
+ * Accessible text/date/email/password input with persistent visible <label>, optional visibility toggle and non-color error feedback.
  */
 export function TextField({
   id,
@@ -148,6 +152,9 @@ export function TextField({
   verifying = false,
   verifyingText,
   type = "text",
+  passwordToggle = false,
+  passwordVisible,
+  onPasswordVisibleChange,
   className,
   "aria-describedby": ariaDescribedBy,
   ...rest
@@ -157,6 +164,11 @@ export function TextField({
   const hintId = `${fieldId}-hint`;
   const errorId = `${fieldId}-error`;
   const disabledId = `${fieldId}-disabled`;
+  const isPasswordToggleEnabled = type === "password" && passwordToggle;
+  const [internalPasswordVisible, setInternalPasswordVisible] = useState(false);
+  const isControlledPasswordVisible = passwordVisible !== undefined;
+  const isPasswordVisible = isControlledPasswordVisible ? passwordVisible : internalPasswordVisible;
+  const effectiveType = isPasswordToggleEnabled && isPasswordVisible ? "text" : type;
 
   const describedBy = [
     ariaDescribedBy,
@@ -171,6 +183,43 @@ export function TextField({
     ? "border-2 border-[var(--oak-border-control-default)] bg-[var(--oak-surface-canvas)] text-[var(--oak-text-primary)]"
     : resolveFieldBorderClass(Boolean(error), disabled);
 
+  const toggleButtonClass = disabled
+    ? "border border-dashed border-[var(--oak-status-disabled-border-on-light)] bg-[var(--oak-status-disabled-surface-light)] text-[var(--oak-status-disabled-fg-on-light)] cursor-not-allowed"
+    : "border-2 border-[var(--oak-border-control-default)] bg-[var(--oak-surface-raised)] text-[var(--oak-text-brand)] hover:border-[var(--oak-border-control-strong)]";
+
+  const handleTogglePasswordVisibility = () => {
+    const nextVisible = !isPasswordVisible;
+    if (!isControlledPasswordVisible) {
+      setInternalPasswordVisible(nextVisible);
+    }
+    onPasswordVisibleChange?.(nextVisible);
+  };
+
+  const inputElement = (
+    <input
+      id={fieldId}
+      type={effectiveType}
+      required={required}
+      disabled={disabled}
+      readOnly={readOnly}
+      spellCheck={type === "password" ? false : undefined}
+      autoCapitalize={type === "password" ? "none" : undefined}
+      autoCorrect={type === "password" ? "off" : undefined}
+      aria-required={required || undefined}
+      aria-invalid={error ? true : undefined}
+      aria-busy={verifying ? true : undefined}
+      aria-describedby={describedBy || undefined}
+      className={[
+        "min-h-[48px] w-full rounded-[var(--oak-radius-md)] px-3.5 py-2.5 text-[16px] leading-[1.5] transition-colors duration-[var(--oak-motion-fast)]",
+        isPasswordToggleEnabled ? "min-w-0 flex-1" : "",
+        controlClass,
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      {...rest}
+    />
+  );
+
   return (
     <div className={className ? `flex flex-col gap-1.5 ${className}` : "flex flex-col gap-1.5"}>
       <FieldHeader
@@ -180,22 +229,27 @@ export function TextField({
         optionalLabel={optionalLabel}
         readOnly={readOnly}
       />
-      <input
-        id={fieldId}
-        type={type}
-        required={required}
-        disabled={disabled}
-        readOnly={readOnly}
-        aria-required={required || undefined}
-        aria-invalid={error ? true : undefined}
-        aria-busy={verifying ? true : undefined}
-        aria-describedby={describedBy || undefined}
-        className={[
-          "min-h-[48px] w-full rounded-[var(--oak-radius-md)] px-3.5 py-2.5 text-[16px] leading-[1.5] transition-colors duration-[var(--oak-motion-fast)]",
-          controlClass,
-        ].join(" ")}
-        {...rest}
-      />
+      {isPasswordToggleEnabled ? (
+        <div className="flex items-stretch gap-2">
+          {inputElement}
+          <button
+            type="button"
+            disabled={disabled}
+            aria-pressed={isPasswordVisible}
+            aria-controls={fieldId}
+            aria-label={isPasswordVisible ? "Ocultar contraseña" : "Mostrar contraseña"}
+            onClick={handleTogglePasswordVisibility}
+            className={[
+              "inline-flex min-h-[48px] min-w-[48px] shrink-0 items-center justify-center rounded-[var(--oak-radius-md)] px-3 transition-colors duration-[var(--oak-motion-fast)]",
+              toggleButtonClass,
+            ].join(" ")}
+          >
+            <OakIcon name={isPasswordVisible ? "action-eye-off" : "action-eye"} size={20} />
+          </button>
+        </div>
+      ) : (
+        inputElement
+      )}
       <FieldFooter
         hint={hint}
         hintId={hintId}
@@ -627,13 +681,21 @@ export interface FormErrorItem {
 export interface FormErrorSummaryProps {
   errors: readonly FormErrorItem[];
   title?: string;
+  liveStatusMessage?: string;
   className?: string;
+  ref?: Ref<HTMLDivElement>;
 }
 
 /**
  * Post-submit error summary region linking directly to invalid inputs without unexpected focus jumps while typing.
  */
-export function FormErrorSummary({ errors, title, className }: FormErrorSummaryProps) {
+export function FormErrorSummary({
+  errors,
+  title,
+  liveStatusMessage,
+  className,
+  ref,
+}: FormErrorSummaryProps) {
   const headingId = useId();
   if (errors.length === 0) {
     return null;
@@ -646,6 +708,7 @@ export function FormErrorSummary({ errors, title, className }: FormErrorSummaryP
 
   return (
     <div
+      ref={ref}
       role="region"
       aria-labelledby={headingId}
       tabIndex={-1}
@@ -656,6 +719,11 @@ export function FormErrorSummary({ errors, title, className }: FormErrorSummaryP
         .filter(Boolean)
         .join(" ")}
     >
+      {liveStatusMessage ? (
+        <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+          {liveStatusMessage}
+        </p>
+      ) : null}
       <div className="flex items-start gap-2.5">
         <OakIcon name="status-danger" size={20} className="mt-0.5" />
         <div className="flex flex-col gap-2">

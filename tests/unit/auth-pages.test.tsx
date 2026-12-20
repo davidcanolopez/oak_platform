@@ -95,7 +95,7 @@ describe("P2-008 Auth pages & accessible forms", () => {
     assertPageAccessibilityBasics("Entrar en OAK");
     expect(screen.getByText("Tu sesión ha caducado")).toBeInTheDocument();
     expect(screen.getByLabelText(/Correo electrónico/i)).toBeVisible();
-    expect(screen.getByLabelText(/Contraseña/i)).toBeVisible();
+    expect(screen.getByLabelText(/Contraseña/i, { selector: "input" })).toBeVisible();
     expect(screen.getByRole("link", { name: /Recuperar acceso/i })).toHaveAttribute(
       "href",
       "/recuperar-acceso",
@@ -154,7 +154,7 @@ describe("P2-008 Auth pages & accessible forms", () => {
     assertPageAccessibilityBasics("Crea tu cuenta en OAK");
     expect(screen.getByText("Revisa tu correo electrónico")).toBeInTheDocument();
     expect(screen.getByLabelText(/Correo electrónico/i)).toBeVisible();
-    expect(screen.getByLabelText(/Contraseña/i)).toBeVisible();
+    expect(screen.getByLabelText(/Contraseña/i, { selector: "input" })).toBeVisible();
     expect(screen.getByRole("checkbox", { name: /política de privacidad/i })).not.toBeChecked();
     expect(screen.getByRole("link", { name: /Ya tengo cuenta: entrar/i })).toHaveAttribute(
       "href",
@@ -193,7 +193,7 @@ describe("P2-008 Auth pages & accessible forms", () => {
     expect(screen.getByRole("link", { name: "Volver al inicio" })).toHaveAttribute("href", "/");
   });
 
-  it("shows accessible client validation summary and aria-describedby errors without stealing focus", async () => {
+  it("reconciles CONFLICTO-2: focuses FormErrorSummary once on failed client submit without competing role=alert or focus theft on edit/blur", async () => {
     const user = userEvent.setup();
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
@@ -206,14 +206,14 @@ describe("P2-008 Auth pages & accessible forms", () => {
     await user.click(submitBtn);
 
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(submitBtn);
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Revisa los datos antes de crear tu cuenta",
-    );
-    expect(screen.getByRole("region", { name: /3 campos por revisar/i })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    const summary = screen.getByRole("region", { name: /3 campos por revisar/i });
+    expect(summary).toHaveAttribute("tabindex", "-1");
+    expect(document.activeElement).toBe(summary);
 
     const emailInput = screen.getByLabelText(/Correo electrónico/i);
-    const passwordInput = screen.getByLabelText(/Contraseña/i);
+    const passwordInput = screen.getByLabelText(/Contraseña/i, { selector: "input" });
     const privacyCheckbox = screen.getByRole("checkbox", { name: /política de privacidad/i });
 
     expect(emailInput).toHaveAttribute("aria-invalid", "true");
@@ -227,11 +227,91 @@ describe("P2-008 Auth pages & accessible forms", () => {
     );
 
     await user.type(emailInput, "invalido");
+    expect(document.activeElement).toBe(emailInput);
+    await user.tab();
+    expect(document.activeElement).toBe(passwordInput);
     await user.type(passwordInput, SHORT_FORM_VALUE);
+    expect(document.activeElement).toBe(passwordInput);
+
     await user.click(submitBtn);
+    const updatedSummary = screen.getByRole("region", { name: /3 campos por revisar/i });
+    expect(document.activeElement).toBe(updatedSummary);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(document.getElementById("register-email-error")).toHaveTextContent("formato válido");
     expect(document.getElementById("register-password-error")).toHaveTextContent(
       "entre 12 y 128 caracteres",
+    );
+  });
+
+  it("supports accessible password visibility toggle on LoginForm and resets visibility after 202 on RegisterForm", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      jsonResponse(
+        {
+          status: "ACCEPTED_NEUTRAL",
+          messageEs: NEUTRAL_REGISTER_NOTICE_ES,
+          safeReturnTo: "/",
+        },
+        202,
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<LoginForm />);
+    const loginPassword = screen.getByLabelText(/Contraseña/i, { selector: "input" });
+    const loginToggle = screen.getByRole("button", { name: "Mostrar contraseña" });
+    expect(loginPassword).toHaveAttribute("type", "password");
+    expect(loginPassword).toHaveAttribute("autocomplete", "current-password");
+    expect(loginPassword).toHaveAttribute("spellcheck", "false");
+    expect(loginPassword).toHaveAttribute("autocapitalize", "none");
+    expect(loginPassword).toHaveAttribute("autocorrect", "off");
+    expect(loginToggle).toHaveAttribute("type", "button");
+    expect(loginToggle).toHaveAttribute("aria-pressed", "false");
+    expect(loginToggle).toHaveAttribute("aria-controls", "login-password");
+    expect(loginToggle.className).toContain("min-h-[48px]");
+    expect(loginToggle.className).toContain("min-w-[48px]");
+    expect(loginToggle.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+
+    loginToggle.focus();
+    await user.keyboard("{Enter}");
+    expect(loginPassword).toHaveAttribute("type", "text");
+    expect(loginPassword).toHaveAttribute("autocomplete", "current-password");
+    const hideToggle = screen.getByRole("button", { name: "Ocultar contraseña" });
+    expect(hideToggle).toHaveAttribute("aria-pressed", "true");
+    await user.keyboard(" ");
+    expect(loginPassword).toHaveAttribute("type", "password");
+    expect(screen.getByRole("button", { name: "Mostrar contraseña" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+
+    cleanup();
+    render(<RegisterForm returnTo="/" />);
+    const registerEmail = screen.getByLabelText(/Correo electrónico/i);
+    const registerPassword = screen.getByLabelText(/Contraseña/i, { selector: "input" });
+    const privacyCheckbox = screen.getByRole("checkbox", { name: /política de privacidad/i });
+    const registerToggle = screen.getByRole("button", { name: "Mostrar contraseña" });
+
+    expect(registerPassword).toHaveAttribute("autocomplete", "new-password");
+    expect(registerToggle).toHaveAttribute("aria-controls", "register-password");
+    await user.click(registerToggle);
+    expect(registerPassword).toHaveAttribute("type", "text");
+    expect(screen.getByRole("button", { name: "Ocultar contraseña" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    await user.type(registerEmail, "nuevo@oak-demo.invalid");
+    await user.type(registerPassword, SYNTHETIC_FORM_ENTRY);
+    await user.click(privacyCheckbox);
+    await user.click(screen.getByRole("button", { name: "Crear cuenta de deportista" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent(NEUTRAL_REGISTER_NOTICE_ES);
+    expect(registerPassword).toHaveValue("");
+    expect(registerPassword).toHaveAttribute("type", "password");
+    expect(screen.getByRole("button", { name: "Mostrar contraseña" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
     );
   });
 
@@ -248,7 +328,10 @@ describe("P2-008 Auth pages & accessible forms", () => {
     expect(screen.getByText("Continuar para guardar tu reto")).toBeInTheDocument();
 
     await user.type(screen.getByLabelText(/Correo electrónico/i), "atleta@oak-demo.invalid");
-    await user.type(screen.getByLabelText(/Contraseña/i), SYNTHETIC_FORM_ENTRY);
+    await user.type(
+      screen.getByLabelText(/Contraseña/i, { selector: "input" }),
+      SYNTHETIC_FORM_ENTRY,
+    );
 
     const submitBtn = screen.getByRole("button", { name: "Entrar en mi cuenta" });
     const form = submitBtn.closest("form")!;
@@ -341,17 +424,45 @@ describe("P2-008 Auth pages & accessible forms", () => {
           422,
         ),
       )
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {
+            code: "VALIDATION_ERROR",
+            httpStatus: 422,
+            userMessageEs: "Revisa el correo indicado.",
+            fieldErrors: [{ field: "email", userMessageEs: "Correo no admitido." }],
+          },
+          422,
+        ),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {
+            code: "VALIDATION_ERROR",
+            httpStatus: 422,
+            userMessageEs: "Error general de validación en el servidor.",
+            fieldErrors: [{ field: "returnTo", userMessageEs: "Destino no permitido." }],
+          },
+          422,
+        ),
+      )
       .mockRejectedValueOnce(new TypeError("offline"));
     vi.stubGlobal("fetch", fetchMock);
 
     render(<LoginForm returnTo="//evil.invalid/redirect" />);
 
     const emailInput = screen.getByLabelText(/Correo electrónico/i);
-    const passwordInput = screen.getByLabelText(/Contraseña/i);
+    const passwordInput = screen.getByLabelText(/Contraseña/i, { selector: "input" });
     const submitBtn = screen.getByRole("button", { name: "Entrar en mi cuenta" });
 
+    submitBtn.focus();
     await user.click(submitBtn);
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(
+      screen.getByRole("region", { name: /2 campos por revisar/i }),
+    );
 
     await user.type(emailInput, "atleta@oak-demo.invalid");
     await user.type(passwordInput, SYNTHETIC_FORM_ENTRY);
@@ -370,9 +481,34 @@ describe("P2-008 Auth pages & accessible forms", () => {
     );
     expect(screen.getByRole("alert")).toHaveTextContent("45 segundos");
 
+    submitBtn.focus();
     await user.click(submitBtn);
     expect(await screen.findByText("Correo rechazado por servidor.")).toBeInTheDocument();
     expect(screen.getByText("Contraseña rechazada por servidor.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /2 campos por revisar/i })).toBeInTheDocument();
+    const loginPluralStatus = screen.getByRole("status");
+    expect(loginPluralStatus).toHaveAttribute("aria-live", "polite");
+    expect(loginPluralStatus).toHaveAttribute("aria-atomic", "true");
+    expect(loginPluralStatus).toHaveClass("sr-only");
+    expect(loginPluralStatus).toHaveTextContent(
+      "Revisa los campos señalados en el formulario (2 errores).",
+    );
+    expect(document.activeElement).toBe(submitBtn);
+
+    await user.click(submitBtn);
+    expect(await screen.findByText("Correo no admitido.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Revisa el campo señalado en el formulario (1 error).",
+    );
+    expect(document.activeElement).toBe(submitBtn);
+
+    await user.click(submitBtn);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Error general de validación en el servidor.",
+    );
+    expect(screen.queryByRole("region", { name: /por revisar/i })).not.toBeInTheDocument();
 
     await user.click(submitBtn);
     expect(await screen.findByRole("alert")).toHaveTextContent("Sin conexión con el servidor");
@@ -417,12 +553,34 @@ describe("P2-008 Auth pages & accessible forms", () => {
           422,
         ),
       )
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {
+            code: "VALIDATION_ERROR",
+            httpStatus: 422,
+            userMessageEs: "Revisa el campo.",
+            fieldErrors: [{ field: "email", userMessageEs: "Email no admitido." }],
+          },
+          422,
+        ),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {
+            code: "VALIDATION_ERROR",
+            httpStatus: 422,
+            userMessageEs: "Rechazo general de registro.",
+            fieldErrors: [{ field: "returnTo", userMessageEs: "Destino rechazado." }],
+          },
+          422,
+        ),
+      )
       .mockRejectedValueOnce(new Error("network"));
     vi.stubGlobal("fetch", fetchMock);
 
     render(<RegisterForm returnTo="/" />);
     const emailInput = screen.getByLabelText(/Correo electrónico/i);
-    const passwordInput = screen.getByLabelText(/Contraseña/i);
+    const passwordInput = screen.getByLabelText(/Contraseña/i, { selector: "input" });
     const privacyCheckbox = screen.getByRole("checkbox", { name: /política de privacidad/i });
     const submitBtn = screen.getByRole("button", { name: "Crear cuenta de deportista" });
 
@@ -459,10 +617,33 @@ describe("P2-008 Auth pages & accessible forms", () => {
 
     await user.type(passwordInput, SYNTHETIC_FORM_ENTRY);
     await user.click(privacyCheckbox);
+    submitBtn.focus();
     await user.click(submitBtn);
     expect(await screen.findByText("Email inválido servidor.")).toBeInTheDocument();
     expect(screen.getByText("Clave inválida servidor.")).toBeInTheDocument();
     expect(screen.getByText("Consentimiento obligatorio.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /3 campos por revisar/i })).toBeInTheDocument();
+    const regPluralStatus = screen.getByRole("status");
+    expect(regPluralStatus).toHaveAttribute("aria-live", "polite");
+    expect(regPluralStatus).toHaveAttribute("aria-atomic", "true");
+    expect(regPluralStatus).toHaveClass("sr-only");
+    expect(regPluralStatus).toHaveTextContent(
+      "Revisa los campos señalados en el formulario (3 errores).",
+    );
+    expect(document.activeElement).toBe(submitBtn);
+
+    await user.click(submitBtn);
+    expect(await screen.findByText("Email no admitido.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Revisa el campo señalado en el formulario (1 error).",
+    );
+    expect(document.activeElement).toBe(submitBtn);
+
+    await user.click(submitBtn);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Rechazo general de registro.");
+    expect(screen.queryByRole("region", { name: /por revisar/i })).not.toBeInTheDocument();
 
     await user.click(submitBtn);
     expect(await screen.findByRole("alert")).toHaveTextContent("Sin conexión con el servidor");
@@ -485,6 +666,16 @@ describe("P2-008 Auth pages & accessible forms", () => {
           422,
         ),
       )
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {
+            code: "VALIDATION_ERROR",
+            userMessageEs: "Rechazo general en recuperación.",
+            fieldErrors: [{ field: "other", userMessageEs: "Campo no mapeado." }],
+          },
+          422,
+        ),
+      )
       .mockRejectedValueOnce(new Error("boom"));
     vi.stubGlobal("fetch", fetchMock);
 
@@ -492,8 +683,14 @@ describe("P2-008 Auth pages & accessible forms", () => {
     const emailInput = screen.getByLabelText(/Correo electrónico/i);
     const submitBtn = screen.getByRole("button", { name: "Solicitar instrucciones de acceso" });
 
+    submitBtn.focus();
     await user.click(submitBtn);
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(
+      screen.getByRole("region", { name: /1 campo por revisar/i }),
+    );
 
     await user.type(emailInput, "atleta@oak-demo.invalid");
     await user.click(submitBtn);
@@ -512,8 +709,20 @@ describe("P2-008 Auth pages & accessible forms", () => {
       "Demasiados intentos en poco tiempo",
     );
 
+    submitBtn.focus();
     await user.click(submitBtn);
     expect(await screen.findByText("Formato rechazado.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /1 campo por revisar/i })).toBeInTheDocument();
+    const recoverStatus = screen.getByRole("status");
+    expect(recoverStatus).toHaveAttribute("aria-live", "polite");
+    expect(recoverStatus).toHaveAttribute("aria-atomic", "true");
+    expect(recoverStatus).toHaveClass("sr-only");
+    expect(recoverStatus).toHaveTextContent("Revisa el campo señalado en el formulario (1 error).");
+    expect(document.activeElement).toBe(submitBtn);
+
+    await user.click(submitBtn);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Rechazo general en recuperación.");
 
     await user.click(submitBtn);
     expect(await screen.findByRole("alert")).toHaveTextContent("Sin conexión con el servidor");

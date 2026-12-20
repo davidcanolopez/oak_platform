@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import {
   Button,
@@ -46,11 +46,18 @@ export function RegisterForm({ returnTo, initialNotice }: RegisterFormProps) {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [acceptPrivacyPolicy, setAcceptPrivacyPolicy] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<RegisterFieldErrors>({});
   const [submitAlert, setSubmitAlert] = useState<AuthNotice | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitErrorFocusCount, setSubmitErrorFocusCount] = useState(0);
+  const [serverFieldErrorAnnouncement, setServerFieldErrorAnnouncement] = useState<
+    string | undefined
+  >(undefined);
   const submittingRef = useRef(false);
+  const summaryRef = useRef<HTMLDivElement>(null);
+  const shouldFocusSummaryRef = useRef(false);
 
   const errorItems: FormErrorItem[] = [
     ...(fieldErrors.email
@@ -69,6 +76,14 @@ export function RegisterForm({ returnTo, initialNotice }: RegisterFormProps) {
         ]
       : []),
   ];
+
+  useEffect(() => {
+    if (!shouldFocusSummaryRef.current || errorItems.length === 0) {
+      return;
+    }
+    shouldFocusSummaryRef.current = false;
+    summaryRef.current?.focus();
+  }, [errorItems.length, submitErrorFocusCount]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -96,11 +111,10 @@ export function RegisterForm({ returnTo, initialNotice }: RegisterFormProps) {
 
     if (nextErrors.email || nextErrors.password || nextErrors.acceptPrivacyPolicy) {
       setFieldErrors(nextErrors);
-      setSubmitAlert({
-        tone: "danger",
-        title: "Revisa los datos antes de crear tu cuenta",
-        description: "Corrige los campos señalados y vuelve a intentarlo.",
-      });
+      setSubmitAlert(null);
+      setServerFieldErrorAnnouncement(undefined);
+      shouldFocusSummaryRef.current = true;
+      setSubmitErrorFocusCount((prev) => prev + 1);
       return;
     }
 
@@ -108,6 +122,7 @@ export function RegisterForm({ returnTo, initialNotice }: RegisterFormProps) {
     setIsSubmitting(true);
     setFieldErrors({});
     setSubmitAlert(null);
+    setServerFieldErrorAnnouncement(undefined);
 
     const requestBody: RegisterAthleteRequest = {
       email: trimmedEmail,
@@ -156,17 +171,31 @@ export function RegisterForm({ returnTo, initialNotice }: RegisterFormProps) {
           }
         }
 
+        const mappedFieldCount = Object.keys(mappedFieldErrors).length;
+        const hasMappedFieldErrors = mappedFieldCount > 0;
         setFieldErrors(mappedFieldErrors);
-        setSubmitAlert({
-          tone: "danger",
-          title: parsedError.title,
-          description: parsedError.description,
-        });
+        setServerFieldErrorAnnouncement(
+          hasMappedFieldErrors
+            ? mappedFieldCount === 1
+              ? "Revisa el campo señalado en el formulario (1 error)."
+              : `Revisa los campos señalados en el formulario (${String(mappedFieldCount)} errores).`
+            : undefined,
+        );
+        setSubmitAlert(
+          hasMappedFieldErrors
+            ? null
+            : {
+                tone: "danger",
+                title: parsedError.title,
+                description: parsedError.description,
+              },
+        );
         return;
       }
 
       const neutralMessage = extractNeutralMessage(payload, NEUTRAL_REGISTER_NOTICE_ES);
       setPassword("");
+      setShowPassword(false);
       setAcceptPrivacyPolicy(false);
       setSubmitAlert({
         tone: "success",
@@ -212,7 +241,11 @@ export function RegisterForm({ returnTo, initialNotice }: RegisterFormProps) {
         />
       ) : null}
 
-      <FormErrorSummary errors={errorItems} />
+      <FormErrorSummary
+        ref={summaryRef}
+        errors={errorItems}
+        liveStatusMessage={serverFieldErrorAnnouncement}
+      />
 
       <TextField
         id={EMAIL_FIELD_ID}
@@ -238,6 +271,9 @@ export function RegisterForm({ returnTo, initialNotice }: RegisterFormProps) {
         id={PASSWORD_FIELD_ID}
         name="password"
         type="password"
+        passwordToggle
+        passwordVisible={showPassword}
+        onPasswordVisibleChange={setShowPassword}
         label="Contraseña"
         autoComplete="new-password"
         hint="Debe tener entre 12 y 128 caracteres."
