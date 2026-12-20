@@ -1,0 +1,47 @@
+# Comandos y salidas verificadas — P3-007
+
+Rama: feat/p3-007-reto-detail
+Base: origin/master @ a6f013b03592ff8527530a86b8e63445e4c243a2
+
+1. corepack pnpm install --frozen-lockfile
+   -> Done in 1m 49s using pnpm v10.34.9 (Packages: +1070, exit 0)
+
+2. corepack pnpm run format:check
+   -> All matched files use Prettier code style! (exit 0)
+
+3. corepack pnpm run lint
+   -> eslint . --max-warnings=0 (exit 0, 0 errors, 0 warnings)
+
+4. corepack pnpm run typecheck
+   -> tsc --noEmit (exit 0)
+
+5. corepack pnpm run test:unit
+   -> 16/16 suites passed, 181/181 tests passed, 0 failures, 0 errors (exit 0)
+
+6. corepack pnpm run test:coverage
+   -> Global: lines 98.54% (3383/3433), branches 94.88% (2784/2934), functions 98.92% (647/654), statements 98.45% (3430/3484)
+   -> Diff P3-007 (7 files src/): lines 99.66% (289/290), branches 98.03% (199/203), functions 100.00% (52/52), statements 99.66% (294/295)
+      - src/app/retos/[slug]/not-found.tsx: L 100% (1/1), B 100% (0/0), F 100% (1/1), S 100% (1/1)
+      - src/app/retos/[slug]/page.tsx: L 100% (25/25), B 100% (12/12), F 100% (4/4), S 100% (25/25)
+      - src/components/catalog/RetoDetailCtaPanel.tsx: L 100% (4/4), B 100% (6/6), F 100% (1/1), S 100% (4/4)
+      - src/components/catalog/RetoDetailHero.tsx: L 100% (6/6), B 100% (4/4), F 100% (2/2), S 100% (6/6)
+      - src/components/catalog/RetoDetailModalities.tsx: L 100% (5/5), B 100% (10/10), F 100% (3/3), S 100% (5/5)
+      - src/components/catalog/RetoDetailPolicies.tsx: L 100% (3/3), B 100% (4/4), F 100% (1/1), S 100% (3/3)
+      - src/components/catalog/catalog-format.ts: L 99.59% (245/246), B 97.6% (163/167), F 100% (40/40), S 99.6% (250/251)
+
+7. corepack pnpm run build
+   -> Next.js 16.4.6 (Turbopack), Route (app) includes ƒ /retos/[slug] (exit 0)
+
+8. corepack pnpm run test:a11y
+   -> [A11Y] PASS (tests=8 matrix=25/25 blockingCriticalSerious=0 engine=system-chrome) -> reports/a11y/axe-results.json (exit 0)
+
+9. corepack pnpm run test:e2e:critical
+   -> [E2E_CRITICAL] PASS (expected=14 unexpected=0 flaky=0 skipped=0 engine=system-chrome) -> reports/e2e/critical-results.json (exit 0)
+
+10. corepack pnpm run security:sast
+    -> [SAST] PASS (6/6), ESLint exit=0 files=161 errors=0 warnings=0, tsc=0, 0 SEC-CTRL-12 leaks (exit 0)
+
+11. corepack pnpm run security:secrets
+    -> [SECRET_SCAN] PASS (files=469, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH) -> reports/security/secret-scan.json (exit 0)
+
+Nota: tras corregir el texto del comentario JSDoc en src/components/catalog/RetoDetailPolicies.tsx, se reejecutan format:check, security:sast y test:unit junto con el chequeo de higiene LF/BOM/D1/banned-terms.

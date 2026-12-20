@@ -1,5 +1,6 @@
-import type { EventCapacityState } from "@/components/ui/StatusBadge";
+import type { EventCapacityState, StatusTone } from "@/components/ui/StatusBadge";
 import type { SelectOption } from "@/components/ui/FormFields";
+import { formatEurCents } from "@/components/ui/PriceSummary";
 import {
   CATALOG_DATE_RANGE_INVERTED_ISSUE,
   CATALOG_DISTANCE_BUCKETS,
@@ -15,10 +16,15 @@ import {
   type CatalogSortOrder,
   type Discipline,
   type EventLevel,
+  type ModalityAvailabilityState,
+  type PublicEventDetailStatus,
+  type RegistrationBlockedReason,
 } from "@/modules/catalog/domain/catalog";
 import {
   PublicCatalogSearchQuerySchema,
+  type EventMediaDto,
   type PublicCatalogSearchQuery,
+  type PublicModalityDto,
 } from "@/shared/contracts/catalog";
 
 export const HOME_EDITORIAL_PAGE_SIZE = 6;
@@ -661,4 +667,198 @@ export function formatResultsCountAnnouncement(totalItems: number): string {
     return "1 reto encontrado";
   }
   return `${String(totalItems)} retos encontrados`;
+}
+
+export const RETO_DETAIL_FALLBACK_TITLE = "Detalle del reto | OAK";
+export const RETO_DETAIL_NOT_FOUND_TITLE = "Reto no disponible | OAK";
+export const RETO_DETAIL_PAGE_DESCRIPTION =
+  "Consulta modalidades, tarifas totales en EUR, plazas disponibles, horarios en Europe/Madrid, reglamento y política de cancelación antes de inscribirte en OAK.";
+
+const INTEGER_ES_FORMATTER = new Intl.NumberFormat("es-ES", {
+  maximumFractionDigits: 0,
+});
+
+export interface RetoStatusBadgeDescriptor {
+  readonly tone: StatusTone;
+  readonly label: string;
+}
+
+export interface RetoRegistrationBlockedCopy {
+  readonly tone: Exclude<StatusTone, "disabled">;
+  readonly title: string;
+  readonly description: string;
+}
+
+export interface SafeDetailMediaItem {
+  readonly id: string;
+  readonly src: string;
+  readonly alt: string;
+  readonly widthPx: number;
+  readonly heightPx: number;
+}
+
+export function buildRetoDetailPageTitle(title: string, municipality: string): string {
+  return `${title} (${municipality}) | OAK`;
+}
+
+export function buildRetoLoginHref(slug: string): string {
+  return `/entrar?returnTo=${encodeURIComponent(`/retos/${slug}`)}`;
+}
+
+export function buildRetoRegisterHref(slug: string): string {
+  return `/entrar?returnTo=${encodeURIComponent(`/retos/${slug}`)}&intent=register`;
+}
+
+export function buildRetoFavouriteAuthReturnHref(slug: string): string {
+  return `/entrar?returnTo=${encodeURIComponent(`/retos/${slug}?intent=fav`)}`;
+}
+
+export function formatDistanceKm(distanceMeters: number): string {
+  const safeKm = Math.max(0, distanceMeters) / 1000;
+  return `${DISTANCE_KM_FORMATTER.format(safeKm)} km`;
+}
+
+export function formatElevationGain(elevationGainMeters: number): string {
+  if (elevationGainMeters <= 0) {
+    return "0 m";
+  }
+  return `+${INTEGER_ES_FORMATTER.format(elevationGainMeters)} m`;
+}
+
+export function formatTimeLimitMinutes(timeLimitMinutes: number): string {
+  const hours = Math.floor(timeLimitMinutes / 60);
+  const remainingMinutes = timeLimitMinutes % 60;
+  if (hours === 0) {
+    return `${String(remainingMinutes)} min`;
+  }
+  if (remainingMinutes === 0) {
+    return `${String(hours)} h`;
+  }
+  return `${String(hours)} h ${String(remainingMinutes)} min`;
+}
+
+export function formatTotalPriceLabel(totalCents: number): string {
+  return totalCents === 0 ? "Gratuita (0,00 EUR)" : formatEurCents(totalCents);
+}
+
+export function formatEventStatusBadge(status: PublicEventDetailStatus): RetoStatusBadgeDescriptor {
+  switch (status) {
+    case "PUBLISHED":
+      return { tone: "success", label: "Publicada" };
+    case "CLOSED":
+      return { tone: "disabled", label: "Inscripciones cerradas" };
+    case "CANCELLED":
+      return { tone: "danger", label: "Prueba cancelada" };
+    case "COMPLETED":
+      return { tone: "info", label: "Prueba finalizada" };
+  }
+}
+
+export function resolveModalityCapacityBadgeState(
+  eventStatus: PublicEventDetailStatus,
+  availabilityState: ModalityAvailabilityState,
+): EventCapacityState {
+  if (eventStatus === "CANCELLED") {
+    return "cancelled";
+  }
+  if (eventStatus === "CLOSED" || eventStatus === "COMPLETED") {
+    return "closed";
+  }
+  switch (availabilityState) {
+    case "AVAILABLE":
+      return "available";
+    case "LAST_SPOT":
+      return "last_spot";
+    case "SOLD_OUT":
+      return "sold_out";
+  }
+}
+
+export function formatRegistrationBlockedCopy(
+  reason: RegistrationBlockedReason | null,
+): RetoRegistrationBlockedCopy {
+  switch (reason) {
+    case "EVENT_CLOSED":
+      return {
+        tone: "warning",
+        title: "Inscripciones cerradas",
+        description:
+          "La organización ha cerrado el periodo de inscripciones para este reto. Puedes consultar otros retos abiertos en la Comunidad de Madrid.",
+      };
+    case "EVENT_CANCELLED":
+      return {
+        tone: "danger",
+        title: "Prueba cancelada",
+        description:
+          "Este reto ha sido cancelado por la organización y no admite nuevas inscripciones. Consulta el correo de contacto público si necesitas más información.",
+      };
+    case "EVENT_COMPLETED":
+      return {
+        tone: "info",
+        title: "Prueba finalizada",
+        description:
+          "Esta prueba ya se ha celebrado. Explora el catálogo para descubrir próximos retos con plazas disponibles.",
+      };
+    case "REGISTRATION_DEADLINE_PASSED":
+      return {
+        tone: "warning",
+        title: "Plazo de inscripción finalizado",
+        description:
+          "La fecha límite de inscripción en horario Europe/Madrid ya ha pasado y no es posible iniciar una nueva inscripción.",
+      };
+    case "CAPACITY_EXHAUSTED":
+      return {
+        tone: "warning",
+        title: "Plazas agotadas",
+        description:
+          "Todas las modalidades de este reto han completado su cupo disponible en este momento.",
+      };
+    case null:
+      return {
+        tone: "warning",
+        title: "Inscripción no disponible",
+        description:
+          "Ahora mismo no es posible iniciar una inscripción para este reto. Puedes explorar otras pruebas abiertas.",
+      };
+  }
+}
+
+export function getStartingActivePriceCents(
+  modalities: readonly PublicModalityDto[],
+): number | null {
+  let minCents: number | null = null;
+  for (const modality of modalities) {
+    if (!modality.activePriceTier) {
+      continue;
+    }
+    const tierTotal = modality.activePriceTier.totalCents;
+    if (minCents === null || tierTotal < minCents) {
+      minCents = tierTotal;
+    }
+  }
+  return minCents;
+}
+
+/**
+ * Returns sorted, same-origin-verified event media items respecting decorative empty alt semantics.
+ */
+export function resolveSafeDetailMediaList(
+  media: readonly EventMediaDto[],
+): readonly SafeDetailMediaItem[] {
+  const ordered = [...media].sort((a, b) => a.sortOrder - b.sortOrder);
+  const safeItems: SafeDetailMediaItem[] = [];
+  for (const item of ordered) {
+    const src = resolveSafeEventImageSrc(item.storagePath);
+    if (!src) {
+      continue;
+    }
+    safeItems.push({
+      id: item.id,
+      src,
+      alt: item.isDecorative ? "" : item.altText,
+      widthPx: item.widthPx,
+      heightPx: item.heightPx,
+    });
+  }
+  return safeItems;
 }
