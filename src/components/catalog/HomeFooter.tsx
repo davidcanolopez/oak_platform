@@ -2,18 +2,22 @@ import { OakLink } from "@/components/ui/OakLink";
 import { OakLogo } from "@/components/ui/OakLogo";
 import { HOME_BRAND_SIGNATURE, HOME_LOGIN_HREF, HOME_REGISTER_HREF } from "./catalog-format";
 
-const FOOTER_LINKS = [
-  { label: "Explorar retos", href: "/explorar" },
-  { label: "Trail en Madrid", href: "/explorar?disciplina=trail" },
-  { label: "Running en Madrid", href: "/explorar?disciplina=running" },
-  { label: "Entrar", href: HOME_LOGIN_HREF },
-  { label: "Crear cuenta", href: HOME_REGISTER_HREF },
-] as const;
+export interface HomeFooterProps {
+  readonly loginHref?: string;
+}
 
 /**
  * Clean public footer with Spanish institutional links and >= 48px targets; bottom clearance avoids mobile nav overlap.
  */
-export function HomeFooter() {
+export function HomeFooter({ loginHref = HOME_LOGIN_HREF }: HomeFooterProps) {
+  const footerLinks = [
+    { label: "Explorar retos", href: "/explorar" },
+    { label: "Trail en Madrid", href: "/explorar?disciplina=trail" },
+    { label: "Running en Madrid", href: "/explorar?disciplina=running" },
+    { label: "Entrar", href: loginHref },
+    { label: "Crear cuenta", href: HOME_REGISTER_HREF },
+  ] as const;
+
   return (
     <footer className="mt-auto border-t-2 border-[var(--oak-border-divider-decorative)] bg-[var(--oak-surface-raised)] pb-24 text-[var(--oak-text-primary)] md:pb-0">
       <div className="mx-auto flex max-w-[var(--oak-container-max-width)] flex-col gap-6 px-4 py-8 sm:px-6 md:px-8">
@@ -31,7 +35,7 @@ export function HomeFooter() {
 
           <nav aria-label="Enlaces del pie de página">
             <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
-              {FOOTER_LINKS.map((link) => (
+              {footerLinks.map((link) => (
                 <li key={link.label}>
                   <OakLink href={link.href} variant="nav" surface="light">
                     {link.label}

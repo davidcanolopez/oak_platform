@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
-const ROUTES = ["/", "/entrar", "/registro", "/recuperar-acceso"] as const;
+const ROUTES = ["/", "/explorar", "/entrar", "/registro", "/recuperar-acceso"] as const;
 
 const REFERENCE_VIEWPORTS = [
   { id: "VP-01", name: "mobile-320", width: 320, height: 568 },

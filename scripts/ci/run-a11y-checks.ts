@@ -162,6 +162,10 @@ async function main(): Promise<void> {
     return sum + (rec.blockingCount ?? 0);
   }, 0);
 
+  const a11yRoutes = ["/", "/explorar", "/entrar", "/registro", "/recuperar-acceso"] as const;
+  const viewportsCount = 5;
+  const expectedMatrixChecks = a11yRoutes.length * viewportsCount;
+
   const passed =
     exitCode === 0 &&
     stats.expected > 0 &&
@@ -169,7 +173,7 @@ async function main(): Promise<void> {
     stats.flaky === 0 &&
     stats.skipped === 0 &&
     blockingViolationsTotal === 0 &&
-    routeViewportChecks.length === 20;
+    routeViewportChecks.length === expectedMatrixChecks;
 
   const report = {
     token: "A11Y_AUTOMATED",
@@ -184,9 +188,9 @@ async function main(): Promise<void> {
       installedEngines: browserEnv.installedEngines,
       notInstalledNote: browserEnv.notInstalledNote,
     },
-    routes: ["/", "/entrar", "/registro", "/recuperar-acceso"],
-    viewportsCount: 5,
-    matrixChecksExpected: 20,
+    routes: [...a11yRoutes],
+    viewportsCount,
+    matrixChecksExpected: expectedMatrixChecks,
     matrixChecksCaptured: routeViewportChecks.length,
     blockingViolationsTotal,
     stats,
@@ -198,13 +202,13 @@ async function main(): Promise<void> {
 
   if (!passed) {
     process.stderr.write(
-      `[A11Y] FAIL (expected=${String(stats.expected)} unexpected=${String(stats.unexpected)} matrix=${String(routeViewportChecks.length)}/20 blocking=${String(blockingViolationsTotal)}) -> ${reportArg}\n`,
+      `[A11Y] FAIL (expected=${String(stats.expected)} unexpected=${String(stats.unexpected)} matrix=${String(routeViewportChecks.length)}/${String(expectedMatrixChecks)} blocking=${String(blockingViolationsTotal)}) -> ${reportArg}\n`,
     );
     process.exit(1);
   }
 
   process.stdout.write(
-    `[A11Y] PASS (tests=${String(stats.expected)} matrix=20/20 blockingCriticalSerious=0 engine=${browserEnv.chromiumSource}) -> ${reportArg}\n`,
+    `[A11Y] PASS (tests=${String(stats.expected)} matrix=${String(expectedMatrixChecks)}/${String(expectedMatrixChecks)} blockingCriticalSerious=0 engine=${browserEnv.chromiumSource}) -> ${reportArg}\n`,
   );
 }
 

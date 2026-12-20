@@ -3,24 +3,31 @@ import { OakLogo } from "@/components/ui/OakLogo";
 import type { OakIconName } from "@/components/icons/OakIcons";
 import { HOME_LOGIN_HREF, HOME_REGISTER_HREF } from "./catalog-format";
 
+export type PublicNavKey = "home" | "explore" | "challenges" | "trajectory";
+
+export interface HomeHeaderProps {
+  readonly activeNav?: PublicNavKey;
+  readonly loginHref?: string;
+}
+
 interface HomeNavItem {
+  readonly key: PublicNavKey;
   readonly label: string;
   readonly href: string;
   readonly icon: OakIconName;
-  readonly current: boolean;
 }
 
 const PUBLIC_NAV_ITEMS: readonly HomeNavItem[] = [
-  { label: "Inicio", href: "/", icon: "nav-home", current: true },
-  { label: "Explorar", href: "/explorar", icon: "nav-explore", current: false },
-  { label: "Mis retos", href: "/mis-retos", icon: "nav-challenges", current: false },
-  { label: "Trayectoria", href: "/trayectoria", icon: "nav-trajectory", current: false },
+  { key: "home", label: "Inicio", href: "/", icon: "nav-home" },
+  { key: "explore", label: "Explorar", href: "/explorar", icon: "nav-explore" },
+  { key: "challenges", label: "Mis retos", href: "/mis-retos", icon: "nav-challenges" },
+  { key: "trajectory", label: "Trayectoria", href: "/trayectoria", icon: "nav-trajectory" },
 ];
 
 /**
  * Public discovery header using canonical dark OAK surface, 4 athlete nav items and >= 48px targets.
  */
-export function HomeHeader() {
+export function HomeHeader({ activeNav = "home", loginHref = HOME_LOGIN_HREF }: HomeHeaderProps) {
   return (
     <header
       data-oak-surface="dark"
@@ -44,12 +51,12 @@ export function HomeHeader() {
           >
             {PUBLIC_NAV_ITEMS.map((item) => (
               <OakLink
-                key={item.label}
+                key={item.key}
                 href={item.href}
                 variant="nav"
                 surface="dark"
                 icon={item.icon}
-                current={item.current}
+                current={item.key === activeNav}
               >
                 {item.label}
               </OakLink>
@@ -58,7 +65,7 @@ export function HomeHeader() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <OakLink href={HOME_LOGIN_HREF} variant="nav" surface="dark">
+          <OakLink href={loginHref} variant="nav" surface="dark">
             Entrar
           </OakLink>
           <OakLink

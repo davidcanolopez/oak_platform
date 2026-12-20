@@ -1,0 +1,43 @@
+# Comandos ejecutados y resultados verificables — P3-006
+
+corepack pnpm install --frozen-lockfile
+# Exit: 0 (1070 paquetes enlazados desde cache local)
+
+corepack pnpm exec vitest run --project unit tests/unit/explorar-catalog.test.tsx tests/unit/home-catalog.test.tsx tests/unit/page.test.tsx --coverage --coverage.reporter=text --coverage.reporter=json-summary
+# Tests: 3/3 archivos, 29/29 tests PASS (el threshold global 85%/80% solo aplica al suite completo, ver test:coverage abajo)
+
+corepack pnpm exec prettier --write src/app/explorar/page.tsx src/components/catalog/catalog-format.ts src/components/catalog/ExplorarActiveFilters.tsx src/components/catalog/ExplorarFilterPanel.tsx tests/unit/explorar-catalog.test.tsx
+# Exit: 0
+
+corepack pnpm run format:check
+# Exit: 0 — All matched files use Prettier code style!
+
+corepack pnpm run lint
+# Exit: 0 — eslint . --max-warnings=0 (0 errores, 0 warnings)
+
+corepack pnpm run typecheck
+# Exit: 0 — tsc --noEmit
+
+corepack pnpm run test:unit
+# Exit: 0 — 15/15 archivos, 163/163 tests PASS
+
+corepack pnpm run test:coverage
+# Exit: 0 — 15/15 archivos, 163/163 tests PASS
+# DIFF TOTAL (9 archivos src/): L=99.22% (256/258) B=97.51% (196/201) F=100.00% (44/44) S=99.24% (261/263)
+# GLOBAL TOTAL: L=98.44% B=94.72% F=98.85% S=98.34%
+
+corepack pnpm run build
+# Exit: 0 — Next.js 16.4.6 (Turbopack), ruta dinámica ƒ /explorar
+
+corepack pnpm run test:a11y
+# Exit: 0 — [A11Y] PASS (tests=8 matrix=25/25 blockingCriticalSerious=0 engine=system-chrome) -> reports/a11y/axe-results.json
+# /explorar: totalViolations=0, blockingCount=0, h1Count=1, overflow=false en VP-01..VP-05
+
+corepack pnpm run test:e2e:critical
+# Exit: 0 — [E2E_CRITICAL] PASS (expected=14 unexpected=0 flaky=0 skipped=0 engine=system-chrome) -> reports/e2e/critical-results.json
+
+corepack pnpm run security:sast
+# Exit: 0 — [SAST] PASS (6/6) ESLint exit=0 files=152 errors=0 warnings=0, tsc=0, 0 leaks SEC-CTRL-12 -> reports/security/sast-fail-closed.json
+
+corepack pnpm run security:secrets
+# Exit: 0 — [SECRET_SCAN] PASS (files=450, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH) -> reports/security/secret-scan.json
