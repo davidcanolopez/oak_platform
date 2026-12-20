@@ -139,12 +139,12 @@ async function seedRlsScenario(executor: DbExecutor): Promise<{
 
       await tx.query(
         `INSERT INTO public.events
-           (id, organization_id, slug, title, discipline, status, municipality, location_name, starts_at_utc, registration_closes_at_utc, public_contact_email)
+           (id, organization_id, slug, title, discipline, status, municipality, location_name, starts_at_utc, registration_closes_at_utc, public_contact_email, published_at_utc)
          VALUES
-           ($1, $5, 'carrera-publicada-org1', 'Carrera Publicada Org 1', 'trail', 'PUBLISHED', 'Cercedilla', 'Dehesas', '2027-05-10T08:00:00Z', '2027-05-08T20:00:00Z', 'ev1@test.oak.invalid'),
-           ($2, $5, 'borrador-org1', 'Borrador Org 1', 'trail', 'DRAFT', 'Navacerrada', 'Puerto', '2027-06-10T08:00:00Z', '2027-06-08T20:00:00Z', 'ev2@test.oak.invalid'),
-           ($3, $6, 'borrador-org2', 'Borrador Org 2', 'running', 'DRAFT', 'Getafe', 'Parque Sur', '2027-07-10T08:00:00Z', '2027-07-08T20:00:00Z', 'ev3@test.oak.invalid'),
-           ($4, $6, 'cerrada-org2', 'Carrera Cerrada Org 2', 'running', 'CLOSED', 'Getafe', 'Estadio', '2027-03-10T08:00:00Z', '2027-03-08T20:00:00Z', 'ev4@test.oak.invalid')`,
+           ($1, $5, 'carrera-publicada-org1', 'Carrera Publicada Org 1', 'trail', 'PUBLISHED', 'Cercedilla', 'Dehesas', '2027-05-10T08:00:00Z', '2027-05-08T20:00:00Z', 'ev1@test.oak.invalid', '2026-12-01T09:00:00Z'),
+           ($2, $5, 'borrador-org1', 'Borrador Org 1', 'trail', 'DRAFT', 'Navacerrada', 'Puerto', '2027-06-10T08:00:00Z', '2027-06-08T20:00:00Z', 'ev2@test.oak.invalid', NULL),
+           ($3, $6, 'borrador-org2', 'Borrador Org 2', 'running', 'DRAFT', 'Getafe', 'Parque Sur', '2027-07-10T08:00:00Z', '2027-07-08T20:00:00Z', 'ev3@test.oak.invalid', NULL),
+           ($4, $6, 'cerrada-org2', 'Carrera Cerrada Org 2', 'running', 'CLOSED', 'Getafe', 'Estadio', '2027-03-10T08:00:00Z', '2027-03-08T20:00:00Z', 'ev4@test.oak.invalid', '2026-12-01T09:00:00Z')`,
         [
           ids.org1PublishedEventId,
           ids.org1DraftEventId,
@@ -266,9 +266,9 @@ describe("P2-002 Initial Schema, Migrations, FORCE RLS & Security Controls", () 
     expect(report.token).toBe("DB_MIGRATE_FROM_PREVIOUS");
     expect(report.status).toBe("PASS");
     expect(report.baselineMarkerCount).toBe(1);
-    expect(report.appliedFromPreviousVersions).toContain("20261219000001");
+    expect(report.appliedFromPreviousVersions).toEqual(expect.arrayContaining(["20261220000001"]));
     expect(report.idempotentRetrySkippedVersions).toEqual(
-      expect.arrayContaining(["20261217000001", "20261219000001"]),
+      expect.arrayContaining(["20261217000001", "20261219000001", "20261220000001"]),
     );
     expect(report.referentialIntegrityErrors).toBe(0);
     expect(report.forceRlsTableCount).toBe(17);
@@ -297,14 +297,17 @@ describe("P2-002 Initial Schema, Migrations, FORCE RLS & Security Controls", () 
       }),
     ).rejects.toThrow(/permission denied/i);
 
-    // 2. Anonymous sees ONLY PUBLISHED events and cannot read DRAFT, CLOSED or event_private_ops/PII tables
+    // 2. Anonymous sees PUBLIC_NON_DRAFT events (PUBLISHED or non-draft with published_at_utc) and cannot read DRAFT or event_private_ops/PII tables
     await withRlsContext(
       { kind: "anonymous" },
       async (tx) => {
         const eventsRes = await tx.query<{ id: string; status: string }>(
           "SELECT id, status FROM public.events ORDER BY id",
         );
-        expect(eventsRes.rows).toEqual([{ id: ids.org1PublishedEventId, status: "PUBLISHED" }]);
+        expect(eventsRes.rows).toEqual([
+          { id: ids.org1PublishedEventId, status: "PUBLISHED" },
+          { id: ids.org2ClosedEventId, status: "CLOSED" },
+        ]);
       },
       executor,
     );
@@ -340,6 +343,7 @@ describe("P2-002 Initial Schema, Migrations, FORCE RLS & Security Controls", () 
         expect(visibleEvents.rows.map((r) => r.id)).toEqual([
           ids.org1PublishedEventId,
           ids.org1DraftEventId,
+          ids.org2ClosedEventId,
         ]);
 
         const privOps = await tx.query<{ event_id: string; organization_id: string }>(
@@ -375,8 +379,11 @@ describe("P2-002 Initial Schema, Migrations, FORCE RLS & Security Controls", () 
     await withRlsContext(
       { kind: "authenticated", userId: ids.org1RevokedUserId },
       async (tx) => {
-        const events = await tx.query<{ id: string }>("SELECT id FROM public.events");
-        expect(events.rows).toEqual([{ id: ids.org1PublishedEventId }]);
+        const events = await tx.query<{ id: string }>("SELECT id FROM public.events ORDER BY id");
+        expect(events.rows).toEqual([
+          { id: ids.org1PublishedEventId },
+          { id: ids.org2ClosedEventId },
+        ]);
 
         const privOps = await tx.query("SELECT event_id FROM public.event_private_ops");
         expect(privOps.rows).toHaveLength(0);
@@ -799,5 +806,74 @@ describe("P2-002 Initial Schema, Migrations, FORCE RLS & Security Controls", () 
 
     const verification = await verifySchemaBaseline(executor);
     expect(verification.forceRlsTableCount).toBe(17);
+  });
+
+  it("enforces P3-003 published_at_utc trigger/constraint and hides DRAFT -> CANCELLED and PUBLISHED -> DRAFT -> CANCELLED", async () => {
+    const executor = await createMigratedTestDb();
+    const ids = await seedRlsScenario(executor);
+
+    const draftCancelId = "31000000-0000-4000-8000-000000000090";
+    const pubDraftCancelId = "31000000-0000-4000-8000-000000000091";
+
+    await withRlsContext(
+      { kind: "authenticated", userId: ids.org1OwnerId },
+      async (tx) => {
+        // Attempted published_at_utc on DRAFT is cleared to NULL by trigger.
+        await tx.query(
+          `INSERT INTO public.events
+             (id, organization_id, slug, title, discipline, status, municipality, location_name, starts_at_utc, registration_closes_at_utc, public_contact_email, published_at_utc)
+           VALUES
+             ($1, $3, 'draft-cancel-directo', 'Draft Cancelado Directo', 'trail', 'DRAFT', 'Cercedilla', 'Dehesas', '2027-09-10T08:00:00Z', '2027-09-08T20:00:00Z', 'dc1@test.oak.invalid', '2026-12-01T00:00:00Z'),
+             ($2, $3, 'pub-draft-cancelado', 'Publicado Vuelto Borrador', 'trail', 'PUBLISHED', 'Cercedilla', 'Dehesas', '2027-09-15T08:00:00Z', '2027-09-13T20:00:00Z', 'dc2@test.oak.invalid', '2026-12-02T00:00:00Z')`,
+          [draftCancelId, pubDraftCancelId, ids.org1Id],
+        );
+
+        // DRAFT -> CANCELLED keeps published_at_utc NULL even if caller tries to forge it.
+        await tx.query(
+          `UPDATE public.events
+              SET status = 'CANCELLED', published_at_utc = '2026-12-05T00:00:00Z'
+            WHERE id = $1`,
+          [draftCancelId],
+        );
+
+        // PUBLISHED -> DRAFT clears published_at_utc to NULL; subsequent CANCELLED keeps it NULL.
+        await tx.query(`UPDATE public.events SET status = 'DRAFT' WHERE id = $1`, [
+          pubDraftCancelId,
+        ]);
+        await tx.query(`UPDATE public.events SET status = 'CANCELLED' WHERE id = $1`, [
+          pubDraftCancelId,
+        ]);
+
+        const rows = await tx.query<{ id: string; published_at_utc: Date | null }>(
+          `SELECT id, published_at_utc
+             FROM public.events
+            WHERE id = ANY($1::uuid[])
+            ORDER BY id`,
+          [[draftCancelId, pubDraftCancelId]],
+        );
+        expect(rows.rows).toEqual([
+          { id: draftCancelId, published_at_utc: null },
+          { id: pubDraftCancelId, published_at_utc: null },
+        ]);
+      },
+      executor,
+    );
+
+    // Neither DRAFT -> CANCELLED nor PUBLISHED -> DRAFT -> CANCELLED is visible to anon or athleteB.
+    for (const actor of [
+      { kind: "anonymous" as const },
+      { kind: "authenticated" as const, userId: ids.athleteBId },
+    ]) {
+      await withRlsContext(
+        actor,
+        async (tx) => {
+          const res = await tx.query(`SELECT id FROM public.events WHERE id = ANY($1::uuid[])`, [
+            [draftCancelId, pubDraftCancelId],
+          ]);
+          expect(res.rows).toHaveLength(0);
+        },
+        executor,
+      );
+    }
   });
 });

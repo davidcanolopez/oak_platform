@@ -276,6 +276,14 @@ describe("P2-003 deterministic & idempotent synthetic seed", () => {
           ["50000000-0000-4000-8000-000000000003"],
         );
         expect(lastSpotMod.rows[0]?.remaining).toBe(1);
+
+        const publishedAtCheck = await tx.query<{ bad_count: number }>(
+          `SELECT COUNT(*)::int AS bad_count
+           FROM public.events
+           WHERE (status = 'DRAFT' AND published_at_utc IS NOT NULL)
+              OR (status IN ('PUBLISHED', 'CLOSED', 'CANCELLED', 'COMPLETED') AND published_at_utc IS NULL)`,
+        );
+        expect(publishedAtCheck.rows[0]?.bad_count).toBe(0);
       },
       executor,
     );
@@ -284,7 +292,8 @@ describe("P2-003 deterministic & idempotent synthetic seed", () => {
       { kind: "anonymous" },
       async (tx) => {
         const eventsRes = await tx.query<{ id: string }>("SELECT id FROM public.events");
-        expect(eventsRes.rows).toHaveLength(6);
+        // P3-003 Option A (PUBLIC_NON_DRAFT): 6 PUBLISHED + 1 CLOSED + 1 CANCELLED + 2 COMPLETED = 10 (2 DRAFT hidden)
+        expect(eventsRes.rows).toHaveLength(10);
       },
       executor,
     );

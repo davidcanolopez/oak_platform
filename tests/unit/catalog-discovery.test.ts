@@ -3,23 +3,29 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { assertNoBannedMockData } from "../../data/fixtures/schema";
 import { GET } from "@/app/api/v1/catalog/events/route";
+import { GET as GET_EVENT_DETAIL } from "@/app/api/v1/catalog/events/[eventSlug]/route";
 import {
   buildDefaultAppliedFilters,
   CATALOG_RATE_LIMIT_POLICIES,
   CatalogDomainError,
+  catalogEventNotFoundError,
   catalogRateLimitExceededError,
   catalogValidationError,
   computePaginationOffset,
   computeTotalPages,
   createPgCatalogRepository,
   escapeSqlLikePattern,
+  evaluateEventRegistrationAvailability,
+  executeCatalogEventDetailRoute,
   executeCatalogSearchRoute,
   extractCatalogPaginationQuery,
   extractCatalogSearchQuery,
   getDefaultCatalogRateLimiter,
   getDistanceBucketBoundsMeters,
   getMadridDateUpperBoundUtc,
+  getPublicEventDetail,
   isEventEligibleForPublicCatalog,
+  isPriceTierActiveAt,
   isStrictUtcTimestamp,
   isValidIsoCalendarDate,
   isValidKebabSlug,
@@ -31,6 +37,7 @@ import {
   normalizeCatalogText,
   parseStrictPositiveInteger,
   resetCatalogRateLimiterForTests,
+  resolveModalityAvailabilityState,
   searchPublishedEvents,
   sortUniqueEventLevels,
   type CatalogRepository,
@@ -45,7 +52,9 @@ import {
   PublicCatalogPaginationQuerySchema,
   PublicCatalogSearchQuerySchema,
   PublicCatalogSearchResponseSchema,
+  PublicEventDetailSchema,
   PublicEventSummarySchema,
+  type PublicEventDetail,
   type PublicEventSummary,
 } from "@/shared/contracts/catalog";
 import { OakHttpError } from "@/shared/contracts/http-errors";
@@ -103,9 +112,77 @@ const SAMPLE_EVENT: PublicEventSummary = {
   isFavourite: false,
 };
 
+const SAMPLE_DETAIL: PublicEventDetail = {
+  id: "40000000-0000-4000-8000-000000000001",
+  slug: "trail-puentes-viejas-lozoya",
+  title: "Trail Puentes Viejas",
+  discipline: "trail",
+  status: "PUBLISHED",
+  region: "Comunidad de Madrid",
+  municipality: "Buitrago del Lozoya",
+  locationName: "Área recreativa de Puentes Viejas",
+  startsAtUtc: "2027-04-18T07:30:00Z",
+  registrationClosesAtUtc: "2027-04-15T21:59:59Z",
+  timezone: "Europe/Madrid",
+  regulationSummary: "Material obligatorio sintético.",
+  cancellationPolicySummary: "Devolución sintética hasta 14 días antes.",
+  publicContactEmail: "puentes-viejas@oak-demo.invalid",
+  organization: {
+    id: "10000000-0000-4000-8000-000000000001",
+    slug: "club-senderos-del-lozoya",
+    displayName: "Club Deportivo Senderos del Lozoya",
+    municipality: "Buitrago del Lozoya",
+  },
+  modalities: [
+    {
+      id: "50000000-0000-4000-8000-000000000001",
+      name: "Trail Corto 14K",
+      distanceMeters: 14000,
+      elevationGainMeters: 420,
+      level: "MEDIO",
+      timeLimitMinutes: 180,
+      capacityLimit: 180,
+      reservedCount: 64,
+      remainingSpots: 116,
+      availabilityState: "AVAILABLE",
+      activePriceTier: {
+        id: "60000000-0000-4000-8000-000000000001",
+        label: "General",
+        amountCents: 2200,
+        managementFeeCents: 150,
+        totalCents: 2350,
+        currency: "EUR",
+        validFromUtc: "2026-11-01T00:00:00Z",
+        validUntilUtc: "2027-04-15T21:59:59Z",
+        maxQuantity: 180,
+        isCurrentlyActive: true,
+      },
+      priceTiers: [
+        {
+          id: "60000000-0000-4000-8000-000000000001",
+          label: "General",
+          amountCents: 2200,
+          managementFeeCents: 150,
+          totalCents: 2350,
+          currency: "EUR",
+          validFromUtc: "2026-11-01T00:00:00Z",
+          validUntilUtc: "2027-04-15T21:59:59Z",
+          maxQuantity: 180,
+          isCurrentlyActive: true,
+        },
+      ],
+    },
+  ],
+  media: [SAMPLE_MEDIA],
+  canRegister: true,
+  registrationBlockedReason: null,
+  isFavourite: false,
+};
+
 function createFakeRepo(
   items: readonly PublicEventSummary[] = [SAMPLE_EVENT],
   totalItems: number = items.length,
+  detail: PublicEventDetail | null = SAMPLE_DETAIL,
 ): CatalogRepository & { calls: unknown[] } {
   const calls: unknown[] = [];
   return {
@@ -113,6 +190,10 @@ function createFakeRepo(
     async listPublishedEvents(input) {
       calls.push(input);
       return { items, totalItems };
+    },
+    async getPublicEventDetailBySlug(input) {
+      calls.push(input);
+      return detail;
     },
   };
 }
@@ -763,6 +844,9 @@ describe("P3-001 Route execution and HTTP headers", () => {
               userMessageEs: "Servicio temporalmente no disponible.",
             });
           },
+          async getPublicEventDetailBySlug() {
+            return null;
+          },
         },
       },
     );
@@ -778,6 +862,9 @@ describe("P3-001 Route execution and HTTP headers", () => {
         catalogRepository: {
           async listPublishedEvents() {
             throw new Error("postgres password leak");
+          },
+          async getPublicEventDetailBySlug() {
+            return null;
           },
         },
       },
@@ -1252,5 +1339,530 @@ describe("P3-002 Catalog filters domain, contracts and SQL builder", () => {
     const distQuery = [...db.queries].reverse().find((item) => item.sql.includes("ORDER BY"));
     expect(distQuery!.sql).toContain("ORDER BY mod_agg.min_distance_meters ASC, e.id ASC");
     expect(distQuery!.params).toContain(25_001);
+  });
+});
+
+function createDetailFakeExecutor(handler: (sql: string, params: unknown[]) => unknown[]) {
+  const queries: Array<{ sql: string; params: unknown[] }> = [];
+  const tx: DbTransaction = {
+    async query<TRow = Record<string, unknown>>(sql: string, params?: readonly unknown[]) {
+      const bound = params ? [...params] : [];
+      queries.push({ sql, params: bound });
+      const rows = handler(sql, bound) as TRow[];
+      return { rows, rowCount: rows.length };
+    },
+  };
+  const executor: DbExecutor = {
+    driver: "pglite",
+    async query<TRow extends Record<string, unknown> = Record<string, unknown>>(
+      sql: string,
+      params?: readonly unknown[],
+    ) {
+      return tx.query<TRow>(sql, params);
+    },
+    async transaction<T>(fn: (t: DbTransaction) => Promise<T>) {
+      return fn(tx);
+    },
+    async close() {
+      return undefined;
+    },
+  };
+  return { executor, queries };
+}
+
+describe("P3-003 Public event detail domain, contracts, use case, repository and route", () => {
+  it("computes availabilityState, price tier activity and all registrationBlockedReason branches (100%)", () => {
+    expect(resolveModalityAvailabilityState(-1)).toBe("SOLD_OUT");
+    expect(resolveModalityAvailabilityState(0)).toBe("SOLD_OUT");
+    expect(resolveModalityAvailabilityState(1)).toBe("LAST_SPOT");
+    expect(resolveModalityAvailabilityState(2)).toBe("AVAILABLE");
+
+    const tierWindow = {
+      validFromUtc: "2026-12-01T00:00:00Z",
+      validUntilUtc: "2026-12-31T23:59:59Z",
+    };
+    expect(isPriceTierActiveAt(tierWindow, new Date("2026-11-30T23:59:59Z"))).toBe(false);
+    expect(isPriceTierActiveAt(tierWindow, new Date("2026-12-01T00:00:00Z"))).toBe(true);
+    expect(isPriceTierActiveAt(tierWindow, new Date("2026-12-20T12:00:00Z"))).toBe(true);
+    expect(isPriceTierActiveAt(tierWindow, new Date("2026-12-31T23:59:59Z"))).toBe(true);
+    expect(isPriceTierActiveAt(tierWindow, new Date("2027-01-01T00:00:00Z"))).toBe(false);
+
+    expect(
+      evaluateEventRegistrationAvailability(
+        {
+          status: "CANCELLED",
+          registrationClosesAtUtc: "2027-04-15T21:59:59Z",
+          modalityRemainingSpots: [10],
+        },
+        FIXED_NOW,
+      ),
+    ).toEqual({ canRegister: false, registrationBlockedReason: "EVENT_CANCELLED" });
+
+    expect(
+      evaluateEventRegistrationAvailability(
+        {
+          status: "COMPLETED",
+          registrationClosesAtUtc: "2027-04-15T21:59:59Z",
+          modalityRemainingSpots: [10],
+        },
+        FIXED_NOW,
+      ),
+    ).toEqual({ canRegister: false, registrationBlockedReason: "EVENT_COMPLETED" });
+
+    expect(
+      evaluateEventRegistrationAvailability(
+        {
+          status: "CLOSED",
+          registrationClosesAtUtc: "2027-04-15T21:59:59Z",
+          modalityRemainingSpots: [10],
+        },
+        FIXED_NOW,
+      ),
+    ).toEqual({ canRegister: false, registrationBlockedReason: "EVENT_CLOSED" });
+
+    expect(
+      evaluateEventRegistrationAvailability(
+        {
+          status: "PUBLISHED",
+          registrationClosesAtUtc: FIXED_NOW.toISOString(),
+          modalityRemainingSpots: [10],
+        },
+        FIXED_NOW,
+      ),
+    ).toEqual({ canRegister: false, registrationBlockedReason: "REGISTRATION_DEADLINE_PASSED" });
+
+    expect(
+      evaluateEventRegistrationAvailability(
+        {
+          status: "PUBLISHED",
+          registrationClosesAtUtc: "2027-04-15T21:59:59Z",
+          modalityRemainingSpots: [0, 0],
+        },
+        FIXED_NOW,
+      ),
+    ).toEqual({ canRegister: false, registrationBlockedReason: "CAPACITY_EXHAUSTED" });
+
+    expect(
+      evaluateEventRegistrationAvailability(
+        {
+          status: "PUBLISHED",
+          registrationClosesAtUtc: "2027-04-15T21:59:59Z",
+          modalityRemainingSpots: [0, 1],
+        },
+        FIXED_NOW,
+      ),
+    ).toEqual({ canRegister: true, registrationBlockedReason: null });
+  });
+
+  it("validates PublicEventDetailSchema strictly and rejects DRAFT, EventPrivateOps and empty modalities", () => {
+    expect(PublicEventDetailSchema.safeParse(SAMPLE_DETAIL).success).toBe(true);
+    expect(PublicEventDetailSchema.safeParse({ ...SAMPLE_DETAIL, status: "DRAFT" }).success).toBe(
+      false,
+    );
+    expect(PublicEventDetailSchema.safeParse({ ...SAMPLE_DETAIL, modalities: [] }).success).toBe(
+      false,
+    );
+    expect(
+      PublicEventDetailSchema.safeParse({
+        ...SAMPLE_DETAIL,
+        media: [{ ...SAMPLE_MEDIA, exifStripped: false }],
+      }).success,
+    ).toBe(false);
+    for (const key of [
+      "internalNotes",
+      "privateOpsContactEmail",
+      "privateOpsPhone",
+      "commercialNotes",
+    ]) {
+      expect(PublicEventDetailSchema.safeParse({ ...SAMPLE_DETAIL, [key]: "secret" }).success).toBe(
+        false,
+      );
+    }
+
+    const notFoundErr = catalogEventNotFoundError();
+    expect(notFoundErr.httpStatus).toBe(404);
+    expect(notFoundErr.code).toBe("NOT_FOUND");
+    expect(notFoundErr.messageKey).toBe("oak.errors.resource.notFound");
+  });
+
+  it("executes getPublicEventDetail use case with 404 anti-enumeration, rate limit and authenticated scope", async () => {
+    const logSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const repo = createFakeRepo();
+    const rateLimiter = createInMemoryRateLimiter();
+
+    await expect(
+      getPublicEventDetail("Invalid_Slug!!", {
+        actor: createAnonymousActorContext(),
+        catalogRepository: repo,
+        rateLimiter,
+        clientIp: "198.51.100.70",
+        correlationId: "a0000000-0000-4000-8000-000000000701",
+        nowUtc: FIXED_NOW,
+      }),
+    ).rejects.toMatchObject({ httpStatus: 404, code: "NOT_FOUND" });
+
+    const missingRepo = createFakeRepo([SAMPLE_EVENT], 1, null);
+    await expect(
+      getPublicEventDetail("evento-inexistente-demo", {
+        actor: createAnonymousActorContext(),
+        catalogRepository: missingRepo,
+        rateLimiter,
+        clientIp: "198.51.100.71",
+        correlationId: "a0000000-0000-4000-8000-000000000702",
+        nowUtc: FIXED_NOW,
+      }),
+    ).rejects.toMatchObject({ httpStatus: 404, code: "NOT_FOUND" });
+
+    const authActor = buildAuthenticatedActorContext({
+      userId: "20000000-0000-4000-8000-000000000001",
+      platformRole: "ATHLETE",
+      mfaVerified: false,
+      lastAuthAtUtc: FIXED_NOW.toISOString(),
+      activeOrganizations: [],
+      nowUtc: FIXED_NOW,
+    });
+    const okDetail = await getPublicEventDetail("trail-puentes-viejas-lozoya", {
+      actor: authActor,
+      catalogRepository: repo,
+      rateLimiter,
+      clientIp: "198.51.100.72",
+      correlationId: "a0000000-0000-4000-8000-000000000703",
+      nowUtc: FIXED_NOW,
+    });
+    expect(okDetail.id).toBe(SAMPLE_DETAIL.id);
+    assertNoBannedMockData(okDetail);
+    const logs = logSpy.mock.calls.map((c) => String(c[0])).join("");
+    expect(logs).toContain("catalog.event_detail.viewed");
+    expect(logs).not.toContain("puentes-viejas@oak-demo.invalid");
+  });
+
+  it("maps repository edge cases: missing event, empty modalities, skipped tierless modality, overlapping tiers and anon vs auth SQL", async () => {
+    const baseEventRow = {
+      id: "40000000-0000-4000-8000-000000000001",
+      slug: "trail-puentes-viejas-lozoya",
+      title: "Trail Puentes Viejas",
+      discipline: "trail",
+      status: "PUBLISHED",
+      region: "Comunidad de Madrid",
+      municipality: "Buitrago del Lozoya",
+      location_name: "Puentes Viejas",
+      starts_at_utc: new Date("2027-04-18T07:30:00Z"),
+      registration_closes_at_utc: new Date("2027-04-15T21:59:59Z"),
+      timezone: "Europe/Madrid",
+      regulation_summary: "Reglamento sintético",
+      cancellation_policy_summary: "Cancelación sintética",
+      public_contact_email: "puentes-viejas@oak-demo.invalid",
+      org_id: "10000000-0000-4000-8000-000000000001",
+      org_slug: "club-senderos-del-lozoya",
+      org_display_name: "Club Deportivo Senderos del Lozoya",
+      org_municipality: "Buitrago del Lozoya",
+      is_favourite: false,
+    };
+
+    const emptyEventDb = createDetailFakeExecutor(() => []);
+    expect(
+      await createPgCatalogRepository(emptyEventDb.executor).getPublicEventDetailBySlug({
+        actor: { role: "ANONYMOUS", userId: null },
+        slug: "no-existe",
+        referenceNowUtc: FIXED_NOW,
+      }),
+    ).toBeNull();
+
+    const noModDb = createDetailFakeExecutor((sql) =>
+      sql.includes("FROM public.events e") ? [baseEventRow] : [],
+    );
+    expect(
+      await createPgCatalogRepository(noModDb.executor).getPublicEventDetailBySlug({
+        actor: { role: "ANONYMOUS", userId: null },
+        slug: baseEventRow.slug,
+        referenceNowUtc: FIXED_NOW,
+      }),
+    ).toBeNull();
+
+    const noTierModDb = createDetailFakeExecutor((sql) => {
+      if (sql.includes("FROM public.events e")) return [baseEventRow];
+      if (sql.includes("FROM public.event_modalities em")) {
+        return [
+          {
+            id: "50000000-0000-4000-8000-000000000099",
+            name: "Sin tarifa",
+            distance_meters: 10000,
+            elevation_gain_meters: 100,
+            level: "INICIACION",
+            time_limit_minutes: 90,
+            capacity_limit: 50,
+            reserved_count: 0,
+          },
+        ];
+      }
+      return [];
+    });
+    expect(
+      await createPgCatalogRepository(noTierModDb.executor).getPublicEventDetailBySlug({
+        actor: { role: "ANONYMOUS", userId: null },
+        slug: baseEventRow.slug,
+        referenceNowUtc: FIXED_NOW,
+      }),
+    ).toBeNull();
+
+    const richDb = createDetailFakeExecutor((sql) => {
+      if (sql.includes("FROM public.events e")) return [{ ...baseEventRow, is_favourite: true }];
+      if (sql.includes("FROM public.event_modalities em")) {
+        return [
+          {
+            id: "50000000-0000-4000-8000-000000000001",
+            name: "Mod Con Tarifa",
+            distance_meters: 14000,
+            elevation_gain_meters: 420,
+            level: "MEDIO",
+            time_limit_minutes: 180,
+            capacity_limit: 100,
+            reserved_count: 99,
+          },
+          {
+            id: "50000000-0000-4000-8000-000000000002",
+            name: "Mod Sin Tarifa",
+            distance_meters: 28000,
+            elevation_gain_meters: 900,
+            level: "AVANZADO",
+            time_limit_minutes: 300,
+            capacity_limit: 50,
+            reserved_count: 50,
+          },
+        ];
+      }
+      if (sql.includes("FROM public.price_tiers pt")) {
+        return [
+          {
+            id: "60000000-0000-4000-8000-000000000001",
+            event_modality_id: "50000000-0000-4000-8000-000000000001",
+            label: "Activa Cara",
+            amount_cents: 2500,
+            management_fee_cents: 200,
+            total_cents: 2700,
+            currency: "EUR",
+            valid_from_utc: "2026-11-01T00:00:00Z",
+            valid_until_utc: "2027-04-01T00:00:00Z",
+            max_quantity: 100,
+          },
+          {
+            id: "60000000-0000-4000-8000-000000000002",
+            event_modality_id: "50000000-0000-4000-8000-000000000001",
+            label: "Activa Barata",
+            amount_cents: 2000,
+            management_fee_cents: 150,
+            total_cents: 2150,
+            currency: "EUR",
+            valid_from_utc: "2026-12-01T00:00:00Z",
+            valid_until_utc: "2027-04-01T00:00:00Z",
+            max_quantity: 100,
+          },
+          {
+            id: "60000000-0000-4000-8000-000000000003",
+            event_modality_id: "50000000-0000-4000-8000-000000000001",
+            label: "Futura",
+            amount_cents: 3000,
+            management_fee_cents: 200,
+            total_cents: 3200,
+            currency: "EUR",
+            valid_from_utc: "2027-04-02T00:00:00Z",
+            valid_until_utc: "2027-04-15T21:59:59Z",
+            max_quantity: 100,
+          },
+        ];
+      }
+      if (sql.includes("FROM public.event_media m")) {
+        return [
+          {
+            id: "a1000000-0000-4000-8000-000000000001",
+            sort_order: 0,
+            storage_path: "events/puentes-viejas/cover.webp",
+            mime_type: "image/webp",
+            size_bytes: 120000,
+            width_px: 1600,
+            height_px: 900,
+            exif_stripped: true,
+            is_decorative: false,
+            alt_text: "Salida sintética",
+            rights_owner: "Club Deportivo Senderos del Lozoya",
+            provenance_note: "Imagen sintética",
+          },
+        ];
+      }
+      return [];
+    });
+    const richDetail = await createPgCatalogRepository(richDb.executor).getPublicEventDetailBySlug({
+      actor: { role: "AUTHENTICATED", userId: "20000000-0000-4000-8000-000000000001" },
+      slug: baseEventRow.slug,
+      referenceNowUtc: FIXED_NOW,
+    });
+    expect(richDetail?.modalities).toHaveLength(1);
+    expect(richDetail?.modalities[0]?.availabilityState).toBe("LAST_SPOT");
+    expect(richDetail?.modalities[0]?.activePriceTier?.label).toBe("Activa Barata");
+    expect(richDetail?.modalities[0]?.priceTiers).toHaveLength(3);
+    expect(richDetail?.media).toHaveLength(1);
+    expect(richDetail?.isFavourite).toBe(true);
+    const richSql = richDb.queries.map((q) => q.sql).join("\n");
+    expect(richSql).toContain("SET LOCAL ROLE authenticated");
+    expect(richSql).toContain("public.favourites");
+    expect(richSql).toContain("e.published_at_utc IS NOT NULL");
+    expect(richSql).not.toContain("event_private_ops");
+
+    const anonDb = createDetailFakeExecutor((sql) => {
+      if (sql.includes("FROM public.events e")) return [baseEventRow];
+      if (sql.includes("FROM public.event_modalities em")) {
+        return [
+          {
+            id: "50000000-0000-4000-8000-000000000001",
+            name: "Mod Futura",
+            distance_meters: 14000,
+            elevation_gain_meters: 420,
+            level: "MEDIO",
+            time_limit_minutes: 180,
+            capacity_limit: 100,
+            reserved_count: 100,
+          },
+        ];
+      }
+      if (sql.includes("FROM public.price_tiers pt")) {
+        return [
+          {
+            id: "60000000-0000-4000-8000-000000000003",
+            event_modality_id: "50000000-0000-4000-8000-000000000001",
+            label: "Futura",
+            amount_cents: 3000,
+            management_fee_cents: 200,
+            total_cents: 3200,
+            currency: "EUR",
+            valid_from_utc: "2027-04-02T00:00:00Z",
+            valid_until_utc: "2027-04-15T21:59:59Z",
+            max_quantity: 100,
+          },
+        ];
+      }
+      return [];
+    });
+    const anonDetail = await createPgCatalogRepository(anonDb.executor).getPublicEventDetailBySlug({
+      actor: { role: "ANONYMOUS", userId: null },
+      slug: baseEventRow.slug,
+      referenceNowUtc: FIXED_NOW,
+    });
+    expect(anonDetail?.modalities[0]?.activePriceTier).toBeNull();
+    expect(anonDetail?.canRegister).toBe(false);
+    expect(anonDetail?.registrationBlockedReason).toBe("CAPACITY_EXHAUSTED");
+    const anonSql = anonDb.queries.map((q) => q.sql).join("\n");
+    expect(anonSql).toContain("SET LOCAL ROLE anon");
+    expect(anonSql).not.toContain("public.favourites");
+    expect(anonSql).not.toContain("event_private_ops");
+  });
+
+  it("handles route headers, 404 anti-enumeration, 429 before session lookup and Next.js GET handler", async () => {
+    const repo = createFakeRepo();
+    const rateLimiter = createInMemoryRateLimiter();
+
+    const anonRes = await executeCatalogEventDetailRoute(
+      new Request("http://127.0.0.1:3000/api/v1/catalog/events/trail-puentes-viejas-lozoya", {
+        headers: { "x-forwarded-for": "198.51.100.80" },
+      }),
+      "trail-puentes-viejas-lozoya",
+      { catalogRepository: repo, rateLimiter, nowUtc: FIXED_NOW },
+    );
+    expect(anonRes.status).toBe(200);
+    expect(anonRes.headers["Cache-Control"]).toBe("no-store");
+    expect(anonRes.headers.Vary).toBe("Cookie");
+
+    const authActor = buildAuthenticatedActorContext({
+      userId: "20000000-0000-4000-8000-000000000001",
+      platformRole: "ATHLETE",
+      mfaVerified: false,
+      lastAuthAtUtc: FIXED_NOW.toISOString(),
+      activeOrganizations: [],
+      nowUtc: FIXED_NOW,
+    });
+    const authRes = await executeCatalogEventDetailRoute(
+      new Request("http://127.0.0.1:3000/api/v1/catalog/events/trail-puentes-viejas-lozoya", {
+        headers: { "x-forwarded-for": "198.51.100.81" },
+      }),
+      "trail-puentes-viejas-lozoya",
+      { actor: authActor, catalogRepository: repo, rateLimiter, nowUtc: FIXED_NOW },
+    );
+    expect(authRes.status).toBe(200);
+    expect(authRes.headers["Cache-Control"]).toBe("private, no-store");
+
+    const invalidSlugRes = await GET_EVENT_DETAIL(
+      new Request("http://127.0.0.1:3000/api/v1/catalog/events/INVALID_SLUG", {
+        headers: { "x-forwarded-for": "198.51.100.82" },
+      }),
+      { params: Promise.resolve({ eventSlug: "INVALID_SLUG" }) },
+    );
+    expect(invalidSlugRes.status).toBe(404);
+    expect(invalidSlugRes.headers.get("Cache-Control")).toBe("no-store");
+    expect(invalidSlugRes.headers.get("Vary")).toBe("Cookie");
+    expect(invalidSlugRes.headers.get("X-Correlation-Id")).toBeTruthy();
+    const invalidBody = (await invalidSlugRes.json()) as {
+      code: string;
+      messageKey: string;
+    };
+    expect(invalidBody.code).toBe("NOT_FOUND");
+    expect(invalidBody.messageKey).toBe("oak.errors.resource.notFound");
+
+    const spamLimiter = createInMemoryRateLimiter();
+    const getSessionSpy = vi.fn(async () => null);
+    for (let i = 0; i < 60; i += 1) {
+      await executeCatalogEventDetailRoute(
+        new Request("http://127.0.0.1:3000/api/v1/catalog/events/trail-puentes-viejas-lozoya", {
+          headers: { "x-forwarded-for": "198.51.100.83" },
+        }),
+        "trail-puentes-viejas-lozoya",
+        { catalogRepository: repo, rateLimiter: spamLimiter, nowUtc: FIXED_NOW },
+      );
+    }
+    const blockedRes = await executeCatalogEventDetailRoute(
+      new Request("http://127.0.0.1:3000/api/v1/catalog/events/trail-puentes-viejas-lozoya", {
+        headers: { "x-forwarded-for": "198.51.100.83", cookie: "sb-oak-auth-token=flood" },
+      }),
+      "trail-puentes-viejas-lozoya",
+      {
+        catalogRepository: repo,
+        rateLimiter: spamLimiter,
+        nowUtc: FIXED_NOW,
+        identityOverrides: {
+          appUrl: "http://127.0.0.1:3000",
+          appEnv: "test",
+          authGateway: {
+            getSessionUser: getSessionSpy,
+            async signUp() {
+              throw new Error("unused");
+            },
+            async signInWithPassword() {
+              throw new Error("unused");
+            },
+            async resetPasswordForEmail() {
+              throw new Error("unused");
+            },
+            async signOut() {
+              throw new Error("unused");
+            },
+          },
+        },
+      },
+    );
+    expect(blockedRes.status).toBe(429);
+    expect(Number(blockedRes.headers["Retry-After"])).toBeGreaterThanOrEqual(1);
+    expect(getSessionSpy).not.toHaveBeenCalled();
+
+    const routeSource = fs.readFileSync(
+      path.resolve(process.cwd(), "src/app/api/v1/catalog/events/[eventSlug]/route.ts"),
+      "utf8",
+    );
+    const useCaseSource = fs.readFileSync(
+      path.resolve(process.cwd(), "src/modules/catalog/application/get-public-event-detail.ts"),
+      "utf8",
+    );
+    const bypassToken = ["withSystem", "BypassTx"].join("");
+    const adminClientToken = ["admin", "client"].join("-");
+    expect(routeSource).not.toContain(bypassToken);
+    expect(routeSource).not.toContain(adminClientToken);
+    expect(useCaseSource).not.toContain(bypassToken);
   });
 });

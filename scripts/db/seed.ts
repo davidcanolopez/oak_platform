@@ -657,6 +657,27 @@ async function upsertOrganizationsAndAccounts(
   }
 }
 
+function resolveDeterministicPublishedAtUtc(
+  event: SyntheticDataset["events"][number],
+  fallbackTimestamp: string,
+): string | null {
+  if (event.status === "DRAFT") {
+    return null;
+  }
+  let earliestMs = Number.POSITIVE_INFINITY;
+  let earliestIso: string | null = null;
+  for (const modality of event.modalities) {
+    for (const tier of modality.priceTiers) {
+      const parsedMs = Date.parse(tier.validFromUtc);
+      if (!Number.isNaN(parsedMs) && parsedMs < earliestMs) {
+        earliestMs = parsedMs;
+        earliestIso = tier.validFromUtc;
+      }
+    }
+  }
+  return earliestIso ?? fallbackTimestamp;
+}
+
 async function upsertEventsAndCatalog(
   tx: DbTransaction,
   dataset: SyntheticDataset,
@@ -665,14 +686,15 @@ async function upsertEventsAndCatalog(
   const timestamp = dataset.generatedAtUtc;
 
   for (const event of dataset.events) {
+    const publishedAtUtc = resolveDeterministicPublishedAtUtc(event, timestamp);
     await tx.query(
       `INSERT INTO public.events (
          id, organization_id, slug, title, discipline, status, region, municipality,
          location_name, starts_at_utc, registration_closes_at_utc, timezone,
          regulation_summary, cancellation_policy_summary, public_contact_email,
-         created_at_utc, updated_at_utc
+         published_at_utc, created_at_utc, updated_at_utc
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $16)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17)
        ON CONFLICT (id) DO UPDATE SET
          organization_id = EXCLUDED.organization_id,
          slug = EXCLUDED.slug,
@@ -688,6 +710,7 @@ async function upsertEventsAndCatalog(
          regulation_summary = EXCLUDED.regulation_summary,
          cancellation_policy_summary = EXCLUDED.cancellation_policy_summary,
          public_contact_email = EXCLUDED.public_contact_email,
+         published_at_utc = EXCLUDED.published_at_utc,
          updated_at_utc = EXCLUDED.updated_at_utc`,
       [
         event.id,
@@ -705,6 +728,7 @@ async function upsertEventsAndCatalog(
         event.regulationSummary,
         event.cancellationPolicySummary,
         event.publicContactEmail,
+        publishedAtUtc,
         timestamp,
       ],
     );

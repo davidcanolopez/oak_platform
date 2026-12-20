@@ -23,15 +23,21 @@ import {
   isValidMadridMunicipality,
   MAX_CATALOG_PAGE,
   MAX_CATALOG_PAGE_SIZE,
+  MODALITY_AVAILABILITY_STATES,
   normalizeCatalogMunicipality,
   normalizeCatalogSearchQuery,
   parseStrictPositiveInteger,
+  PUBLIC_EVENT_DETAIL_STATUSES,
   REGION_MADRID,
+  REGISTRATION_BLOCKED_REASONS,
 } from "@/modules/catalog/domain/catalog";
 
 export const DisciplineSchema = z.enum(DISCIPLINES);
 export const EventLevelSchema = z.enum(EVENT_LEVELS);
 export const EventStatusSchema = z.enum(EVENT_STATUSES);
+export const PublicEventDetailStatusSchema = z.enum(PUBLIC_EVENT_DETAIL_STATUSES);
+export const ModalityAvailabilityStateSchema = z.enum(MODALITY_AVAILABILITY_STATES);
+export const RegistrationBlockedReasonSchema = z.enum(REGISTRATION_BLOCKED_REASONS);
 export const EventMediaMimeTypeSchema = z.enum(EVENT_MEDIA_MIME_TYPES);
 export const CatalogSortOrderSchema = z.enum(CATALOG_SORT_ORDERS);
 export const CatalogDistanceBucketSchema = z.enum(CATALOG_DISTANCE_BUCKETS);
@@ -315,3 +321,73 @@ export const PublicCatalogPaginationQuerySchema = z.strictObject({
 });
 
 export type PublicCatalogPaginationQuery = z.infer<typeof PublicCatalogPaginationQuerySchema>;
+
+export const EventSlugPathParamSchema = KebabSlugSchema;
+
+export const ReservedOrValidEmailSchema = z.string().trim().min(3).max(254).pipe(z.email());
+
+export const PublicPriceTierDtoSchema = z.strictObject({
+  id: z.uuid(),
+  label: z.string().min(1),
+  amountCents: NonNegativeCentsSchema,
+  managementFeeCents: NonNegativeCentsSchema,
+  totalCents: NonNegativeCentsSchema,
+  currency: CurrencyEurSchema,
+  validFromUtc: UtcTimestampSchema,
+  validUntilUtc: UtcTimestampSchema,
+  maxQuantity: z.number().int().min(1),
+  isCurrentlyActive: z.boolean(),
+});
+
+export type PublicPriceTierDto = z.infer<typeof PublicPriceTierDtoSchema>;
+
+export const PublicModalityDtoSchema = z.strictObject({
+  id: z.uuid(),
+  name: z.string().min(1),
+  distanceMeters: z.number().int().min(1),
+  elevationGainMeters: z.number().int().min(0),
+  level: EventLevelSchema,
+  timeLimitMinutes: z.number().int().min(1),
+  capacityLimit: z.number().int().min(1),
+  reservedCount: z.number().int().min(0),
+  remainingSpots: z.number().int().min(0),
+  availabilityState: ModalityAvailabilityStateSchema,
+  activePriceTier: PublicPriceTierDtoSchema.nullable(),
+  priceTiers: z.array(PublicPriceTierDtoSchema).min(1),
+});
+
+export type PublicModalityDto = z.infer<typeof PublicModalityDtoSchema>;
+
+export const PublicOrganizationDtoSchema = z.strictObject({
+  id: z.uuid(),
+  slug: KebabSlugSchema,
+  displayName: z.string().min(1),
+  municipality: MadridMunicipalitySchema,
+});
+
+export type PublicOrganizationDto = z.infer<typeof PublicOrganizationDtoSchema>;
+
+export const PublicEventDetailSchema = z.strictObject({
+  id: z.uuid(),
+  slug: KebabSlugSchema,
+  title: z.string().min(1),
+  discipline: DisciplineSchema,
+  status: PublicEventDetailStatusSchema,
+  region: RegionMadridSchema,
+  municipality: MadridMunicipalitySchema,
+  locationName: z.string().min(1),
+  startsAtUtc: UtcTimestampSchema,
+  registrationClosesAtUtc: UtcTimestampSchema,
+  timezone: EventTimezoneSchema,
+  regulationSummary: z.string(),
+  cancellationPolicySummary: z.string(),
+  publicContactEmail: ReservedOrValidEmailSchema,
+  organization: PublicOrganizationDtoSchema,
+  modalities: z.array(PublicModalityDtoSchema).min(1),
+  media: z.array(EventMediaDtoSchema),
+  canRegister: z.boolean(),
+  registrationBlockedReason: RegistrationBlockedReasonSchema.nullable(),
+  isFavourite: z.boolean(),
+});
+
+export type PublicEventDetail = z.infer<typeof PublicEventDetailSchema>;

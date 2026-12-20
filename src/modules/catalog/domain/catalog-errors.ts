@@ -71,6 +71,15 @@ export function catalogValidationError(
   });
 }
 
+export function catalogEventNotFoundError(): CatalogDomainError {
+  return new CatalogDomainError({
+    code: "NOT_FOUND",
+    httpStatus: 404,
+    messageKey: "oak.errors.resource.notFound",
+    userMessageEs: "No hemos encontrado el recurso solicitado o no está disponible.",
+  });
+}
+
 export function catalogRateLimitExceededError(retryAfterSeconds: number): CatalogDomainError {
   return new CatalogDomainError({
     code: "TOO_MANY_REQUESTS",

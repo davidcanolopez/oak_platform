@@ -23,6 +23,8 @@ import {
   EVENT_STATUSES,
   MADRID_MUNICIPALITIES_NORMALIZED,
   MAX_CATALOG_PAGE_SIZE,
+  PUBLIC_EVENT_DETAIL_STATUSES,
+  REGISTRATION_BLOCKED_REASONS,
 } from "../../src/modules/catalog/domain/catalog";
 import {
   ActorSessionResponseSchema,
@@ -34,10 +36,16 @@ import {
   RegisterAthleteRequestSchema,
 } from "../../src/shared/contracts/auth";
 import {
+  EventMediaDtoSchema,
+  EventSlugPathParamSchema,
   PublicCatalogPaginationQuerySchema,
   PublicCatalogSearchQuerySchema,
   PublicCatalogSearchResponseSchema,
+  PublicEventDetailSchema,
   PublicEventSummarySchema,
+  PublicModalityDtoSchema,
+  PublicOrganizationDtoSchema,
+  PublicPriceTierDtoSchema,
 } from "../../src/shared/contracts/catalog";
 import {
   OAK_ERROR_CODES,
@@ -109,6 +117,28 @@ interface OpenApiDocument {
           };
         };
         readonly example?: unknown;
+      };
+      readonly PublicEventDetail?: {
+        readonly required?: readonly string[];
+        readonly properties?: {
+          readonly status?: { readonly enum?: readonly string[] };
+          readonly registrationBlockedReason?: {
+            readonly enum?: readonly (string | null)[];
+          };
+        };
+        readonly example?: unknown;
+      };
+      readonly PublicOrganizationDto?: {
+        readonly required?: readonly string[];
+      };
+      readonly PublicModalityDto?: {
+        readonly required?: readonly string[];
+      };
+      readonly PublicPriceTierDto?: {
+        readonly required?: readonly string[];
+      };
+      readonly EventMediaDto?: {
+        readonly required?: readonly string[];
       };
       readonly SafeInternalReturnTo?: {
         readonly "x-oak-runtime-validation"?: Record<string, unknown>;
@@ -676,7 +706,71 @@ export function evaluateContractChecks(): ContractReportPayload {
         false,
       );
 
-      return "Catalog Zod contracts, 12 searchPublicEvents params, 55 Madrid municipalities, enums, bounds and OpenAPI example match oak-api.v1.json 1:1.";
+      const detailOp = operations.find(
+        (item) => item.op.operationId === "getPublicEventDetailBySlug",
+      );
+      assert.ok(detailOp, "getPublicEventDetailBySlug operation missing in oak-api.v1.json.");
+      assert.deepEqual(Object.keys(detailOp.op.responses ?? {}).sort(), ["200", "404", "429"]);
+      assert.equal(detailOp.op["x-oak-slo"]?.rateLimitPolicy, "public-catalog-60rpm");
+
+      const slugParamDoc = paramComponents.get("EventSlugPathParam");
+      assert.ok(slugParamDoc, "EventSlugPathParam missing in oak-api.v1.json.");
+      assert.equal(EventSlugPathParamSchema.safeParse("trail-puentes-viejas-lozoya").success, true);
+      assert.equal(EventSlugPathParamSchema.safeParse("Trail_Invalid").success, false);
+      assert.equal(EventSlugPathParamSchema.safeParse("ab").success, false);
+      assert.equal(EventSlugPathParamSchema.safeParse("bad--slug").success, false);
+
+      const detailSchemaDoc = apiDoc.components?.schemas?.PublicEventDetail;
+      assert.ok(detailSchemaDoc?.example, "Missing PublicEventDetail OpenAPI example.");
+      assert.deepEqual(detailSchemaDoc.properties?.status?.enum, PUBLIC_EVENT_DETAIL_STATUSES);
+      assert.deepEqual(detailSchemaDoc.properties?.registrationBlockedReason?.enum, [
+        null,
+        ...REGISTRATION_BLOCKED_REASONS,
+      ]);
+      assert.deepEqual(
+        [...(detailSchemaDoc.required ?? [])].sort(),
+        Object.keys(PublicEventDetailSchema.shape).sort(),
+      );
+      assert.deepEqual(
+        [...(apiDoc.components?.schemas?.PublicOrganizationDto?.required ?? [])].sort(),
+        Object.keys(PublicOrganizationDtoSchema.shape).sort(),
+      );
+      assert.deepEqual(
+        [...(apiDoc.components?.schemas?.PublicModalityDto?.required ?? [])].sort(),
+        Object.keys(PublicModalityDtoSchema.shape).sort(),
+      );
+      assert.deepEqual(
+        [...(apiDoc.components?.schemas?.PublicPriceTierDto?.required ?? [])].sort(),
+        Object.keys(PublicPriceTierDtoSchema.shape).sort(),
+      );
+      assert.deepEqual(
+        [...(apiDoc.components?.schemas?.EventMediaDto?.required ?? [])].sort(),
+        Object.keys(EventMediaDtoSchema.shape).sort(),
+      );
+
+      const parsedDetailExample = PublicEventDetailSchema.safeParse(detailSchemaDoc.example);
+      assert.equal(
+        parsedDetailExample.success,
+        true,
+        "PublicEventDetail OpenAPI example failed Zod strict validation.",
+      );
+      for (const forbiddenKey of [
+        "internalNotes",
+        "privateOpsContactEmail",
+        "privateOpsPhone",
+        "commercialNotes",
+      ]) {
+        assert.equal(
+          PublicEventDetailSchema.safeParse({
+            ...(detailSchemaDoc.example as Record<string, unknown>),
+            [forbiddenKey]: "forbidden",
+          }).success,
+          false,
+          `PublicEventDetailSchema must reject ${forbiddenKey}`,
+        );
+      }
+
+      return "Catalog Zod contracts, 12 searchPublicEvents params, PublicEventDetail (20 fields + org/modality/priceTier/slug), 55 Madrid municipalities, enums, bounds and OpenAPI examples match oak-api.v1.json 1:1.";
     }),
     runCheck("synthetic_dataset_contract", "P0-009", () => {
       const validated = validateSyntheticDataset(seedData);
