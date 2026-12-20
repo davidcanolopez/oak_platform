@@ -1840,4 +1840,54 @@ describe("P2-006 Exhaustive RLS Isolation & Hardening Suite (17/17 business tabl
       );
     }
   });
+
+  it("enforces P3-004 favourites isolation under FORCE RLS (no cross-user delete/insert, PUBLISHED only)", async () => {
+    await expect(
+      withRlsContext(
+        { kind: "authenticated", userId: IDS.athleteB },
+        async (tx) =>
+          tx.query("INSERT INTO public.favourites (user_id, event_id) VALUES ($1, $2)", [
+            IDS.athleteA,
+            IDS.evOrg1Pub,
+          ]),
+        sharedExecutor,
+      ),
+    ).rejects.toThrow(/row-level security/i);
+
+    await expect(
+      withRlsContext(
+        { kind: "authenticated", userId: IDS.athleteB },
+        async (tx) =>
+          tx.query("INSERT INTO public.favourites (user_id, event_id) VALUES ($1, $2)", [
+            IDS.athleteB,
+            IDS.evOrg2Closed,
+          ]),
+        sharedExecutor,
+      ),
+    ).rejects.toThrow(/row-level security/i);
+
+    await withRlsContext(
+      { kind: "authenticated", userId: IDS.athleteB },
+      async (tx) => {
+        const del = await tx.query(
+          "DELETE FROM public.favourites WHERE user_id = $1 AND event_id = $2",
+          [IDS.athleteA, IDS.evOrg1Pub],
+        );
+        expect(del.rowCount).toBe(0);
+      },
+      sharedExecutor,
+    );
+
+    await withRlsContext(
+      { kind: "authenticated", userId: IDS.athleteA },
+      async (tx) => {
+        const rows = await tx.query<{ event_id: string }>(
+          "SELECT event_id FROM public.favourites WHERE user_id = $1 AND event_id = $2",
+          [IDS.athleteA, IDS.evOrg1Pub],
+        );
+        expect(rows.rows).toEqual([{ event_id: IDS.evOrg1Pub }]);
+      },
+      sharedExecutor,
+    );
+  });
 });

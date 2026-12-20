@@ -57,6 +57,10 @@ export const CATALOG_ALLOWED_QUERY_PARAMS = [
 ] as const;
 export type CatalogAllowedQueryParam = (typeof CATALOG_ALLOWED_QUERY_PARAMS)[number];
 
+export const CATALOG_FAVOURITES_ALLOWED_QUERY_PARAMS = ["pagina", "pageSize"] as const;
+export type CatalogFavouritesAllowedQueryParam =
+  (typeof CATALOG_FAVOURITES_ALLOWED_QUERY_PARAMS)[number];
+
 export const REGION_MADRID = "Comunidad de Madrid" as const;
 export const EVENT_TIMEZONE = "Europe/Madrid" as const;
 export const CURRENCY_EUR = "EUR" as const;

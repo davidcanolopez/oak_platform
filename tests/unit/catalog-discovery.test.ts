@@ -4,7 +4,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { assertNoBannedMockData } from "../../data/fixtures/schema";
 import { GET } from "@/app/api/v1/catalog/events/route";
 import { GET as GET_EVENT_DETAIL } from "@/app/api/v1/catalog/events/[eventSlug]/route";
+import { GET as GET_FAVOURITES } from "@/app/api/v1/catalog/favourites/route";
 import {
+  DELETE as DELETE_FAVOURITE,
+  PUT as PUT_FAVOURITE,
+} from "@/app/api/v1/catalog/favourites/[eventId]/route";
+import {
+  addFavourite,
+  assertAthleteReadRateLimit,
+  assertAthleteWriteRateLimit,
   buildDefaultAppliedFilters,
   CATALOG_RATE_LIMIT_POLICIES,
   CatalogDomainError,
@@ -16,10 +24,14 @@ import {
   createPgCatalogRepository,
   escapeSqlLikePattern,
   evaluateEventRegistrationAvailability,
+  executeAddFavouriteRoute,
   executeCatalogEventDetailRoute,
   executeCatalogSearchRoute,
+  executeListFavouritesRoute,
+  executeRemoveFavouriteRoute,
   extractCatalogPaginationQuery,
   extractCatalogSearchQuery,
+  extractFavouriteListQuery,
   getDefaultCatalogRateLimiter,
   getDistanceBucketBoundsMeters,
   getMadridDateUpperBoundUtc,
@@ -30,12 +42,14 @@ import {
   isValidIsoCalendarDate,
   isValidKebabSlug,
   isValidMadridMunicipality,
+  listMyFavourites,
   MADRID_MUNICIPALITIES_NORMALIZED,
   madridLocalDateStartToUtcIso,
   normalizeCatalogMunicipality,
   normalizeCatalogSearchQuery,
   normalizeCatalogText,
   parseStrictPositiveInteger,
+  removeFavourite,
   resetCatalogRateLimiterForTests,
   resolveModalityAvailabilityState,
   searchPublishedEvents,
@@ -49,6 +63,10 @@ import {
   createInMemoryRateLimiter,
 } from "@/modules/identity";
 import {
+  FavouriteEventIdPathParamSchema,
+  FavouriteListQuerySchema,
+  FavouriteListResponseSchema,
+  FavouriteToggleResponseSchema,
   PublicCatalogPaginationQuerySchema,
   PublicCatalogSearchQuerySchema,
   PublicCatalogSearchResponseSchema,
@@ -183,6 +201,10 @@ function createFakeRepo(
   items: readonly PublicEventSummary[] = [SAMPLE_EVENT],
   totalItems: number = items.length,
   detail: PublicEventDetail | null = SAMPLE_DETAIL,
+  options?: {
+    readonly addResult?: { readonly eventEligible: boolean; readonly created: boolean };
+    readonly removeResult?: { readonly removed: boolean };
+  },
 ): CatalogRepository & { calls: unknown[] } {
   const calls: unknown[] = [];
   return {
@@ -194,6 +216,18 @@ function createFakeRepo(
     async getPublicEventDetailBySlug(input) {
       calls.push(input);
       return detail;
+    },
+    async listMyFavourites(input) {
+      calls.push(input);
+      return { items, totalItems };
+    },
+    async addFavourite(input) {
+      calls.push(input);
+      return options?.addResult ?? { eventEligible: true, created: true };
+    },
+    async removeFavourite(input) {
+      calls.push(input);
+      return options?.removeResult ?? { removed: true };
     },
   };
 }
@@ -847,6 +881,15 @@ describe("P3-001 Route execution and HTTP headers", () => {
           async getPublicEventDetailBySlug() {
             return null;
           },
+          async listMyFavourites() {
+            return { items: [], totalItems: 0 };
+          },
+          async addFavourite() {
+            return { eventEligible: false, created: false };
+          },
+          async removeFavourite() {
+            return { removed: false };
+          },
         },
       },
     );
@@ -865,6 +908,15 @@ describe("P3-001 Route execution and HTTP headers", () => {
           },
           async getPublicEventDetailBySlug() {
             return null;
+          },
+          async listMyFavourites() {
+            return { items: [], totalItems: 0 };
+          },
+          async addFavourite() {
+            return { eventEligible: false, created: false };
+          },
+          async removeFavourite() {
+            return { removed: false };
           },
         },
       },
@@ -1864,5 +1916,734 @@ describe("P3-003 Public event detail domain, contracts, use case, repository and
     expect(routeSource).not.toContain(bypassToken);
     expect(routeSource).not.toContain(adminClientToken);
     expect(useCaseSource).not.toContain(bypassToken);
+  });
+});
+
+describe("P3-004: Idempotent favourites unit & route checks (UC-CAT-03..05)", () => {
+  const VALID_EVENT_ID = "40000000-0000-4000-8000-000000000001";
+  const ATHLETE_ID = "20000000-0000-4000-8000-000000000001";
+  const ADMIN_ID = "20000000-0000-4000-8000-000000000008";
+  const CORR_ID = "b0000000-0000-4000-8000-000000000004";
+  const APP_URL = "http://127.0.0.1:3000";
+
+  const makeAthleteActor = (
+    userId: string = ATHLETE_ID,
+    orgRole?: "ORG_OWNER" | "ORG_MANAGER" | "ORG_VIEWER",
+  ) =>
+    buildAuthenticatedActorContext({
+      userId,
+      platformRole: "ATHLETE",
+      mfaVerified: false,
+      lastAuthAtUtc: FIXED_NOW.toISOString(),
+      activeOrganizations: orgRole
+        ? [
+            {
+              organizationId: "10000000-0000-4000-8000-000000000001",
+              slug: "club-senderos-del-lozoya",
+              displayName: "Club Deportivo Senderos del Lozoya",
+              orgRole,
+            },
+          ]
+        : [],
+      nowUtc: FIXED_NOW,
+    });
+
+  const makeAdminActor = () =>
+    buildAuthenticatedActorContext({
+      userId: ADMIN_ID,
+      platformRole: "ADMIN",
+      mfaVerified: true,
+      lastAuthAtUtc: FIXED_NOW.toISOString(),
+      activeOrganizations: [],
+      nowUtc: FIXED_NOW,
+    });
+
+  const makeMutationReq = (
+    method: "PUT" | "DELETE",
+    eventId: string,
+    extraHeaders?: Record<string, string>,
+  ) =>
+    new Request(`${APP_URL}/api/v1/catalog/favourites/${eventId}`, {
+      method,
+      headers: {
+        origin: APP_URL,
+        "sec-fetch-site": "same-origin",
+        "x-correlation-id": CORR_ID,
+        ...extraHeaders,
+      },
+    });
+
+  beforeEach(() => {
+    resetCatalogRateLimiterForTests();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    resetCatalogRateLimiterForTests();
+  });
+
+  it("validates favourite Zod schemas, uppercase UUID normalization and strict query extraction", () => {
+    expect(FavouriteEventIdPathParamSchema.parse(VALID_EVENT_ID.toUpperCase())).toBe(
+      VALID_EVENT_ID,
+    );
+    expect(FavouriteEventIdPathParamSchema.safeParse("not-a-uuid").success).toBe(false);
+
+    expect(FavouriteListQuerySchema.parse({})).toEqual({ pagina: 1, pageSize: 12 });
+    expect(FavouriteListQuerySchema.safeParse({ pagina: "0" }).success).toBe(false);
+    expect(FavouriteListQuerySchema.safeParse({ pageSize: "25" }).success).toBe(false);
+    expect(FavouriteListQuerySchema.safeParse({ user_id: ATHLETE_ID }).success).toBe(false);
+
+    expect(
+      FavouriteToggleResponseSchema.parse({ eventId: VALID_EVENT_ID, isFavourite: true }),
+    ).toEqual({ eventId: VALID_EVENT_ID, isFavourite: true });
+    expect(
+      FavouriteToggleResponseSchema.safeParse({
+        eventId: VALID_EVENT_ID,
+        isFavourite: true,
+        userId: ATHLETE_ID,
+      }).success,
+    ).toBe(false);
+    expect(
+      FavouriteListResponseSchema.parse({
+        items: [{ ...SAMPLE_EVENT, isFavourite: true }],
+        pagina: 1,
+        pageSize: 12,
+        totalItems: 1,
+        totalPages: 1,
+      }).totalItems,
+    ).toBe(1);
+
+    expect(
+      extractFavouriteListQuery(
+        new URL(`${APP_URL}/api/v1/catalog/favourites?pagina=2&pageSize=6`),
+      ),
+    ).toEqual({ pagina: "2", pageSize: "6" });
+    expect(() =>
+      extractFavouriteListQuery(new URL(`${APP_URL}/api/v1/catalog/favourites?q=trail`)),
+    ).toThrow(CatalogDomainError);
+    expect(() =>
+      extractFavouriteListQuery(new URL(`${APP_URL}/api/v1/catalog/favourites?pagina=1&pagina=2`)),
+    ).toThrow(CatalogDomainError);
+  });
+
+  it("enforces RBAC, idempotency, rate limits and zero-PII logging in addFavourite and removeFavourite", async () => {
+    const logSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const repo = createFakeRepo();
+    const rateLimiter = createInMemoryRateLimiter();
+
+    await expect(
+      addFavourite(VALID_EVENT_ID, {
+        actor: createAnonymousActorContext(),
+        catalogRepository: repo,
+        rateLimiter,
+        correlationId: CORR_ID,
+      }),
+    ).rejects.toMatchObject({ httpStatus: 401, code: "UNAUTHORIZED" });
+
+    await expect(
+      addFavourite(VALID_EVENT_ID, {
+        actor: makeAdminActor(),
+        catalogRepository: repo,
+        rateLimiter,
+        correlationId: CORR_ID,
+      }),
+    ).rejects.toMatchObject({ httpStatus: 403, code: "FORBIDDEN" });
+
+    for (const orgRole of [undefined, "ORG_OWNER", "ORG_MANAGER", "ORG_VIEWER"] as const) {
+      const res = await addFavourite(VALID_EVENT_ID, {
+        actor: makeAthleteActor(ATHLETE_ID, orgRole),
+        catalogRepository: repo,
+        rateLimiter,
+        correlationId: CORR_ID,
+      });
+      expect(res).toEqual({ eventId: VALID_EVENT_ID, isFavourite: true });
+    }
+
+    const replayRepo = createFakeRepo([SAMPLE_EVENT], 1, SAMPLE_DETAIL, {
+      addResult: { eventEligible: true, created: false },
+    });
+    expect(
+      await addFavourite(VALID_EVENT_ID, {
+        actor: makeAthleteActor(),
+        catalogRepository: replayRepo,
+        rateLimiter,
+        correlationId: CORR_ID,
+      }),
+    ).toEqual({ eventId: VALID_EVENT_ID, isFavourite: true });
+
+    await expect(
+      addFavourite("bad-uuid", {
+        actor: makeAthleteActor(),
+        catalogRepository: repo,
+        rateLimiter,
+        correlationId: CORR_ID,
+      }),
+    ).rejects.toMatchObject({
+      httpStatus: 404,
+      code: "NOT_FOUND",
+      messageKey: "oak.errors.resource.notFound",
+    });
+
+    const ineligibleRepo = createFakeRepo([SAMPLE_EVENT], 1, SAMPLE_DETAIL, {
+      addResult: { eventEligible: false, created: false },
+    });
+    await expect(
+      addFavourite(VALID_EVENT_ID, {
+        actor: makeAthleteActor(),
+        catalogRepository: ineligibleRepo,
+        rateLimiter,
+        correlationId: CORR_ID,
+      }),
+    ).rejects.toMatchObject({
+      httpStatus: 404,
+      code: "NOT_FOUND",
+      messageKey: "oak.errors.resource.notFound",
+    });
+
+    await expect(
+      removeFavourite(VALID_EVENT_ID, {
+        actor: createAnonymousActorContext(),
+        catalogRepository: repo,
+        rateLimiter,
+        correlationId: CORR_ID,
+      }),
+    ).rejects.toMatchObject({ httpStatus: 401, code: "UNAUTHORIZED" });
+
+    await expect(
+      removeFavourite(VALID_EVENT_ID, {
+        actor: makeAdminActor(),
+        catalogRepository: repo,
+        rateLimiter,
+        correlationId: CORR_ID,
+      }),
+    ).rejects.toMatchObject({ httpStatus: 403, code: "FORBIDDEN" });
+
+    const absentRepo = createFakeRepo([SAMPLE_EVENT], 1, SAMPLE_DETAIL, {
+      removeResult: { removed: false },
+    });
+    expect(
+      await removeFavourite(VALID_EVENT_ID, {
+        actor: makeAthleteActor(),
+        catalogRepository: absentRepo,
+        rateLimiter,
+        correlationId: CORR_ID,
+      }),
+    ).toEqual({ eventId: VALID_EVENT_ID, isFavourite: false });
+
+    await expect(
+      removeFavourite("not-a-uuid", {
+        actor: makeAthleteActor(),
+        catalogRepository: repo,
+        rateLimiter,
+        correlationId: CORR_ID,
+      }),
+    ).rejects.toMatchObject({
+      httpStatus: 422,
+      code: "VALIDATION_ERROR",
+      fieldErrors: [expect.objectContaining({ field: "eventId", code: "INVALID_EVENT_ID" })],
+    });
+
+    const writeLimiter = createInMemoryRateLimiter();
+    for (let i = 0; i < 30; i += 1) {
+      assertAthleteWriteRateLimit(writeLimiter, "hashed-user");
+    }
+    expect(() => assertAthleteWriteRateLimit(writeLimiter, "hashed-user")).toThrow(
+      CatalogDomainError,
+    );
+
+    const limitedWrite = createInMemoryRateLimiter();
+    for (let i = 0; i < 30; i += 1) {
+      await addFavourite(VALID_EVENT_ID, {
+        actor: makeAthleteActor(),
+        catalogRepository: repo,
+        rateLimiter: limitedWrite,
+        correlationId: CORR_ID,
+      });
+    }
+    await expect(
+      removeFavourite(VALID_EVENT_ID, {
+        actor: makeAthleteActor(),
+        catalogRepository: repo,
+        rateLimiter: limitedWrite,
+        correlationId: CORR_ID,
+      }),
+    ).rejects.toMatchObject({ httpStatus: 429, code: "TOO_MANY_REQUESTS" });
+
+    const logged = logSpy.mock.calls.map((c) => String(c[0])).join("");
+    expect(logged).toContain("catalog.favourite.added");
+    expect(logged).toContain("catalog.favourite.removed");
+    expect(logged).not.toContain(ATHLETE_ID);
+    expect(logged).not.toContain("@");
+  });
+
+  it("enforces RBAC, validation, strict DTO, rate limits and zero-PII logging in listMyFavourites", async () => {
+    const logSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const favItem: PublicEventSummary = { ...SAMPLE_EVENT, isFavourite: true };
+    const repo = createFakeRepo([favItem], 3);
+    const rateLimiter = createInMemoryRateLimiter();
+
+    await expect(
+      listMyFavourites(
+        {},
+        {
+          actor: createAnonymousActorContext(),
+          catalogRepository: repo,
+          rateLimiter,
+          correlationId: CORR_ID,
+          nowUtc: FIXED_NOW,
+        },
+      ),
+    ).rejects.toMatchObject({ httpStatus: 401, code: "UNAUTHORIZED" });
+
+    await expect(
+      listMyFavourites(
+        {},
+        {
+          actor: makeAdminActor(),
+          catalogRepository: repo,
+          rateLimiter,
+          correlationId: CORR_ID,
+          nowUtc: FIXED_NOW,
+        },
+      ),
+    ).rejects.toMatchObject({ httpStatus: 403, code: "FORBIDDEN" });
+
+    const listResult = await listMyFavourites(
+      { pagina: "2", pageSize: "2" },
+      {
+        actor: makeAthleteActor(),
+        catalogRepository: repo,
+        rateLimiter,
+        correlationId: CORR_ID,
+        nowUtc: FIXED_NOW,
+      },
+    );
+    expect(listResult).toEqual({
+      items: [favItem],
+      pagina: 2,
+      pageSize: 2,
+      totalItems: 3,
+      totalPages: 2,
+    });
+
+    await expect(
+      listMyFavourites(
+        { pagina: "0", pageSize: "25", user_id: ATHLETE_ID },
+        {
+          actor: makeAthleteActor(),
+          catalogRepository: repo,
+          rateLimiter,
+          correlationId: CORR_ID,
+          nowUtc: FIXED_NOW,
+        },
+      ),
+    ).rejects.toMatchObject({
+      httpStatus: 422,
+      code: "VALIDATION_ERROR",
+      fieldErrors: expect.arrayContaining([
+        expect.objectContaining({ field: "pagina", code: "INVALID_PAGE" }),
+        expect.objectContaining({ field: "pageSize", code: "INVALID_PAGE_SIZE" }),
+        expect.objectContaining({ field: "query", code: "INVALID_FIELD" }),
+      ]),
+    });
+
+    await expect(
+      listMyFavourites(
+        { pagina: "1" },
+        {
+          actor: makeAthleteActor(),
+          catalogRepository: createFakeRepo([
+            { ...favItem, internalNotes: "forbidden" } as PublicEventSummary,
+          ]),
+          rateLimiter,
+          correlationId: CORR_ID,
+          nowUtc: FIXED_NOW,
+        },
+      ),
+    ).rejects.toThrow();
+
+    await expect(
+      listMyFavourites(
+        { pagina: "1" },
+        {
+          actor: makeAthleteActor(),
+          catalogRepository: repo,
+          rateLimiter,
+          correlationId: CORR_ID,
+          nowUtc: FIXED_NOW,
+        },
+      ),
+    ).resolves.toMatchObject({ pagina: 1 });
+
+    const readLimiter = createInMemoryRateLimiter();
+    for (let i = 0; i < 60; i += 1) {
+      assertAthleteReadRateLimit(readLimiter, "hashed-reader");
+    }
+    expect(() => assertAthleteReadRateLimit(readLimiter, "hashed-reader")).toThrow(
+      CatalogDomainError,
+    );
+
+    const logged = logSpy.mock.calls.map((c) => String(c[0])).join("");
+    expect(logged).toContain("catalog.favourites.listed");
+    expect(logged).not.toContain(ATHLETE_ID);
+    expect(logged).not.toContain("@");
+  });
+
+  it("executes favourite repository SQL with strict RLS actor checks, deterministic ordering and exif filtering", async () => {
+    const emptyQueries: Array<{ sql: string; params: readonly unknown[] }> = [];
+    const emptyExecutor: DbExecutor = {
+      driver: "pg",
+      async query<R extends Record<string, unknown>>() {
+        return { rows: [] as R[], rowCount: 0 };
+      },
+      async transaction<T>(fn: (tx: DbTransaction) => Promise<T>): Promise<T> {
+        return fn({
+          async query<R extends Record<string, unknown>>() {
+            return { rows: [] as R[], rowCount: 0 };
+          },
+        });
+      },
+      async close(): Promise<void> {
+        return undefined;
+      },
+    };
+    const emptyRepo = createPgCatalogRepository(emptyExecutor);
+    await expect(
+      emptyRepo.listMyFavourites({
+        actor: { role: "ANONYMOUS", userId: null },
+        referenceNowUtc: FIXED_NOW,
+        limit: 12,
+        offset: 0,
+      }),
+    ).rejects.toMatchObject({ httpStatus: 401, code: "UNAUTHORIZED" });
+    await expect(
+      emptyRepo.addFavourite({
+        actor: { role: "ANONYMOUS", userId: null },
+        eventId: VALID_EVENT_ID,
+      }),
+    ).rejects.toMatchObject({ httpStatus: 401, code: "UNAUTHORIZED" });
+    await expect(
+      emptyRepo.removeFavourite({
+        actor: { role: "ANONYMOUS", userId: null },
+        eventId: VALID_EVENT_ID,
+      }),
+    ).rejects.toMatchObject({ httpStatus: 401, code: "UNAUTHORIZED" });
+
+    expect(
+      await emptyRepo.listMyFavourites({
+        actor: { role: "AUTHENTICATED", userId: ATHLETE_ID },
+        referenceNowUtc: FIXED_NOW,
+        limit: 12,
+        offset: 0,
+      }),
+    ).toEqual({ items: [], totalItems: 0 });
+    expect(
+      await emptyRepo.addFavourite({
+        actor: { role: "AUTHENTICATED", userId: ATHLETE_ID },
+        eventId: VALID_EVENT_ID,
+      }),
+    ).toEqual({ eventEligible: false, created: false });
+    expect(
+      await emptyRepo.removeFavourite({
+        actor: { role: "AUTHENTICATED", userId: ATHLETE_ID },
+        eventId: VALID_EVENT_ID,
+      }),
+    ).toEqual({ removed: false });
+
+    const fakeTx: DbTransaction = {
+      async query<R extends Record<string, unknown>>(sql: string, params: readonly unknown[] = []) {
+        emptyQueries.push({ sql, params });
+        if (sql.includes("COUNT(*)")) {
+          return { rows: [{ total_items: "1" }] as unknown as R[], rowCount: 1 };
+        }
+        if (sql.includes("true AS is_favourite")) {
+          return {
+            rows: [
+              {
+                id: SAMPLE_EVENT.id,
+                slug: SAMPLE_EVENT.slug,
+                title: SAMPLE_EVENT.title,
+                discipline: SAMPLE_EVENT.discipline,
+                status: SAMPLE_EVENT.status,
+                region: SAMPLE_EVENT.region,
+                municipality: SAMPLE_EVENT.municipality,
+                location_name: SAMPLE_EVENT.locationName,
+                starts_at_utc: SAMPLE_EVENT.startsAtUtc,
+                registration_closes_at_utc: SAMPLE_EVENT.registrationClosesAtUtc,
+                timezone: SAMPLE_EVENT.timezone,
+                min_total_cents: "2350",
+                currency: "EUR",
+                min_distance_meters: "14000",
+                max_distance_meters: "28000",
+                levels: ["AVANZADO", "MEDIO"],
+                total_remaining_spots: "191",
+                organization_display_name: SAMPLE_EVENT.organizationDisplayName,
+                is_favourite: true,
+                tm_id: null,
+                tm_sort_order: null,
+                tm_storage_path: null,
+                tm_mime_type: null,
+                tm_size_bytes: null,
+                tm_width_px: null,
+                tm_height_px: null,
+                tm_exif_stripped: null,
+                tm_is_decorative: null,
+                tm_alt_text: null,
+                tm_rights_owner: null,
+                tm_provenance_note: null,
+              },
+            ] as unknown as R[],
+            rowCount: 1,
+          };
+        }
+        if (sql.includes("ON CONFLICT (user_id, event_id) DO NOTHING")) {
+          return {
+            rows: [{ is_eligible: true, was_inserted: true }] as unknown as R[],
+            rowCount: 1,
+          };
+        }
+        if (sql.includes("DELETE FROM public.favourites")) {
+          return { rows: [{ event_id: VALID_EVENT_ID }] as unknown as R[], rowCount: 1 };
+        }
+        return { rows: [] as R[], rowCount: 0 };
+      },
+    };
+    const fakeDb: DbExecutor = {
+      driver: "pg",
+      async query<R extends Record<string, unknown>>(sql: string, params: readonly unknown[] = []) {
+        return fakeTx.query<R>(sql, params);
+      },
+      async transaction<T>(fn: (tx: DbTransaction) => Promise<T>): Promise<T> {
+        return fn(fakeTx);
+      },
+      async close(): Promise<void> {
+        return undefined;
+      },
+    };
+    const repo = createPgCatalogRepository(fakeDb);
+    const listPage = await repo.listMyFavourites({
+      actor: { role: "AUTHENTICATED", userId: ATHLETE_ID },
+      referenceNowUtc: FIXED_NOW,
+      limit: 12,
+      offset: 0,
+    });
+    expect(listPage.totalItems).toBe(1);
+    expect(listPage.items[0]?.isFavourite).toBe(true);
+    expect(
+      await repo.addFavourite({
+        actor: { role: "AUTHENTICATED", userId: ATHLETE_ID },
+        eventId: VALID_EVENT_ID,
+      }),
+    ).toEqual({ eventEligible: true, created: true });
+    expect(
+      await repo.removeFavourite({
+        actor: { role: "AUTHENTICATED", userId: ATHLETE_ID },
+        eventId: VALID_EVENT_ID,
+      }),
+    ).toEqual({ removed: true });
+
+    const allSql = emptyQueries.map((q) => q.sql).join("\n");
+    expect(allSql).toContain("ORDER BY f.created_at_utc DESC, e.starts_at_utc ASC, e.id ASC");
+    expect(allSql).toContain("m.exif_stripped = true");
+    expect(allSql).toContain("o.status = 'ACTIVE'");
+    expect(allSql).toContain("e.status = 'PUBLISHED'");
+    expect(allSql).toContain("ON CONFLICT (user_id, event_id) DO NOTHING");
+    expect(allSql).not.toContain("event_private_ops");
+  });
+
+  it("enforces same-origin CSRF, fail-closed actor resolution, private headers, rate limits and route handlers", async () => {
+    vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const repo = createFakeRepo([{ ...SAMPLE_EVENT, isFavourite: true }]);
+    const rateLimiter = createInMemoryRateLimiter();
+    const actor = makeAthleteActor();
+
+    const listOk = await executeListFavouritesRoute(
+      new Request(`${APP_URL}/api/v1/catalog/favourites?pagina=1&pageSize=12`, {
+        headers: { "x-correlation-id": CORR_ID },
+      }),
+      { actor, catalogRepository: repo, rateLimiter, nowUtc: FIXED_NOW },
+    );
+    expect(listOk.status).toBe(200);
+    expect(listOk.headers["Cache-Control"]).toBe("private, no-store");
+    expect(listOk.headers.Vary).toBe("Cookie");
+    expect(listOk.headers["x-correlation-id"]).toBe(CORR_ID);
+    expect(listOk.headers["x-oak-correlation-id"]).toBe(CORR_ID);
+
+    const putOk = await executeAddFavouriteRoute(
+      makeMutationReq("PUT", VALID_EVENT_ID),
+      VALID_EVENT_ID,
+      {
+        actor,
+        catalogRepository: repo,
+        rateLimiter,
+        appUrl: APP_URL,
+        appEnv: "test",
+      },
+    );
+    expect(putOk.status).toBe(200);
+    expect(putOk.body).toEqual({ eventId: VALID_EVENT_ID, isFavourite: true });
+    expect(putOk.headers["Cache-Control"]).toBe("private, no-store");
+    expect(putOk.headers.Vary).toBe("Cookie");
+
+    const delOk = await executeRemoveFavouriteRoute(
+      makeMutationReq("DELETE", VALID_EVENT_ID),
+      VALID_EVENT_ID,
+      {
+        actor,
+        catalogRepository: repo,
+        rateLimiter,
+        appUrl: APP_URL,
+        appEnv: "test",
+      },
+    );
+    expect(delOk.status).toBe(200);
+    expect(delOk.body).toEqual({ eventId: VALID_EVENT_ID, isFavourite: false });
+
+    const csrfPut = await executeAddFavouriteRoute(
+      makeMutationReq("PUT", VALID_EVENT_ID, {
+        origin: "https://evil.invalid",
+        "sec-fetch-site": "cross-site",
+      }),
+      VALID_EVENT_ID,
+      {
+        actor,
+        catalogRepository: repo,
+        rateLimiter,
+        appUrl: APP_URL,
+        appEnv: "test",
+      },
+    );
+    expect(csrfPut.status).toBe(403);
+    expect(csrfPut.headers["Cache-Control"]).toBe("private, no-store");
+
+    const csrfDel = await executeRemoveFavouriteRoute(
+      makeMutationReq("DELETE", VALID_EVENT_ID, { origin: "null" }),
+      VALID_EVENT_ID,
+      {
+        actor,
+        catalogRepository: repo,
+        rateLimiter,
+        appUrl: APP_URL,
+        appEnv: "test",
+      },
+    );
+    expect(csrfDel.status).toBe(403);
+
+    const anonList = await executeListFavouritesRoute(
+      new Request(`${APP_URL}/api/v1/catalog/favourites`),
+      { catalogRepository: repo, rateLimiter },
+    );
+    expect(anonList.status).toBe(401);
+
+    const adminList = await executeListFavouritesRoute(
+      new Request(`${APP_URL}/api/v1/catalog/favourites`),
+      { actor: makeAdminActor(), catalogRepository: repo, rateLimiter },
+    );
+    expect(adminList.status).toBe(403);
+
+    const throwingAuthGateway = {
+      async getSessionUser() {
+        throw new Error("auth down");
+      },
+      async signUp() {
+        throw new Error("unused");
+      },
+      async signInWithPassword() {
+        throw new Error("unused");
+      },
+      async resetPasswordForEmail() {
+        throw new Error("unused");
+      },
+      async signOut() {
+        throw new Error("unused");
+      },
+    };
+    const failedClosed = await executeListFavouritesRoute(
+      new Request(`${APP_URL}/api/v1/catalog/favourites`, {
+        headers: { cookie: "sb-oak-auth-token=synthetic" },
+      }),
+      {
+        catalogRepository: repo,
+        rateLimiter,
+        identityOverrides: { appUrl: APP_URL, appEnv: "test", authGateway: throwingAuthGateway },
+      },
+    );
+    expect(failedClosed.status).toBe(500);
+
+    const anonWriteLimiter = createInMemoryRateLimiter();
+    for (let i = 0; i < 30; i += 1) {
+      await executeAddFavouriteRoute(
+        makeMutationReq("PUT", VALID_EVENT_ID, { "x-forwarded-for": "198.51.100.200" }),
+        VALID_EVENT_ID,
+        {
+          catalogRepository: repo,
+          rateLimiter: anonWriteLimiter,
+          appUrl: APP_URL,
+          appEnv: "test",
+        },
+      );
+    }
+    const anonWrite429 = await executeAddFavouriteRoute(
+      makeMutationReq("PUT", VALID_EVENT_ID, { "x-forwarded-for": "198.51.100.200" }),
+      VALID_EVENT_ID,
+      {
+        catalogRepository: repo,
+        rateLimiter: anonWriteLimiter,
+        appUrl: APP_URL,
+        appEnv: "test",
+      },
+    );
+    expect(anonWrite429.status).toBe(429);
+    expect(Number(anonWrite429.headers["Retry-After"])).toBeGreaterThanOrEqual(1);
+
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", APP_URL);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:54321");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "synthetic-anon-key");
+
+    const nextGet = await GET_FAVOURITES(new Request(`${APP_URL}/api/v1/catalog/favourites`));
+    expect(nextGet.status).toBe(401);
+    expect(nextGet.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(nextGet.headers.get("Vary")).toBe("Cookie");
+
+    const nextPut = await PUT_FAVOURITE(makeMutationReq("PUT", VALID_EVENT_ID), {
+      params: Promise.resolve({ eventId: VALID_EVENT_ID }),
+    });
+    expect(nextPut.status).toBe(401);
+
+    const nextDel = await DELETE_FAVOURITE(makeMutationReq("DELETE", VALID_EVENT_ID), {
+      params: Promise.resolve({ eventId: VALID_EVENT_ID }),
+    });
+    expect(nextDel.status).toBe(401);
+
+    const bypassToken = ["withSystem", "BypassTx"].join("");
+    const adminClientToken = ["admin", "client"].join("-");
+    const favSources = [
+      fs.readFileSync(
+        path.resolve(process.cwd(), "src/app/api/v1/catalog/favourites/route.ts"),
+        "utf8",
+      ),
+      fs.readFileSync(
+        path.resolve(process.cwd(), "src/app/api/v1/catalog/favourites/[eventId]/route.ts"),
+        "utf8",
+      ),
+      fs.readFileSync(
+        path.resolve(process.cwd(), "src/modules/catalog/application/list-my-favourites.ts"),
+        "utf8",
+      ),
+      fs.readFileSync(
+        path.resolve(process.cwd(), "src/modules/catalog/application/add-favourite.ts"),
+        "utf8",
+      ),
+      fs.readFileSync(
+        path.resolve(process.cwd(), "src/modules/catalog/application/remove-favourite.ts"),
+        "utf8",
+      ),
+    ];
+    for (const source of favSources) {
+      expect(source).not.toContain(bypassToken);
+      expect(source).not.toContain(adminClientToken);
+      expect(source).not.toContain("event_private_ops");
+    }
   });
 });
