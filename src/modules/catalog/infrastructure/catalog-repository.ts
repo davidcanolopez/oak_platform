@@ -1,3 +1,4 @@
+import { unauthorizedError } from "@/modules/identity";
 import type {
   EventMediaDto,
   PublicEventDetail,
@@ -62,11 +63,35 @@ export interface GetPublicEventDetailRepoInput {
   readonly referenceNowUtc: Date;
 }
 
+export interface ListMyFavouritesRepoInput {
+  readonly actor: CatalogRepositoryActor;
+  readonly referenceNowUtc: Date;
+  readonly limit: number;
+  readonly offset: number;
+}
+
+export interface MutateFavouriteRepoInput {
+  readonly actor: CatalogRepositoryActor;
+  readonly eventId: string;
+}
+
+export interface AddFavouriteRepoResult {
+  readonly eventEligible: boolean;
+  readonly created: boolean;
+}
+
+export interface RemoveFavouriteRepoResult {
+  readonly removed: boolean;
+}
+
 export interface CatalogRepository {
   listPublishedEvents(input: ListPublishedEventsRepoInput): Promise<PublishedEventsPage>;
   getPublicEventDetailBySlug(
     input: GetPublicEventDetailRepoInput,
   ): Promise<PublicEventDetail | null>;
+  listMyFavourites(input: ListMyFavouritesRepoInput): Promise<PublishedEventsPage>;
+  addFavourite(input: MutateFavouriteRepoInput): Promise<AddFavouriteRepoResult>;
+  removeFavourite(input: MutateFavouriteRepoInput): Promise<RemoveFavouriteRepoResult>;
 }
 
 interface PublicEventDetailRow {
@@ -462,6 +487,110 @@ function mapPublishedEventSummary(row: PublishedEventSummaryRow): PublicEventSum
   };
 }
 
+const FAVOURITES_FROM_CLAUSE = `
+FROM public.favourites f
+INNER JOIN public.events e
+  ON e.id = f.event_id
+INNER JOIN public.organizations o
+  ON o.id = e.organization_id
+INNER JOIN LATERAL (
+  SELECT
+    MIN(em.distance_meters)::int AS min_distance_meters,
+    MAX(em.distance_meters)::int AS max_distance_meters,
+    ARRAY_AGG(DISTINCT em.level)::text[] AS levels,
+    COALESCE(SUM(GREATEST(em.capacity_limit - em.reserved_count, 0)), 0)::int AS total_remaining_spots
+  FROM public.event_modalities em
+  WHERE em.event_id = e.id
+) mod_agg ON mod_agg.min_distance_meters IS NOT NULL
+INNER JOIN LATERAL (
+  SELECT
+    MIN(pt.total_cents) FILTER (
+      WHERE pt.valid_from_utc <= $1::timestamptz
+        AND pt.valid_until_utc >= $1::timestamptz
+    )::int AS active_min_total_cents,
+    MIN(pt.total_cents)::int AS any_min_total_cents
+  FROM public.event_modalities em_pt
+  INNER JOIN public.price_tiers pt
+    ON pt.event_modality_id = em_pt.id
+  WHERE em_pt.event_id = e.id
+    AND pt.currency = 'EUR'
+) price_agg ON price_agg.any_min_total_cents IS NOT NULL
+`;
+
+const FAVOURITES_WHERE_CLAUSE = `
+WHERE f.user_id = $2::uuid
+  AND o.status = 'ACTIVE'
+  AND (
+    e.status = 'PUBLISHED'
+    OR (
+      e.status IN ('CLOSED', 'CANCELLED', 'COMPLETED')
+      AND e.published_at_utc IS NOT NULL
+    )
+  )
+`;
+
+const FAVOURITES_COUNT_SQL = `
+SELECT COUNT(*)::int AS total_items
+${FAVOURITES_FROM_CLAUSE}
+${FAVOURITES_WHERE_CLAUSE}
+`;
+
+const FAVOURITES_LIST_SQL = `
+${LIST_PUBLISHED_EVENTS_SELECT_COLUMNS}
+  true AS is_favourite,
+  tm.id AS tm_id,
+  tm.sort_order AS tm_sort_order,
+  tm.storage_path AS tm_storage_path,
+  tm.mime_type AS tm_mime_type,
+  tm.size_bytes AS tm_size_bytes,
+  tm.width_px AS tm_width_px,
+  tm.height_px AS tm_height_px,
+  tm.exif_stripped AS tm_exif_stripped,
+  tm.is_decorative AS tm_is_decorative,
+  tm.alt_text AS tm_alt_text,
+  tm.rights_owner AS tm_rights_owner,
+  tm.provenance_note AS tm_provenance_note
+${FAVOURITES_FROM_CLAUSE}
+LEFT JOIN LATERAL (
+  SELECT
+    m.id,
+    m.sort_order,
+    m.storage_path,
+    m.mime_type,
+    m.size_bytes,
+    m.width_px,
+    m.height_px,
+    m.exif_stripped,
+    m.is_decorative,
+    m.alt_text,
+    m.rights_owner,
+    m.provenance_note
+  FROM public.event_media m
+  WHERE m.event_id = e.id
+    AND m.exif_stripped = true
+  ORDER BY m.sort_order ASC, m.id ASC
+  LIMIT 1
+) tm ON true
+${FAVOURITES_WHERE_CLAUSE}
+ORDER BY f.created_at_utc DESC, e.starts_at_utc ASC, e.id ASC
+LIMIT $3::int OFFSET $4::int
+`;
+
+interface AddFavouriteQueryRow {
+  readonly is_eligible: boolean;
+  readonly was_inserted: boolean;
+}
+
+function requireAuthenticatedRlsActor(actor: CatalogRepositoryActor): {
+  readonly kind: "authenticated";
+  readonly userId: string;
+} {
+  if (actor.role !== "AUTHENTICATED" || !actor.userId) {
+    throw unauthorizedError();
+  }
+  return { kind: "authenticated", userId: actor.userId };
+}
+
 function toRlsActorContext(actor: CatalogRepositoryActor): RlsActorContext {
   if (actor.role === "AUTHENTICATED" && actor.userId) {
     return { kind: "authenticated", userId: actor.userId };
@@ -751,6 +880,98 @@ LIMIT 1
             canRegister: availability.canRegister,
             registrationBlockedReason: availability.registrationBlockedReason,
             isFavourite: Boolean(eventRow.is_favourite),
+          };
+        },
+        executor,
+      );
+    },
+
+    async listMyFavourites(input: ListMyFavouritesRepoInput): Promise<PublishedEventsPage> {
+      const rlsActor = requireAuthenticatedRlsActor(input.actor);
+      const referenceNowIso = input.referenceNowUtc.toISOString();
+
+      return withRlsContext(
+        rlsActor,
+        async (tx) => {
+          const countResult = await tx.query<Record<string, unknown>>(FAVOURITES_COUNT_SQL, [
+            referenceNowIso,
+            rlsActor.userId,
+          ]);
+          const countRow = countResult.rows[0] as unknown as PublishedEventCountRow | undefined;
+          const totalItems = Number(countRow?.total_items ?? 0);
+
+          const listResult = await tx.query<Record<string, unknown>>(FAVOURITES_LIST_SQL, [
+            referenceNowIso,
+            rlsActor.userId,
+            input.limit,
+            input.offset,
+          ]);
+
+          return {
+            items: listResult.rows.map((raw) =>
+              mapPublishedEventSummary(raw as unknown as PublishedEventSummaryRow),
+            ),
+            totalItems,
+          };
+        },
+        executor,
+      );
+    },
+
+    async addFavourite(input: MutateFavouriteRepoInput): Promise<AddFavouriteRepoResult> {
+      const rlsActor = requireAuthenticatedRlsActor(input.actor);
+
+      return withRlsContext(
+        rlsActor,
+        async (tx) => {
+          const result = await tx.query<Record<string, unknown>>(
+            `WITH eligible_event AS (
+               SELECT e.id
+               FROM public.events e
+               INNER JOIN public.organizations o
+                 ON o.id = e.organization_id
+               WHERE e.id = $2::uuid
+                 AND e.status = 'PUBLISHED'
+                 AND o.status = 'ACTIVE'
+               LIMIT 1
+             ),
+             inserted AS (
+               INSERT INTO public.favourites (user_id, event_id)
+               SELECT $1::uuid, ee.id
+               FROM eligible_event ee
+               ON CONFLICT (user_id, event_id) DO NOTHING
+               RETURNING event_id
+             )
+             SELECT
+               EXISTS (SELECT 1 FROM eligible_event) AS is_eligible,
+               EXISTS (SELECT 1 FROM inserted) AS was_inserted`,
+            [rlsActor.userId, input.eventId],
+          );
+          const row = result.rows[0] as unknown as AddFavouriteQueryRow | undefined;
+          return {
+            eventEligible: Boolean(row?.is_eligible),
+            created: Boolean(row?.was_inserted),
+          };
+        },
+        executor,
+      );
+    },
+
+    async removeFavourite(input: MutateFavouriteRepoInput): Promise<RemoveFavouriteRepoResult> {
+      const rlsActor = requireAuthenticatedRlsActor(input.actor);
+
+      return withRlsContext(
+        rlsActor,
+        async (tx) => {
+          const result = await tx.query<Record<string, unknown>>(
+            `DELETE FROM public.favourites
+             WHERE user_id = $1::uuid
+               AND event_id = $2::uuid
+             RETURNING event_id`,
+            [rlsActor.userId, input.eventId],
+          );
+          return {
+            removed: result.rows.length > 0,
           };
         },
         executor,

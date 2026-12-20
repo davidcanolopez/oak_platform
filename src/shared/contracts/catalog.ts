@@ -391,3 +391,31 @@ export const PublicEventDetailSchema = z.strictObject({
 });
 
 export type PublicEventDetail = z.infer<typeof PublicEventDetailSchema>;
+
+export const FavouriteListQuerySchema = PublicCatalogPaginationQuerySchema;
+
+export type FavouriteListQuery = z.infer<typeof FavouriteListQuerySchema>;
+
+export const FavouriteEventIdPathParamSchema = z
+  .string()
+  .pipe(z.uuid())
+  .transform((value) => value.toLowerCase());
+
+export type FavouriteEventIdPathParam = z.infer<typeof FavouriteEventIdPathParamSchema>;
+
+export const FavouriteListResponseSchema = z.strictObject({
+  items: z.array(PublicEventSummarySchema).max(MAX_CATALOG_PAGE_SIZE),
+  pagina: z.number().int().min(1),
+  pageSize: z.number().int().min(1).max(MAX_CATALOG_PAGE_SIZE),
+  totalItems: z.number().int().min(0),
+  totalPages: z.number().int().min(0),
+});
+
+export type FavouriteListResponse = z.infer<typeof FavouriteListResponseSchema>;
+
+export const FavouriteToggleResponseSchema = z.strictObject({
+  eventId: z.uuid(),
+  isFavourite: z.boolean(),
+});
+
+export type FavouriteToggleResponse = z.infer<typeof FavouriteToggleResponseSchema>;
