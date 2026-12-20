@@ -35,6 +35,9 @@ export function RecoverAccessForm() {
   const [submitAlert, setSubmitAlert] = useState<AuthNotice | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitErrorFocusCount, setSubmitErrorFocusCount] = useState(0);
+  const [serverFieldErrorAnnouncement, setServerFieldErrorAnnouncement] = useState<
+    string | undefined
+  >(undefined);
   const submittingRef = useRef(false);
   const summaryRef = useRef<HTMLDivElement>(null);
   const shouldFocusSummaryRef = useRef(false);
@@ -69,6 +72,7 @@ export function RecoverAccessForm() {
     if (nextErrors.email) {
       setFieldErrors(nextErrors);
       setSubmitAlert(null);
+      setServerFieldErrorAnnouncement(undefined);
       shouldFocusSummaryRef.current = true;
       setSubmitErrorFocusCount((prev) => prev + 1);
       return;
@@ -78,6 +82,7 @@ export function RecoverAccessForm() {
     setIsSubmitting(true);
     setFieldErrors({});
     setSubmitAlert(null);
+    setServerFieldErrorAnnouncement(undefined);
 
     const requestBody: PasswordRecoveryRequest = {
       email: trimmedEmail,
@@ -113,6 +118,9 @@ export function RecoverAccessForm() {
 
         const hasMappedFieldErrors = Object.keys(mappedFieldErrors).length > 0;
         setFieldErrors(mappedFieldErrors);
+        setServerFieldErrorAnnouncement(
+          hasMappedFieldErrors ? "Revisa el campo señalado en el formulario (1 error)." : undefined,
+        );
         setSubmitAlert(
           hasMappedFieldErrors
             ? null
@@ -161,7 +169,11 @@ export function RecoverAccessForm() {
         />
       ) : null}
 
-      <FormErrorSummary ref={summaryRef} errors={errorItems} />
+      <FormErrorSummary
+        ref={summaryRef}
+        errors={errorItems}
+        liveStatusMessage={serverFieldErrorAnnouncement}
+      />
 
       <TextField
         id={EMAIL_FIELD_ID}

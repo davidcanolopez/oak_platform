@@ -203,6 +203,8 @@ export function TextField({
       disabled={disabled}
       readOnly={readOnly}
       spellCheck={type === "password" ? false : undefined}
+      autoCapitalize={type === "password" ? "none" : undefined}
+      autoCorrect={type === "password" ? "off" : undefined}
       aria-required={required || undefined}
       aria-invalid={error ? true : undefined}
       aria-busy={verifying ? true : undefined}
@@ -679,6 +681,7 @@ export interface FormErrorItem {
 export interface FormErrorSummaryProps {
   errors: readonly FormErrorItem[];
   title?: string;
+  liveStatusMessage?: string;
   className?: string;
   ref?: Ref<HTMLDivElement>;
 }
@@ -686,7 +689,13 @@ export interface FormErrorSummaryProps {
 /**
  * Post-submit error summary region linking directly to invalid inputs without unexpected focus jumps while typing.
  */
-export function FormErrorSummary({ errors, title, className, ref }: FormErrorSummaryProps) {
+export function FormErrorSummary({
+  errors,
+  title,
+  liveStatusMessage,
+  className,
+  ref,
+}: FormErrorSummaryProps) {
   const headingId = useId();
   if (errors.length === 0) {
     return null;
@@ -710,6 +719,11 @@ export function FormErrorSummary({ errors, title, className, ref }: FormErrorSum
         .filter(Boolean)
         .join(" ")}
     >
+      {liveStatusMessage ? (
+        <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+          {liveStatusMessage}
+        </p>
+      ) : null}
       <div className="flex items-start gap-2.5">
         <OakIcon name="status-danger" size={20} className="mt-0.5" />
         <div className="flex flex-col gap-2">

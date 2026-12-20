@@ -987,6 +987,7 @@ describe("P2-007 OAK UI Primitives & Accessibility Contract", () => {
         <FormErrorSummary
           ref={summaryRef}
           errors={[{ fieldId: "pwd-uncontrolled", label: "Clave", message: "Obligatoria." }]}
+          liveStatusMessage="Revisa el campo señalado en el formulario (1 error)."
         />
         <TextField id="pwd-plain" type="password" label="Clave sin toggle" />
         <TextField
@@ -1016,6 +1017,11 @@ describe("P2-007 OAK UI Primitives & Accessibility Contract", () => {
 
     summaryRef.current?.focus();
     expect(document.activeElement).toBe(summaryRef.current);
+    const liveStatus = screen.getByRole("status");
+    expect(liveStatus).toHaveAttribute("aria-live", "polite");
+    expect(liveStatus).toHaveAttribute("aria-atomic", "true");
+    expect(liveStatus).toHaveClass("sr-only");
+    expect(liveStatus).toHaveTextContent("Revisa el campo señalado en el formulario (1 error).");
 
     expect(screen.getByLabelText("Clave sin toggle")).toHaveAttribute("type", "password");
     const toggles = screen.getAllByRole("button", { name: "Mostrar contraseña" });
@@ -1024,6 +1030,9 @@ describe("P2-007 OAK UI Primitives & Accessibility Contract", () => {
     const uncontrolledInput = screen.getByLabelText("Clave libre");
     const uncontrolledToggle = toggles[0]!;
     expect(uncontrolledInput).toHaveAttribute("type", "password");
+    expect(uncontrolledInput).toHaveAttribute("spellcheck", "false");
+    expect(uncontrolledInput).toHaveAttribute("autocapitalize", "none");
+    expect(uncontrolledInput).toHaveAttribute("autocorrect", "off");
     expect(uncontrolledToggle).toHaveAttribute("aria-controls", "pwd-uncontrolled");
     expect(uncontrolledToggle).toHaveAttribute("aria-pressed", "false");
     expect(uncontrolledToggle).toHaveAttribute("type", "button");

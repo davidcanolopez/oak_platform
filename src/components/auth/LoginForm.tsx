@@ -52,6 +52,9 @@ export function LoginForm({ returnTo, initialNotice, onNavigate }: LoginFormProp
   const [submitAlert, setSubmitAlert] = useState<AuthNotice | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitErrorFocusCount, setSubmitErrorFocusCount] = useState(0);
+  const [serverFieldErrorAnnouncement, setServerFieldErrorAnnouncement] = useState<
+    string | undefined
+  >(undefined);
   const submittingRef = useRef(false);
   const summaryRef = useRef<HTMLDivElement>(null);
   const shouldFocusSummaryRef = useRef(false);
@@ -95,6 +98,7 @@ export function LoginForm({ returnTo, initialNotice, onNavigate }: LoginFormProp
     if (nextErrors.email || nextErrors.password) {
       setFieldErrors(nextErrors);
       setSubmitAlert(null);
+      setServerFieldErrorAnnouncement(undefined);
       shouldFocusSummaryRef.current = true;
       setSubmitErrorFocusCount((prev) => prev + 1);
       return;
@@ -104,6 +108,7 @@ export function LoginForm({ returnTo, initialNotice, onNavigate }: LoginFormProp
     setIsSubmitting(true);
     setFieldErrors({});
     setSubmitAlert(null);
+    setServerFieldErrorAnnouncement(undefined);
 
     const requestBody: LoginPasswordRequest = {
       email: trimmedEmail,
@@ -147,8 +152,16 @@ export function LoginForm({ returnTo, initialNotice, onNavigate }: LoginFormProp
           }
         }
 
-        const hasMappedFieldErrors = Object.keys(mappedFieldErrors).length > 0;
+        const mappedFieldCount = Object.keys(mappedFieldErrors).length;
+        const hasMappedFieldErrors = mappedFieldCount > 0;
         setFieldErrors(mappedFieldErrors);
+        setServerFieldErrorAnnouncement(
+          hasMappedFieldErrors
+            ? mappedFieldCount === 1
+              ? "Revisa el campo señalado en el formulario (1 error)."
+              : `Revisa los campos señalados en el formulario (${String(mappedFieldCount)} errores).`
+            : undefined,
+        );
         setSubmitAlert(
           hasMappedFieldErrors
             ? null
@@ -217,7 +230,11 @@ export function LoginForm({ returnTo, initialNotice, onNavigate }: LoginFormProp
         />
       ) : null}
 
-      <FormErrorSummary ref={summaryRef} errors={errorItems} />
+      <FormErrorSummary
+        ref={summaryRef}
+        errors={errorItems}
+        liveStatusMessage={serverFieldErrorAnnouncement}
+      />
 
       <TextField
         id={EMAIL_FIELD_ID}

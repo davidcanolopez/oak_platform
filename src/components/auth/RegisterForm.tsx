@@ -52,6 +52,9 @@ export function RegisterForm({ returnTo, initialNotice }: RegisterFormProps) {
   const [submitAlert, setSubmitAlert] = useState<AuthNotice | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitErrorFocusCount, setSubmitErrorFocusCount] = useState(0);
+  const [serverFieldErrorAnnouncement, setServerFieldErrorAnnouncement] = useState<
+    string | undefined
+  >(undefined);
   const submittingRef = useRef(false);
   const summaryRef = useRef<HTMLDivElement>(null);
   const shouldFocusSummaryRef = useRef(false);
@@ -109,6 +112,7 @@ export function RegisterForm({ returnTo, initialNotice }: RegisterFormProps) {
     if (nextErrors.email || nextErrors.password || nextErrors.acceptPrivacyPolicy) {
       setFieldErrors(nextErrors);
       setSubmitAlert(null);
+      setServerFieldErrorAnnouncement(undefined);
       shouldFocusSummaryRef.current = true;
       setSubmitErrorFocusCount((prev) => prev + 1);
       return;
@@ -118,6 +122,7 @@ export function RegisterForm({ returnTo, initialNotice }: RegisterFormProps) {
     setIsSubmitting(true);
     setFieldErrors({});
     setSubmitAlert(null);
+    setServerFieldErrorAnnouncement(undefined);
 
     const requestBody: RegisterAthleteRequest = {
       email: trimmedEmail,
@@ -166,8 +171,16 @@ export function RegisterForm({ returnTo, initialNotice }: RegisterFormProps) {
           }
         }
 
-        const hasMappedFieldErrors = Object.keys(mappedFieldErrors).length > 0;
+        const mappedFieldCount = Object.keys(mappedFieldErrors).length;
+        const hasMappedFieldErrors = mappedFieldCount > 0;
         setFieldErrors(mappedFieldErrors);
+        setServerFieldErrorAnnouncement(
+          hasMappedFieldErrors
+            ? mappedFieldCount === 1
+              ? "Revisa el campo señalado en el formulario (1 error)."
+              : `Revisa los campos señalados en el formulario (${String(mappedFieldCount)} errores).`
+            : undefined,
+        );
         setSubmitAlert(
           hasMappedFieldErrors
             ? null
@@ -228,7 +241,11 @@ export function RegisterForm({ returnTo, initialNotice }: RegisterFormProps) {
         />
       ) : null}
 
-      <FormErrorSummary ref={summaryRef} errors={errorItems} />
+      <FormErrorSummary
+        ref={summaryRef}
+        errors={errorItems}
+        liveStatusMessage={serverFieldErrorAnnouncement}
+      />
 
       <TextField
         id={EMAIL_FIELD_ID}

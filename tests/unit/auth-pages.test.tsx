@@ -207,6 +207,7 @@ describe("P2-008 Auth pages & accessible forms", () => {
 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
     const summary = screen.getByRole("region", { name: /3 campos por revisar/i });
     expect(summary).toHaveAttribute("tabindex", "-1");
     expect(document.activeElement).toBe(summary);
@@ -261,6 +262,9 @@ describe("P2-008 Auth pages & accessible forms", () => {
     const loginToggle = screen.getByRole("button", { name: "Mostrar contraseña" });
     expect(loginPassword).toHaveAttribute("type", "password");
     expect(loginPassword).toHaveAttribute("autocomplete", "current-password");
+    expect(loginPassword).toHaveAttribute("spellcheck", "false");
+    expect(loginPassword).toHaveAttribute("autocapitalize", "none");
+    expect(loginPassword).toHaveAttribute("autocorrect", "off");
     expect(loginToggle).toHaveAttribute("type", "button");
     expect(loginToggle).toHaveAttribute("aria-pressed", "false");
     expect(loginToggle).toHaveAttribute("aria-controls", "login-password");
@@ -425,6 +429,17 @@ describe("P2-008 Auth pages & accessible forms", () => {
           {
             code: "VALIDATION_ERROR",
             httpStatus: 422,
+            userMessageEs: "Revisa el correo indicado.",
+            fieldErrors: [{ field: "email", userMessageEs: "Correo no admitido." }],
+          },
+          422,
+        ),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {
+            code: "VALIDATION_ERROR",
+            httpStatus: 422,
             userMessageEs: "Error general de validación en el servidor.",
             fieldErrors: [{ field: "returnTo", userMessageEs: "Destino no permitido." }],
           },
@@ -444,6 +459,7 @@ describe("P2-008 Auth pages & accessible forms", () => {
     await user.click(submitBtn);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(document.activeElement).toBe(
       screen.getByRole("region", { name: /2 campos por revisar/i }),
     );
@@ -471,6 +487,21 @@ describe("P2-008 Auth pages & accessible forms", () => {
     expect(screen.getByText("Contraseña rechazada por servidor.")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByRole("region", { name: /2 campos por revisar/i })).toBeInTheDocument();
+    const loginPluralStatus = screen.getByRole("status");
+    expect(loginPluralStatus).toHaveAttribute("aria-live", "polite");
+    expect(loginPluralStatus).toHaveAttribute("aria-atomic", "true");
+    expect(loginPluralStatus).toHaveClass("sr-only");
+    expect(loginPluralStatus).toHaveTextContent(
+      "Revisa los campos señalados en el formulario (2 errores).",
+    );
+    expect(document.activeElement).toBe(submitBtn);
+
+    await user.click(submitBtn);
+    expect(await screen.findByText("Correo no admitido.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Revisa el campo señalado en el formulario (1 error).",
+    );
     expect(document.activeElement).toBe(submitBtn);
 
     await user.click(submitBtn);
@@ -518,6 +549,17 @@ describe("P2-008 Auth pages & accessible forms", () => {
               { field: "password", userMessageEs: "Clave inválida servidor." },
               { field: "acceptPrivacyPolicy", userMessageEs: "Consentimiento obligatorio." },
             ],
+          },
+          422,
+        ),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {
+            code: "VALIDATION_ERROR",
+            httpStatus: 422,
+            userMessageEs: "Revisa el campo.",
+            fieldErrors: [{ field: "email", userMessageEs: "Email no admitido." }],
           },
           422,
         ),
@@ -582,6 +624,21 @@ describe("P2-008 Auth pages & accessible forms", () => {
     expect(screen.getByText("Consentimiento obligatorio.")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByRole("region", { name: /3 campos por revisar/i })).toBeInTheDocument();
+    const regPluralStatus = screen.getByRole("status");
+    expect(regPluralStatus).toHaveAttribute("aria-live", "polite");
+    expect(regPluralStatus).toHaveAttribute("aria-atomic", "true");
+    expect(regPluralStatus).toHaveClass("sr-only");
+    expect(regPluralStatus).toHaveTextContent(
+      "Revisa los campos señalados en el formulario (3 errores).",
+    );
+    expect(document.activeElement).toBe(submitBtn);
+
+    await user.click(submitBtn);
+    expect(await screen.findByText("Email no admitido.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Revisa el campo señalado en el formulario (1 error).",
+    );
     expect(document.activeElement).toBe(submitBtn);
 
     await user.click(submitBtn);
@@ -630,6 +687,7 @@ describe("P2-008 Auth pages & accessible forms", () => {
     await user.click(submitBtn);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(document.activeElement).toBe(
       screen.getByRole("region", { name: /1 campo por revisar/i }),
     );
@@ -656,6 +714,11 @@ describe("P2-008 Auth pages & accessible forms", () => {
     expect(await screen.findByText("Formato rechazado.")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByRole("region", { name: /1 campo por revisar/i })).toBeInTheDocument();
+    const recoverStatus = screen.getByRole("status");
+    expect(recoverStatus).toHaveAttribute("aria-live", "polite");
+    expect(recoverStatus).toHaveAttribute("aria-atomic", "true");
+    expect(recoverStatus).toHaveClass("sr-only");
+    expect(recoverStatus).toHaveTextContent("Revisa el campo señalado en el formulario (1 error).");
     expect(document.activeElement).toBe(submitBtn);
 
     await user.click(submitBtn);
