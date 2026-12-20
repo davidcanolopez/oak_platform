@@ -27,7 +27,9 @@ test.describe("Foundation Auth E2E (@p0)", () => {
     expect(homeRes?.status()).toBe(200);
     await expect(page.locator("html")).toHaveAttribute("lang", "es");
     await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("Base técnica inicial");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(
+      "Your next challenge starts here.",
+    );
     await expect(page.getByRole("main")).toHaveAttribute("id", "contenido-principal");
   });
 
