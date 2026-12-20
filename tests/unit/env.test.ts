@@ -1,6 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getServerEnv, isLiveStripeKey, isReservedPreProdEmail, parseEnv } from "@/shared/env";
 import { getPublicEnv, parsePublicEnv } from "@/shared/public-env";
+import {
+  isDirectCliRun,
+  loadRawEnv,
+  main as runEnvCheckMain,
+  parseCliArgs,
+  parseDotEnvContent,
+  resolveEnvFilePath,
+  runCli as runEnvCheckCli,
+} from "../../scripts/ops/env-check";
 
 const baseLocalEnv = {
   APP_ENV: "local",
@@ -407,5 +416,126 @@ describe("public-env strict client boundary", () => {
         NEXT_PUBLIC_SUPABASE_ANON_KEY: "synthetic-service-role-secret",
       }),
     ).toThrow(/FATAL/);
+  });
+});
+
+describe("env-check CLI argument parsing (Node 24 --file support)", () => {
+  it("parses --target and --file / --env-file in both equals and separated forms", () => {
+    expect(parseCliArgs(["--target=staging"])).toEqual({
+      target: "staging",
+      envFile: null,
+    });
+    expect(parseCliArgs(["--target", "test", "--file=.env.test.example"])).toEqual({
+      target: "test",
+      envFile: ".env.test.example",
+    });
+    expect(parseCliArgs(["--target=local", "--file", ".env.local.example"])).toEqual({
+      target: "local",
+      envFile: ".env.local.example",
+    });
+    expect(parseCliArgs(["", "--target=test", "--env-file=.env.test.example"])).toEqual({
+      target: "test",
+      envFile: ".env.test.example",
+    });
+    expect(parseCliArgs(["--target=local", "--env-file", ".env.local.example"])).toEqual({
+      target: "local",
+      envFile: ".env.local.example",
+    });
+  });
+
+  it("fails closed on missing, empty, duplicate, conflicting or unknown CLI flags", () => {
+    expect(() => parseCliArgs([])).toThrow(/--target/);
+    expect(() => parseCliArgs(["--target=invalid"])).toThrow(/--target/);
+    expect(() => parseCliArgs(["--target"])).toThrow(/Missing value after --target/);
+    expect(() => parseCliArgs(["--target=test", "--file"])).toThrow(/Missing value after --file/);
+    expect(() => parseCliArgs(["--target=test", "--env-file"])).toThrow(
+      /Missing value after --env-file/,
+    );
+    expect(() => parseCliArgs(["--target=test", "--file="])).toThrow(
+      /--file path must be non-empty/,
+    );
+    expect(() => parseCliArgs(["--target=test", "--env-file=   "])).toThrow(
+      /--env-file path must be non-empty/,
+    );
+    expect(() =>
+      parseCliArgs(["--target=test", "--file=.env.test.example", "--env-file=.env.local.example"]),
+    ).toThrow(/Specify only one of --file or --env-file/);
+    expect(() =>
+      parseCliArgs([
+        "--target=test",
+        "--env-file=.env.test.example",
+        "--file",
+        ".env.test.example",
+      ]),
+    ).toThrow(/Specify only one of --file or --env-file/);
+    expect(() => parseCliArgs(["--target=test", "--unknown=1"])).toThrow(/Invalid argument/);
+  });
+
+  it("validates path confinement, dotenv parsing, entrypoint guard and main() execution", () => {
+    expect(resolveEnvFilePath(".env.test.example")).toContain(".env.test.example");
+    expect(() => resolveEnvFilePath("../outside.env")).toThrow(/outside repository root/);
+
+    expect(
+      parseDotEnvContent(
+        [
+          "# comment line",
+          "",
+          'export APP_ENV="test"',
+          "SINGLE_QUOTED='value-one'",
+          "UNQUOTED=value-two",
+        ].join("\n"),
+      ),
+    ).toEqual({
+      APP_ENV: "test",
+      SINGLE_QUOTED: "value-one",
+      UNQUOTED: "value-two",
+    });
+    expect(() => parseDotEnvContent("BROKEN_LINE")).toThrow(/Malformed line/);
+    expect(() => parseDotEnvContent("bad-key=value")).toThrow(/Invalid environment variable name/);
+
+    expect(loadRawEnv(null)).toBe(process.env);
+    expect(() => loadRawEnv(".env.missing-fixture")).toThrow(/Environment file not found/);
+
+    expect(isDirectCliRun("")).toBe(false);
+    expect(isDirectCliRun("tests/unit/env.test.ts")).toBe(false);
+    expect(isDirectCliRun("scripts/ops/env-check.ts")).toBe(true);
+
+    const writeSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    try {
+      runEnvCheckMain(["--target=test", "--file=.env.test.example"]);
+      expect(writeSpy).toHaveBeenCalledWith(
+        expect.stringContaining("[ENV_CHECK] PASS target=test"),
+      );
+
+      runEnvCheckMain(["--target=local", "--file", ".env.local.example"]);
+      expect(writeSpy).toHaveBeenCalledWith(
+        expect.stringContaining("[ENV_CHECK] PASS target=local"),
+      );
+    } finally {
+      writeSpy.mockRestore();
+    }
+
+    expect(() => runEnvCheckMain(["--target=staging", "--file=.env.test.example"])).toThrow(
+      /mismatched APP_ENV/,
+    );
+    vi.stubEnv("APP_ENV", "");
+    expect(() => runEnvCheckMain(["--target=staging"])).toThrow(/missing APP_ENV/);
+
+    const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const exitSpy = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
+    try {
+      runEnvCheckCli(["--target=test", "--file=.env.test.example"]);
+      expect(stdoutSpy).toHaveBeenCalledWith(
+        expect.stringContaining("[ENV_CHECK] PASS target=test"),
+      );
+      runEnvCheckCli(["--target=invalid"]);
+      expect(stderrSpy).toHaveBeenCalledWith(expect.stringContaining("[ENV_CHECK] FAIL"));
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    } finally {
+      stdoutSpy.mockRestore();
+      stderrSpy.mockRestore();
+      exitSpy.mockRestore();
+    }
   });
 });

@@ -70,14 +70,14 @@
 
 ### 4.1 Validador CLI `scripts/ops/env-check.ts`
 
-El script [`scripts/ops/env-check.ts`](../../scripts/ops/env-check.ts) ejecuta `parseEnv()` y `parsePublicEnv()` sin imprimir jamás valores de variables o secretos:
+El script [`scripts/ops/env-check.ts`](../../scripts/ops/env-check.ts) ejecuta `parseEnv()` y `parsePublicEnv()` sin imprimir jamás valores de variables o secretos. En Node 24 se recomienda `--file=<path>` (o `--file <path>`) porque el binario CLI de Node 24 intercepta `--env-file` cuando se invoca directamente vía `node`/`npm`; `--env-file=<path>` / `--env-file <path>` se mantiene como alias compatible cuando los argumentos llegan al script (por ejemplo, a través de `tsx`). No se permite combinar `--file` y `--env-file` en la misma invocación.
 
 ```bash
-# Validar entorno local desde plantilla sintética
-corepack pnpm exec tsx scripts/ops/env-check.ts --target=local --env-file=.env.local.example
+# Validar entorno local desde plantilla sintética (recomendado en Node 24)
+corepack pnpm exec tsx scripts/ops/env-check.ts --target=local --file=.env.local.example
 
-# Validar entorno test desde plantilla sintética
-corepack pnpm exec tsx scripts/ops/env-check.ts --target=test --env-file=.env.test.example
+# Validar entorno test desde plantilla sintética (forma separada o con =)
+corepack pnpm exec tsx scripts/ops/env-check.ts --target=test --file .env.test.example
 
 # Validar variables inyectadas en entorno de ejecución (CI / Vercel / shell)
 corepack pnpm exec tsx scripts/ops/env-check.ts --target=staging
@@ -86,14 +86,16 @@ corepack pnpm exec tsx scripts/ops/env-check.ts --target=staging
 El script devuelve `exit 0` exclusivamente cuando:
 
 1. `--target` pertenece a `local | test | preview | staging | production`.
-2. `APP_ENV` existe y coincide exactamente con `--target`.
-3. `parseEnv()` supera todas las reglas del entorno objetivo.
-4. `parsePublicEnv()` confirma la ausencia de claves `NEXT_PUBLIC_*` no autorizadas, claves Stripe live y secretos de servidor.
+2. Si se indica ruta de archivo, se usa una sola bandera (`--file` o `--env-file`), con ruta no vacía y confinada dentro de la raíz del repositorio.
+3. `APP_ENV` existe y coincide exactamente con `--target`.
+4. `parseEnv()` supera todas las reglas del entorno objetivo.
+5. `parsePublicEnv()` confirma la ausencia de claves `NEXT_PUBLIC_*` no autorizadas, claves Stripe live y secretos de servidor.
 
 ### 4.2 Alcance `SEC-CTRL-12` cubierto en `P2-001` vs tareas posteriores
 
 - **Cubierto en `P2-001`:** ampliación de [`src/shared/env.ts`](../../src/shared/env.ts) (`APP_ENV=test`, validación de dominio `OAK_EMAIL_FROM` en pre-producción, bloqueo `OAK_ALLOW_DEMO_SEED` en `production` y bloqueo `sk_live_`/`pk_live_`/`rk_live_`), separación estricta cliente en [`src/shared/public-env.ts`](../../src/shared/public-env.ts), validador CLI [`scripts/ops/env-check.ts`](../../scripts/ops/env-check.ts) y pruebas unitarias en [`tests/unit/env.test.ts`](../../tests/unit/env.test.ts).
-- **Pendiente en tareas posteriores:** confinamiento de `src/shared/infrastructure/db/admin-client.ts` (`P2-002`/`P2-006`), validación `Origin`/`Host` CSRF y `Cache-Control: no-store` en rutas dinámicas (`P2-004`/`P2-005`) y verificación integral de suite en `P2-010`.
+- **Cerrado en `P2-MNT-02`:** soporte CLI `--file=<path>` / `--file <path>` compatible con Node 24 en [`scripts/ops/env-check.ts`](../../scripts/ops/env-check.ts) (`P2-001-RG-P3-01`) y endurecimiento fail-closed CSRF de `assertSameOriginMutation` en entornos desplegados cuando faltan `Origin` y `Referer` o cuando `Sec-Fetch-Site` es distinto de `same-origin` (`P2-004 P2` / `SEC-CTRL-12`).
+- **Pendiente en tareas posteriores:** confinamiento de `src/shared/infrastructure/db/admin-client.ts` (`P2-002`/`P2-006`) y verificación integral de suite en `P2-010`.
 
 ---
 

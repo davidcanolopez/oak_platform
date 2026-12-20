@@ -234,10 +234,9 @@ export async function runMigrateFromPrevious(
   const migrations = listMigrationFiles();
 
   const report = await withEphemeralPg(async (handle) => {
+    await handle.execSql(baselineSql);
     if (migrations.length > 1) {
       await applyMigrations(handle, { maxCount: migrations.length - 1 });
-    } else {
-      await handle.execSql(baselineSql);
     }
 
     const markerResult = await handle.executor.query<{ count: string }>(
