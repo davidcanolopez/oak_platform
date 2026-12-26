@@ -14,7 +14,10 @@ const DISCIPLINE_OPTIONS = [
  */
 export function HomeSearchForm() {
   return (
-    <div className="flex flex-col gap-4 rounded-[var(--oak-radius-lg)] border-2 border-[var(--oak-border-control-default)] bg-[var(--oak-surface-raised)] p-4 text-[var(--oak-text-primary)] shadow-[var(--oak-elevation-sm)] sm:p-5">
+    <div
+      data-oak-surface="light"
+      className="flex flex-col gap-4 rounded-[var(--oak-radius-lg)] border-2 border-[var(--oak-border-control-default)] bg-[var(--oak-surface-raised)] p-4 text-[var(--oak-text-primary)] shadow-[var(--oak-elevation-sm)] sm:p-5"
+    >
       <form
         role="search"
         action="/explorar"

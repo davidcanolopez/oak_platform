@@ -67,7 +67,7 @@ export function PaginationNav({ page, totalPages, onPageChange, className }: Pag
                 className={[
                   "inline-flex min-h-[48px] min-w-[48px] items-center justify-center rounded-[var(--oak-radius-md)] border-2 px-3 text-[14px] font-semibold transition-colors duration-[var(--oak-motion-fast)]",
                   isCurrent
-                    ? "oak-on-dark border-[var(--oak-border-control-strong)] bg-[var(--oak-surface-brand)] text-[var(--oak-text-inverse)]"
+                    ? "border-[var(--oak-border-control-strong)] bg-[var(--oak-surface-brand)] text-[var(--oak-text-inverse)]"
                     : "border-[var(--oak-border-control-default)] bg-[var(--oak-surface-raised)] text-[var(--oak-text-brand)] hover:border-[var(--oak-border-control-strong)]",
                 ].join(" ")}
               >

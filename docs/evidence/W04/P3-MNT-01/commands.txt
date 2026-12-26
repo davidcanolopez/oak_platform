@@ -1,0 +1,59 @@
+# Comandos ejecutados y resultados verificables — P3-MNT-01
+# Rama: fix/p3-mnt-01-focus-contrast (base origin/master @ 3937e3af9d763f5b99a081b9a3e5c2cf4d476551)
+
+1) corepack pnpm install --frozen-lockfile --prefer-offline
+   Exit: 0 (Done in 59.2s using pnpm v10.34.9)
+
+2) corepack pnpm run lint
+   Exit: 0 — eslint . --max-warnings=0 (0 errors, 0 warnings)
+
+3) corepack pnpm run typecheck
+   Exit: 0 — tsc --noEmit exited 0 with zero type errors
+
+4) corepack pnpm run security:sast
+   Exit: 0 — [SAST] PASS (6/6) -> reports/security/sast-fail-closed.json
+   - eslint_security_sdl_zero_warnings: PASS (ESLint exit=0 files=174 errors=0 warnings=0)
+   - typescript_no_emit: PASS
+   - eslint_config_security_rules_present: PASS
+   - admin_client_bypass_confinement: PASS
+   - api_and_application_bypass_denied: PASS
+   - ui_layer_zero_db_supabase_or_storage: PASS
+
+5) corepack pnpm run security:secrets (pre-docs)
+   Exit: 0 — [SECRET_SCAN] PASS (files=493, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH)
+
+6) corepack pnpm exec prettier --write tests/unit/ui-focus-contrast.test.tsx
+   Exit: 0 — formateado tests/unit/ui-focus-contrast.test.tsx (190ms) tras primer format:check EXIT=1
+
+7) corepack pnpm run test:unit
+   Exit: 0 — Test Files 18 passed (18), Tests 208 passed (208), failures=0, errors=0
+
+8) corepack pnpm run test:coverage
+   Exit: 0 — Per-file diff (>= 90% L y B en todos los archivos src/*.tsx modificados):
+   - src/components/catalog/HomeSearchForm.tsx: L=100% (3/3) B=100% (0/0) F=100% (2/2) S=100% (3/3)
+   - src/components/ui/Button.tsx: L=100% (31/31) B=98.16% (107/109) F=100% (7/7) S=100% (31/31)
+   - src/components/ui/FilterChip.tsx: L=100% (9/9) B=94.73% (18/19) F=100% (6/6) S=100% (9/9)
+   - src/components/ui/ParticipantTable.tsx: L=94.28% (33/35) B=90.19% (46/51) F=92.85% (13/14) S=94.44% (34/36)
+   - src/app/globals.css: excluido de cobertura v8 (vitest.config.ts:38); validado en unit + Chromium vivo
+   - GLOBAL: L=98.54% (3854/3911) B=95% (3098/3261) F=99.04% (728/735) S=98.46% (3907/3968)
+
+9) corepack pnpm run build
+   Exit: 0 — Next.js 16.4.6 (Turbopack)
+
+10) corepack pnpm run test:a11y
+    Exit: 0 — [A11Y] PASS (tests=8 matrix=25/25 blockingCriticalSerious=0 engine=system-chrome) -> reports/a11y/axe-results.json
+
+11) corepack pnpm run test:e2e:critical
+    Exit: 0 — [E2E_CRITICAL] PASS (expected=14 unexpected=0 flaky=0 skipped=0 engine=system-chrome) -> reports/e2e/critical-results.json
+
+12) Script efímero por stdin (corepack pnpm exec tsx -) — estilos computados :focus-visible en Chromium (1200x800, system-chrome)
+    Exit: 0
+    - Live /: .oak-skip-link -> outline 3px solid #12372A, offset 2px, box-shadow #EADCC5 0 0 0 7px (9.68:1 vs halo / 8.97:1 vs #E3D4BB)
+    - Live /: HomeHeader (7 enlaces) -> outline 3px solid #B7F34A (9.92:1 vs #12372A)
+    - Live /: #home-search-q, #home-search-disciplina, "Buscar retos", "Trail", "Running", "Ver todos los retos" -> outline 3px solid #12372A (9.68:1 vs #EADCC5)
+    - Live /entrar: .oak-skip-link -> outline 3px solid #12372A, offset 2px, box-shadow #EADCC5 0 0 0 7px (9.68:1 vs halo / 8.97:1 vs #E3D4BB)
+    - Harness CSS compilado: FavouriteToggleButton(pressed), FilterChip(selected), PaginationNav(isCurrent) -> outline 3px solid #12372A (9.68:1 vs #EADCC5)
+    - Harness CSS compilado: botón anidado dark->light->dark -> outline 3px solid #B7F34A (9.92:1 vs #12372A)
+    - Harness CSS compilado: .oak-skip-link sobre #08291F -> outline 3px solid #12372A + halo #EADCC5 (halo 11.54:1 vs #08291F, anillo 9.68:1 vs halo)
+
+13) Validación final pre-commit tras crear docs: format:check y security:secrets (ver salida final de commit/PR)
