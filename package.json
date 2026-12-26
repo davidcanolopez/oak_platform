@@ -57,7 +57,6 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",
-    "@cyclonedx/cdxgen": "12.9.2",
     "@electric-sql/pglite": "0.5.16",
     "@lhci/cli": "0.16.1",
     "@microsoft/eslint-plugin-sdl": "1.1.0",
@@ -97,8 +96,6 @@
   "type": "module",
   "pnpm": {
     "overrides": {
-      "@cyclonedx/cdxgen>body-parser": "2.4.0",
-      "@cyclonedx/cdxgen>tar": "8.1.2",
       "eslint>cross-spawn": "7.1.2"
     }
   }
