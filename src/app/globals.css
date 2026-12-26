@@ -43,12 +43,20 @@ h3,
   font-family: var(--oak-font-display);
 }
 
+:root,
+[data-oak-surface="light"] {
+  --oak-active-focus-ring: var(--oak-focus-on-light);
+}
+
+[data-oak-surface="dark"] {
+  --oak-active-focus-ring: var(--oak-focus-on-dark);
+}
+
 :focus-visible {
-  outline: var(--oak-focus-ring-width) solid var(--oak-focus-on-light);
+  outline: var(--oak-focus-ring-width) solid var(--oak-active-focus-ring);
   outline-offset: var(--oak-focus-ring-offset);
 }
 
-[data-oak-surface="dark"] :focus-visible,
 .oak-on-dark:focus-visible {
   outline: var(--oak-focus-ring-width) solid var(--oak-focus-on-dark);
   outline-offset: var(--oak-focus-ring-offset);
@@ -80,8 +88,10 @@ h3,
 .oak-skip-link:focus-visible {
   clip-path: none;
   overflow: visible;
-  outline: var(--oak-focus-ring-width) solid var(--oak-focus-on-dark);
+  outline: var(--oak-focus-ring-width) solid var(--oak-focus-on-light);
   outline-offset: var(--oak-focus-ring-offset);
+  box-shadow: 0 0 0 calc(var(--oak-focus-ring-offset) + var(--oak-focus-ring-width) + 2px)
+    var(--oak-surface-raised);
 }
 
 @keyframes oak-skeleton-pulse {

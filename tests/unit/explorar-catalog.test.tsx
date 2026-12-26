@@ -23,13 +23,19 @@ import {
   HomeFooter,
   HomeHeader,
   parseExplorarSearchParams,
+  toRawCatalogSearchInput,
   type ExplorarFiltersState,
 } from "@/components/catalog";
 import { validateSafeInternalReturnTo } from "@/modules/identity/domain/return-to";
-import type { PublicCatalogSearchResponse, PublicEventSummary } from "@/shared/contracts/catalog";
+import {
+  PublicCatalogSearchQuerySchema,
+  type PublicCatalogSearchResponse,
+  type PublicEventSummary,
+} from "@/shared/contracts/catalog";
 import { assertNoBannedMockData } from "../../data/fixtures/schema";
 
 const searchPublishedEventsMock = vi.fn();
+const listPublishedEventsMock = vi.fn();
 const routerPushMock = vi.fn();
 
 vi.mock("next/navigation", () => ({
@@ -40,13 +46,15 @@ vi.mock("@/modules/catalog", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/modules/catalog")>();
   return {
     ...actual,
-    createPgCatalogRepository: () => ({ listPublishedEvents: vi.fn() }),
+    createPgCatalogRepository: () => ({
+      listPublishedEvents: (...args: unknown[]) => listPublishedEventsMock(...args),
+    }),
     getDefaultCatalogRateLimiter: () => ({ check: vi.fn() }),
     searchPublishedEvents: (...args: unknown[]) => searchPublishedEventsMock(...args),
   };
 });
 
-import ExplorarPage, { dynamic, metadata } from "@/app/explorar/page";
+import ExplorarPage, { dynamic, loadExplorarCatalog, metadata } from "@/app/explorar/page";
 
 function makeFilters(overrides?: Partial<ExplorarFiltersState>): ExplorarFiltersState {
   return {
@@ -291,6 +299,60 @@ describe("catalog-format /explorar helpers", () => {
     );
     expect(buildExploreLoginHref(longQuery)).toBe("/entrar?returnTo=%2Fexplorar");
   });
+
+  it("maps PublicCatalogSearchQuery to raw input without nulls so schema re-validation succeeds (DEF-P3-009-01)", () => {
+    const emptyParsed = parseExplorarSearchParams({});
+    expect(PublicCatalogSearchQuerySchema.safeParse(emptyParsed.query).success).toBe(false);
+
+    const emptyRaw = toRawCatalogSearchInput(emptyParsed.query);
+    expect(emptyRaw).toEqual({
+      orden: "fecha_asc",
+      pagina: 1,
+      pageSize: 12,
+    });
+    expect(Object.values(emptyRaw).every((value) => value !== null)).toBe(true);
+    expect(PublicCatalogSearchQuerySchema.safeParse(emptyRaw).success).toBe(true);
+
+    const trailParsed = parseExplorarSearchParams({ disciplina: "trail" });
+    const trailRaw = toRawCatalogSearchInput(trailParsed.query);
+    expect(trailRaw).toEqual({
+      disciplina: "trail",
+      orden: "fecha_asc",
+      pagina: 1,
+      pageSize: 12,
+    });
+    expect(PublicCatalogSearchQuerySchema.safeParse(trailRaw).success).toBe(true);
+
+    const fullParsed = parseExplorarSearchParams({
+      q: "Sierra",
+      disciplina: "trail",
+      municipio: "Cercedilla",
+      fechaDesde: "2027-05-01",
+      fechaHasta: "2027-06-30",
+      distancia: "10k-25k",
+      distMinKm: "10",
+      distMaxKm: "25",
+      nivel: "MEDIO",
+      orden: "precio_asc",
+      pagina: "2",
+    });
+    const fullRaw = toRawCatalogSearchInput(fullParsed.query);
+    expect(fullRaw).toEqual({
+      q: "Sierra",
+      disciplina: "trail",
+      municipio: "cercedilla",
+      fechaDesde: "2027-05-01",
+      fechaHasta: "2027-06-30",
+      distancia: "10k-25k",
+      distMinKm: 10,
+      distMaxKm: 25,
+      nivel: "MEDIO",
+      orden: "precio_asc",
+      pagina: 2,
+      pageSize: 12,
+    });
+    expect(PublicCatalogSearchQuerySchema.safeParse(fullRaw).success).toBe(true);
+  });
 });
 
 describe("/explorar UI components", () => {
@@ -488,11 +550,105 @@ describe("/explorar UI components", () => {
 describe("ExplorarPage (/explorar SSR)", () => {
   beforeEach(() => {
     searchPublishedEventsMock.mockReset();
+    listPublishedEventsMock.mockReset();
     routerPushMock.mockReset();
   });
 
   afterEach(() => {
     cleanup();
+  });
+
+  it("loads catalog via the real searchPublishedEvents without double-parse null failures (DEF-P3-009-01)", async () => {
+    const { searchPublishedEvents: realSearchPublishedEvents } =
+      await vi.importActual<typeof import("@/modules/catalog")>("@/modules/catalog");
+    searchPublishedEventsMock.mockImplementation((rawQuery, deps) =>
+      realSearchPublishedEvents(rawQuery, deps as Parameters<typeof realSearchPublishedEvents>[1]),
+    );
+    listPublishedEventsMock.mockResolvedValue({
+      items: [makeEvent()],
+      totalItems: 1,
+    });
+
+    const emptyResult = await loadExplorarCatalog(parseExplorarSearchParams({}).query);
+    expect(emptyResult.status).toBe("ready");
+    expect(emptyResult.items).toHaveLength(1);
+    expect(listPublishedEventsMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        filters: {
+          q: null,
+          disciplina: null,
+          municipio: null,
+          fechaDesde: null,
+          fechaHasta: null,
+          distancia: null,
+          distMinKm: null,
+          distMaxKm: null,
+          nivel: null,
+        },
+        sort: "fecha_asc",
+        limit: 12,
+        offset: 0,
+      }),
+    );
+
+    const trailResult = await loadExplorarCatalog(
+      parseExplorarSearchParams({ disciplina: "trail" }).query,
+    );
+    expect(trailResult.status).toBe("ready");
+    expect(trailResult.items).toHaveLength(1);
+    expect(listPublishedEventsMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        filters: {
+          q: null,
+          disciplina: "trail",
+          municipio: null,
+          fechaDesde: null,
+          fechaHasta: null,
+          distancia: null,
+          distMinKm: null,
+          distMaxKm: null,
+          nivel: null,
+        },
+        sort: "fecha_asc",
+        limit: 12,
+        offset: 0,
+      }),
+    );
+
+    const fullResult = await loadExplorarCatalog(
+      parseExplorarSearchParams({
+        q: "Sierra",
+        disciplina: "trail",
+        municipio: "Cercedilla",
+        fechaDesde: "2027-05-01",
+        fechaHasta: "2027-06-30",
+        distancia: "10k-25k",
+        distMinKm: "10",
+        distMaxKm: "25",
+        nivel: "MEDIO",
+        orden: "precio_asc",
+        pagina: "2",
+      }).query,
+    );
+    expect(fullResult.status).toBe("ready");
+    expect(listPublishedEventsMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        filters: {
+          q: "Sierra",
+          disciplina: "trail",
+          municipio: "cercedilla",
+          fechaDesde: "2027-05-01",
+          fechaHasta: "2027-06-30",
+          distancia: "10k-25k",
+          distMinKm: 10,
+          distMaxKm: 25,
+          nivel: "MEDIO",
+        },
+        sort: "precio_asc",
+        limit: 12,
+        offset: 12,
+      }),
+    );
   });
 
   it("exports force-dynamic and Spanish metadata", () => {
@@ -534,6 +690,8 @@ describe("ExplorarPage (/explorar SSR)", () => {
         clientIp: "ssr-explorar",
       }),
     );
+    const passedRawQuery = searchPublishedEventsMock.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(Object.values(passedRawQuery).every((value) => value !== null)).toBe(true);
 
     const h1s = screen.getAllByRole("heading", { level: 1 });
     expect(h1s).toHaveLength(1);

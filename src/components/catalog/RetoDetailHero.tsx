@@ -94,84 +94,78 @@ export function RetoDetailHero({ detail }: RetoDetailHeroProps) {
         </h1>
 
         <dl className="m-0 grid grid-cols-1 gap-4 border-t border-[var(--oak-border-divider-decorative)] pt-4 text-[15px] leading-[1.45] sm:grid-cols-2">
-          <div className="flex items-start gap-2.5">
-            <OakIcon
-              name="meta-calendar"
-              size={20}
-              className="mt-0.5 text-[var(--oak-text-brand)]"
-            />
-            <div className="min-w-0">
-              <dt className="text-[12px] font-semibold tracking-[0.06em] text-[var(--oak-text-secondary)] uppercase">
-                Inicio del reto
-              </dt>
-              <dd className="m-0 font-medium text-[var(--oak-text-primary)]">
-                {formatEventDateMadrid(detail.startsAtUtc)}
-              </dd>
-            </div>
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <dt className="flex items-center gap-2 text-[12px] font-semibold tracking-[0.06em] text-[var(--oak-text-secondary)] uppercase">
+              <OakIcon
+                name="meta-calendar"
+                size={16}
+                className="shrink-0 text-[var(--oak-text-brand)]"
+              />
+              <span>Inicio del reto</span>
+            </dt>
+            <dd className="m-0 font-medium text-[var(--oak-text-primary)]">
+              {formatEventDateMadrid(detail.startsAtUtc)}
+            </dd>
           </div>
 
-          <div className="flex items-start gap-2.5">
-            <OakIcon
-              name="meta-calendar"
-              size={20}
-              className="mt-0.5 text-[var(--oak-text-brand)]"
-            />
-            <div className="min-w-0">
-              <dt className="text-[12px] font-semibold tracking-[0.06em] text-[var(--oak-text-secondary)] uppercase">
-                Cierre de inscripciones
-              </dt>
-              <dd className="m-0 font-medium text-[var(--oak-text-primary)]">
-                {formatEventDateMadrid(detail.registrationClosesAtUtc)}
-              </dd>
-            </div>
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <dt className="flex items-center gap-2 text-[12px] font-semibold tracking-[0.06em] text-[var(--oak-text-secondary)] uppercase">
+              <OakIcon
+                name="meta-calendar"
+                size={16}
+                className="shrink-0 text-[var(--oak-text-brand)]"
+              />
+              <span>Cierre de inscripciones</span>
+            </dt>
+            <dd className="m-0 font-medium text-[var(--oak-text-primary)]">
+              {formatEventDateMadrid(detail.registrationClosesAtUtc)}
+            </dd>
           </div>
 
-          <div className="flex items-start gap-2.5">
-            <OakIcon
-              name="meta-location"
-              size={20}
-              className="mt-0.5 text-[var(--oak-text-brand)]"
-            />
-            <div className="min-w-0">
-              <dt className="text-[12px] font-semibold tracking-[0.06em] text-[var(--oak-text-secondary)] uppercase">
-                Ubicación
-              </dt>
-              <dd className="m-0 font-medium text-[var(--oak-text-primary)]">
-                {detail.municipality} · {detail.locationName}
-              </dd>
-              <dd className="m-0 text-[13px] text-[var(--oak-text-secondary)]">{detail.region}</dd>
-            </div>
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <dt className="flex items-center gap-2 text-[12px] font-semibold tracking-[0.06em] text-[var(--oak-text-secondary)] uppercase">
+              <OakIcon
+                name="meta-location"
+                size={16}
+                className="shrink-0 text-[var(--oak-text-brand)]"
+              />
+              <span>Ubicación</span>
+            </dt>
+            <dd className="m-0 font-medium text-[var(--oak-text-primary)]">
+              {detail.municipality} · {detail.locationName}
+            </dd>
+            <dd className="m-0 text-[13px] text-[var(--oak-text-secondary)]">{detail.region}</dd>
           </div>
 
-          <div className="flex items-start gap-2.5">
-            <OakIcon
-              name="pro-workspace"
-              size={20}
-              className="mt-0.5 text-[var(--oak-text-brand)]"
-            />
-            <div className="min-w-0">
-              <dt className="text-[12px] font-semibold tracking-[0.06em] text-[var(--oak-text-secondary)] uppercase">
-                Organización
-              </dt>
-              <dd className="m-0 font-medium text-[var(--oak-text-primary)]">
-                {detail.organization.displayName}
-              </dd>
-              <dd className="m-0 text-[13px] text-[var(--oak-text-secondary)]">
-                {detail.organization.municipality}
-              </dd>
-            </div>
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <dt className="flex items-center gap-2 text-[12px] font-semibold tracking-[0.06em] text-[var(--oak-text-secondary)] uppercase">
+              <OakIcon
+                name="pro-workspace"
+                size={16}
+                className="shrink-0 text-[var(--oak-text-brand)]"
+              />
+              <span>Organización</span>
+            </dt>
+            <dd className="m-0 font-medium text-[var(--oak-text-primary)]">
+              {detail.organization.displayName}
+            </dd>
+            <dd className="m-0 text-[13px] text-[var(--oak-text-secondary)]">
+              {detail.organization.municipality}
+            </dd>
           </div>
 
-          <div className="flex items-start gap-2.5 sm:col-span-2">
-            <OakIcon name="pro-comms" size={20} className="mt-0.5 text-[var(--oak-text-brand)]" />
-            <div className="min-w-0">
-              <dt className="text-[12px] font-semibold tracking-[0.06em] text-[var(--oak-text-secondary)] uppercase">
-                Correo de contacto público
-              </dt>
-              <dd className="m-0 font-medium break-all text-[var(--oak-text-primary)]">
-                {detail.publicContactEmail}
-              </dd>
-            </div>
+          <div className="flex min-w-0 flex-col gap-0.5 sm:col-span-2">
+            <dt className="flex items-center gap-2 text-[12px] font-semibold tracking-[0.06em] text-[var(--oak-text-secondary)] uppercase">
+              <OakIcon
+                name="pro-comms"
+                size={16}
+                className="shrink-0 text-[var(--oak-text-brand)]"
+              />
+              <span>Correo de contacto público</span>
+            </dt>
+            <dd className="m-0 font-medium break-all text-[var(--oak-text-primary)]">
+              {detail.publicContactEmail}
+            </dd>
           </div>
         </dl>
       </div>

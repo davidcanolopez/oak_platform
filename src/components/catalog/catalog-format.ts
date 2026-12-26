@@ -524,6 +524,42 @@ export function parseExplorarSearchParams(raw: ExplorarRawSearchParams): Explora
   };
 }
 
+export interface RawCatalogSearchInput {
+  readonly q?: string;
+  readonly disciplina?: Discipline;
+  readonly municipio?: string;
+  readonly fechaDesde?: string;
+  readonly fechaHasta?: string;
+  readonly distancia?: CatalogDistanceBucket;
+  readonly distMinKm?: number;
+  readonly distMaxKm?: number;
+  readonly nivel?: EventLevel;
+  readonly orden: CatalogSortOrder;
+  readonly pagina: number;
+  readonly pageSize: number;
+}
+
+/**
+ * Maps a parsed PublicCatalogSearchQuery back to a raw input omitting null optional filters,
+ * because PublicCatalogSearchQuerySchema accepts omitted/undefined keys instead of null.
+ */
+export function toRawCatalogSearchInput(query: PublicCatalogSearchQuery): RawCatalogSearchInput {
+  return {
+    ...(query.q !== null ? { q: query.q } : {}),
+    ...(query.disciplina !== null ? { disciplina: query.disciplina } : {}),
+    ...(query.municipio !== null ? { municipio: query.municipio } : {}),
+    ...(query.fechaDesde !== null ? { fechaDesde: query.fechaDesde } : {}),
+    ...(query.fechaHasta !== null ? { fechaHasta: query.fechaHasta } : {}),
+    ...(query.distancia !== null ? { distancia: query.distancia } : {}),
+    ...(query.distMinKm !== null ? { distMinKm: query.distMinKm } : {}),
+    ...(query.distMaxKm !== null ? { distMaxKm: query.distMaxKm } : {}),
+    ...(query.nivel !== null ? { nivel: query.nivel } : {}),
+    orden: query.orden,
+    pagina: query.pagina,
+    pageSize: query.pageSize,
+  };
+}
+
 export function buildExplorarSearchParams(
   filters: ExplorarFiltersState,
   pageOverride?: number,

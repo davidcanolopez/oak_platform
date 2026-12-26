@@ -1,0 +1,59 @@
+# Comandos ejecutados y salidas verificables — P3-MNT-03
+# Rama: fix/p3-mnt-03-sca-cdxgen (base origin/master @ 81c12a5b121cc3f0cba0c609a4ea19a95b44819b)
+# Entorno: Windows, Node v24.16.0, pnpm 10.34.9 via corepack
+
+1) Diagnóstico inicial en master @ 81c12a5b
+   - corepack pnpm audit --audit-level=high --json -> Exit: 1
+     metadata.vulnerabilities: {"info":0,"low":1,"moderate":15,"high":3,"critical":0}, totalDependencies: 1297
+     Advisories HIGH:
+       - 1253787 GHSA-wp8c-jm64-5g84 (CVE-2026-133245) parse5@7.3.0 (.>@cyclonedx/cdxgen>cheerio>parse5), patched >=8.1.1
+       - 1254456 GHSA-42h4-gpjh-8xhf (CVE-2026-145165) domutils@3.2.2 (.>@cyclonedx/cdxgen>cheerio>domutils), patched >=4.1.0 (incompatible con cheerio 1.2.0)
+       - 1254538 GHSA-67qx-9g9r-35qr (CVE-2026-145164) domutils@3.2.2 (.>@cyclonedx/cdxgen>cheerio>domutils), patched >=4.1.0
+   - corepack pnpm why parse5 -> parse5@7.3.0 (cheerio@1.2.0 -> @cyclonedx/cdxgen@12.9.2) y parse5@8.1.1 (jsdom@31.0.1)
+   - corepack pnpm why domutils -> domutils@3.2.2 (cheerio@1.2.0 -> @cyclonedx/cdxgen@12.9.2)
+   - corepack pnpm why cheerio -> cheerio@1.2.0 (@cyclonedx/cdxgen@12.9.2)
+   - corepack pnpm view @cyclonedx/cdxgen latest version dependencies -> 12.9.3 (mantiene cheerio: '1.2.0', tar: '7.5.22'); dist-tags: { alpha: '12.1.0-alpha.1', beta: '12.1.0-beta.2', latest: '12.9.3' }
+   - corepack pnpm view cheerio latest version dependencies -> 1.2.0 (parse5: '^7.3.0', domutils: '^3.2.2'); dist-tags: { latest: '1.2.0' }
+   - corepack pnpm view @cyclonedx/cyclonedx-npm latest version description engines -> 7.0.1 ("Create CycloneDX Software Bill of Materials (SBOM) from NPM projects.", engines: { npm: '>=9', node: '>=20.18.0' })
+   - corepack pnpm view @cyclonedx/cyclonedx-pnpm / @cyclonedx/cyclonedx-node / @cyclonedx/cdxgen-cli -> 404 Not Found
+   - git grep -n "cdxgen" -- tests/ scripts/ src/ .github/ docs/adr/ docs/qa/ -> solo package.json y refs documentales ADR-001/ADR-002 (0 usos runtime/scripts/CI)
+
+2) Remediación aplicada en package.json
+   - Eliminada devDependency "@cyclonedx/cdxgen": "12.9.2"
+   - Eliminados overrides huérfanos "@cyclonedx/cdxgen>body-parser": "2.4.0" y "@cyclonedx/cdxgen>tar": "8.1.2"
+   - Preservado "eslint>cross-spawn": "7.1.2", 13/13 dependencies runtime y todos los scripts (incl. security:sbom)
+
+3) corepack pnpm install --no-frozen-lockfile && corepack pnpm install --frozen-lockfile && corepack pnpm run security:sca
+   - --no-frozen-lockfile: Exit: 0 (Done in 1m 34.8s using pnpm v10.34.9; resolved 1188, added 976)
+   - --frozen-lockfile: Exit: 0 (Lockfile is up to date, resolution step is skipped, Already up to date, Done in 6.8s)
+   - security:sca: Exit: 0
+     [SCA] PASS (high=0, critical=0, moderate=5, low=1) -> reports/security/sca-audit.json
+     status: PASS, exitCode: 0, totalDeps: 1190
+
+4) Verificaciones de árbol, invariantes y stub fail-closed
+   - corepack pnpm why parse5 -> solo parse5@8.1.1 (jsdom@31.0.1); Found 1 version of parse5
+   - corepack pnpm why cross-spawn -> solo cross-spawn@7.1.2 (eslint@9.39.5); Found 1 version of cross-spawn
+   - corepack pnpm why body-parser -> solo body-parser@1.20.9 (express@4.22.3 -> @lhci/cli@0.16.1); Found 1 version of body-parser
+   - corepack pnpm why domutils / cheerio / tar -> sin coincidencias
+   - git grep -c "parse5@7.3.0\|domutils@3.2.2\|cheerio@1.2.0\|@cyclonedx/cdxgen\|tar@8.1.2\|body-parser@2.4.0" -- pnpm-lock.yaml -> Exit: 1 (0 coincidencias)
+   - git diff --stat pnpm-lock.yaml -> 1 file changed, 7 insertions(+), 951 deletions(-) (solo optional: true en fast-uri@3.1.9, json-schema-traverse@1.0.0, yaml@2.9.1)
+   - Validación package.json Node -> deps: 13 devDeps: 36 overrides: 1 floatingRanges: 0 []
+   - corepack pnpm audit --audit-level=low --json -> Exit: 1 (0 critical, 0 high, 5 moderate: minimatch 9.0.9/10.2.6 GHSA-g3hv-75wg-m249/GHSA-c859-jr93-m5j4 y glob 13.0.7 GHSA-qxr8-q827-836c; 1 low: minimatch 11.0.9 GHSA-3924-r96c-gp9w)
+   - corepack pnpm audit --prod --audit-level=high -> Exit: 0 (1 vulnerabilities found, Severity: 1 low)
+   - corepack pnpm run security:sbom -> Exit: 2 ([FAIL-CLOSED] SBOM (P7-005): FAIL_CLOSED_NOT_IMPLEMENTED -> reports/security/sbom.cdx.json)
+
+5) Reapertura de checks (QUALITY_GATES.md §8)
+   - corepack pnpm run lint -> Exit: 0 (eslint . --max-warnings=0)
+   - corepack pnpm run typecheck -> Exit: 0 (tsc --noEmit)
+   - corepack pnpm run test:contract -> Exit: 0 ([CONTRACT] PASS (11/11) -> reports/contract/fail-closed.json)
+   - corepack pnpm run security:sast -> Exit: 0 ([SAST] PASS (6/6), ESLint exit=0 files=173 errors=0 warnings=0)
+   - corepack pnpm run security:secrets (previo a docs) -> Exit: 0 ([SECRET_SCAN] PASS (files=496, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH))
+   - corepack pnpm run test:unit -> Exit: 0 (17 suites, tests="207" failures="0" errors="0" time="26.5376152")
+   - corepack pnpm run test:integration -> Exit: 0 (Test Files 6 passed (6), Tests 40 passed (40), Duration 48.49s, sin contención WASM)
+   - corepack pnpm run build -> Exit: 0 (Next.js 16.4.6 Turbopack; Compiled successfully in 17.9s; TypeScript 29.0s)
+   - corepack pnpm run test:a11y -> Exit: 0 (8 passed (32.0s), [A11Y] PASS (tests=8 matrix=25/25 blockingCriticalSerious=0 engine=system-chrome))
+   - corepack pnpm run test:e2e:critical -> Exit: 0 (14 passed (29.5s), [E2E_CRITICAL] PASS (expected=14 unexpected=0 flaky=0 skipped=0 engine=system-chrome))
+
+6) Revalidación documental pre-commit (format:check + Prettier docs + security:secrets) y CI remoto
+   - Ejecutados tras la creación de los 4 markdown de P3-MNT-03 (ver salida en handoff).
+   - Verificación remota gh pr checks <PR> --watch ejecutada post-push sin fusionar (4/4 checks reportados en handoff).
