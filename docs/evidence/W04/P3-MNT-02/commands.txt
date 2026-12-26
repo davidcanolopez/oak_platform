@@ -1,0 +1,55 @@
+# Comandos ejecutados y resultados verificables — P3-MNT-02
+# Rama: fix/p3-mnt-02-hotfix (base origin/master @ 3937e3af9d763f5b99a081b9a3e5c2cf4d476551)
+
+1) corepack pnpm install --frozen-lockfile
+   Exit: 0 (Done in 1m 25.1s using pnpm v10.34.9)
+
+2) Primera pasada de format:check + lint (detectó 1 warning security/detect-object-injection en tests/unit/reto-detail.test.tsx:339):
+   - format:check: Exit: 0 — "All matched files use Prettier code style!"
+   - lint: Exit: 1 — 1 warning `security/detect-object-injection` en `expectedLabels[index]` (corregido a `expectedLabels.at(index)`).
+
+3) corepack pnpm run format:check
+   Exit: 0 — "All matched files use Prettier code style!"
+
+4) corepack pnpm run lint
+   Exit: 0 — eslint . --max-warnings=0 (0 errors, 0 warnings)
+
+5) corepack pnpm run typecheck
+   Exit: 0 — tsc --noEmit exited 0 with zero type errors
+
+6) corepack pnpm run security:sast
+   Exit: 0 — [SAST] PASS (6/6) -> reports/security/sast-fail-closed.json
+   - eslint_security_sdl_zero_warnings: PASS (ESLint exit=0 files=173 errors=0 warnings=0)
+   - typescript_no_emit: PASS
+   - eslint_config_security_rules_present: PASS
+   - admin_client_bypass_confinement: PASS
+   - api_and_application_bypass_denied: PASS
+   - ui_layer_zero_db_supabase_or_storage: PASS
+
+7) corepack pnpm run security:secrets
+   Exit: 0 — [SECRET_SCAN] PASS (files=492, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH)
+
+8) corepack pnpm run test:unit
+   Exit: 0 — Test Files 17 passed (17), Tests 207 passed (207), failures=0, errors=0
+
+9) corepack pnpm run test:coverage
+   Exit: 0 — Per-file diff (>= 90% L y B en todos los archivos src/ modificados):
+   - src/app/explorar/page.tsx: L=100% (20/20) B=95.45% (21/22) F=100% (2/2) S=100% (20/20)
+   - src/components/catalog/catalog-format.ts: L=99.59% (246/247) B=97.83% (181/185) F=100% (41/41) S=99.6% (251/252)
+   - src/components/catalog/RetoDetailHero.tsx: L=100% (6/6) B=100% (4/4) F=100% (2/2) S=100% (6/6)
+   - DIFF TOTAL: L=99.63% (272/273) B=97.63% (206/211) F=100.00% (45/45) S=99.64% (277/278)
+   - GLOBAL: L=98.54% (3855/3912) B=95.02% (3116/3279) F=99.04% (729/736) S=98.46% (3908/3969)
+   - BELOW_90_COUNT=0
+
+10) corepack pnpm run build
+    Exit: 0 — Next.js 16.4.6 (Turbopack); rutas dinámicas: / , /explorar , /mis-retos/favoritos , /retos/[slug]
+
+11) corepack pnpm run test:a11y
+    - Ejecución 1 (frío, 4 workers): Exit: 1 — 7 passed, 1 timeout 30s en VP-04 (/recuperar-acceso) — [A11Y] FAIL (expected=7 unexpected=1 matrix=25/25 blocking=0)
+    - Ejecución 2: Exit: 0 — 8 passed (32.1s) — [A11Y] PASS (tests=8 matrix=25/25 blockingCriticalSerious=0 engine=system-chrome) -> reports/a11y/axe-results.json
+
+12) corepack pnpm run test:e2e:critical
+    Exit: 0 — 14 passed (38.0s) — [E2E_CRITICAL] PASS (expected=14 unexpected=0 flaky=0 skipped=0 engine=system-chrome) -> reports/e2e/critical-results.json
+
+13) Nota sobre commit final:
+    docs/agentic/packets/P3-MNT-02.md y docs/evidence/W04/P3-MNT-02/* son markdown; prettier --check . y security:secrets se revalidan antes del commit/push final.

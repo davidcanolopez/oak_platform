@@ -305,6 +305,44 @@ describe("RetoDetail components", () => {
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
   });
 
+  it("renders valid <dl> semantics with direct DIV groups containing only DT and DD (DEF-P3-009-02)", () => {
+    const { container } = render(<RetoDetailHero detail={makeDetail()} />);
+    const lists = container.querySelectorAll("dl");
+    expect(lists).toHaveLength(1);
+
+    const dl = lists[0]!;
+    expect(dl.querySelectorAll(":scope > svg")).toHaveLength(0);
+
+    const groups = Array.from(dl.children);
+    expect(groups).toHaveLength(5);
+
+    const expectedLabels = [
+      "Inicio del reto",
+      "Cierre de inscripciones",
+      "Ubicación",
+      "Organización",
+      "Correo de contacto público",
+    ] as const;
+
+    for (const [index, group] of groups.entries()) {
+      expect(group.tagName).toBe("DIV");
+      expect(group.querySelectorAll(":scope > svg")).toHaveLength(0);
+      expect(group.querySelectorAll(":scope > div")).toHaveLength(0);
+
+      const groupChildren = Array.from(group.children);
+      expect(groupChildren.every((el) => el.tagName === "DT" || el.tagName === "DD")).toBe(true);
+
+      const dts = group.querySelectorAll(":scope > dt");
+      const dds = group.querySelectorAll(":scope > dd");
+      const expectedLabel = expectedLabels.at(index);
+      expect(expectedLabel).toBeDefined();
+      expect(dts).toHaveLength(1);
+      expect(dds.length).toBeGreaterThanOrEqual(1);
+      expect(dts[0]).toHaveTextContent(expectedLabel ?? "");
+      expect(dts[0]?.querySelector("svg")).not.toBeNull();
+    }
+  });
+
   it("renders primary and gallery media respecting decorative alt semantics", () => {
     const detail = makeDetail({
       discipline: "running",

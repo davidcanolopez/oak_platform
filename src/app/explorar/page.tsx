@@ -14,6 +14,7 @@ import {
   HomeFooter,
   HomeHeader,
   parseExplorarSearchParams,
+  toRawCatalogSearchInput,
   type ExplorarRawSearchParams,
 } from "@/components/catalog";
 import {
@@ -75,7 +76,7 @@ export async function loadExplorarCatalog(
   actor: ActorContext = createAnonymousActorContext(),
 ): Promise<ExplorarCatalogLoadResult> {
   try {
-    const response = await searchPublishedEvents(query, {
+    const response = await searchPublishedEvents(toRawCatalogSearchInput(query), {
       actor,
       catalogRepository: createPgCatalogRepository(),
       rateLimiter: getDefaultCatalogRateLimiter(),
