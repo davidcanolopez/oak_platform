@@ -1,0 +1,52 @@
+# Comandos ejecutados y resultados verificados — P3-011
+# Rama: docs/p3-011-uat-discovery
+# Base exacta origin/master: 769477bf3e6a46f26ae658bc4d91db6fe6778975 (P3-009, PR #48)
+# Entorno: Windows, Node v24.16.0, pnpm 10.34.9
+
+## 1. Verificación de rama base
+$ git fetch origin master
+$ git rev-parse origin/master
+769477bf3e6a46f26ae658bc4d91db6fe6778975
+$ git checkout -b docs/p3-011-uat-discovery origin/master
+# -> Switched to a new branch 'docs/p3-011-uat-discovery' (769477b)
+EXIT=0
+
+## 2. Instalación con lockfile congelado (worktree limpio sin node_modules)
+$ corepack pnpm install --frozen-lockfile --prefer-offline
+Lockfile is up to date, resolution step is skipped
+Packages: +976
+Done in 54.5s using pnpm v10.34.9
+EXIT=0
+
+## 3. Formato (repo-wide)
+$ corepack pnpm run format:check
+Checking formatting...
+All matched files use Prettier code style!
+# Nota: .prettierignore excluye docs/agentic/** y docs/evidence/**;
+# los 5 archivos creados se validaron además con verificación directa UTF-8 sin BOM y LF.
+EXIT=0
+
+## 4. Lint (--max-warnings=0)
+$ corepack pnpm run lint
+# reports/static/eslint.json -> files=175 errors=0 warnings=0
+EXIT=0
+
+## 5. Escaneo de secretos (incluyendo los 5 archivos de P3-011)
+$ corepack pnpm run security:secrets
+[SECRET_SCAN] PASS (files=520, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH) -> reports/security/secret-scan.json
+# Nota: gitleaks se ejecuta obligatoriamente en CI Linux sobre la PR.
+EXIT=0
+
+## 6. Comprobación de higiene LF/sin BOM y enlaces/rutas citadas
+# Verificado con script Node sobre los 5 archivos creados en allowed_paths:
+# - BOM=0, CRLF=0, trailingLF=5/5
+# - Enlaces Markdown relativos verificados existentes: 35/35
+# - Rutas de repositorio citadas en backticks verificadas existentes: 91/91
+# - (Se excluyeron las referencias al nombre de rama git docs/p3-011-uat-discovery y patrones con comodines/llaves)
+EXIT=0
+
+## 7. Evidencia técnica previa referenciada (no re-ejecutada en P3-011 por ser tarea documental)
+# - P3-MNT-03 (69ac4ee0, PR #47): security:sca high=0 critical=0 moderate=5 low=1; test:contract 11/11; test:integration 6/6 suites / 40/40 PASS (PGlite).
+# - P3-MNT-01 (ea48e1e2, PR #45) y P3-010 (ec94ff04, PR #44): sonda viva Chromium foco WCAG 2.2 SC 1.4.11 >= 8.9692:1 (AUD-01..03 CLOSED); test:a11y 25/25 previo a P3-009.
+# - P3-009 (769477bf, PR #48, sobre ea48e1e2): test:a11y 30/30 (0 violaciones), test:e2e:critical 24/24 (retries=0), @p1 standalone 4/4, test:e2e:flake 3/3 (72/72, retries=0).
+# - Pendientes obligatorios en CI Linux / staging G6: firefox, webkit, gitleaks y PostgreSQL real.
