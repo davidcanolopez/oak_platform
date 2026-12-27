@@ -1,0 +1,74 @@
+# Comandos ejecutados y salidas reproducidas — P3-010 (Re-auditoría)
+# Auditoría inicial FAIL: master @ 3937e3af9d763f5b99a3e5c2cf4d476551 (commit dd35a519)
+# Re-auditoría AUDIT PASS: master @ ea48e1e224b3d422ccc9e88e131c67100fc317e5 (merge commit bae9809e)
+# Rama: feat/p3-010-visual-copy-audit (PR #44)
+# Entorno: Windows, Node v24.16.0, pnpm 10.34.9, Chromium system-chrome
+
+## === PARTE A: RE-AUDITORÍA SOBRE origin/master @ ea48e1e2 ===
+
+## A1. Sincronización con origin/master
+$ git fetch origin && git merge --no-edit origin/master
+ea48e1e fix(a11y): P3-MNT-01 remediate WCAG 2.2 SC 1.4.11 focus-ring contrast (AUD-01..03) (#45)
+69ac4ee chore(security): P3-MNT-03 remove unused @cyclonedx/cdxgen to resolve 3 HIGH SCA advisories (#47)
+81c12a5 fix(catalog): P3-MNT-02 strip null query filters in /explorar and fix RetoDetailHero <dl> semantics (#46)
+Merge made by the 'ort' strategy.
+bae9809e95ea291d9bb3b0561eed63cdeeb6f2cb
+ea48e1e224b3d422ccc9e88e131c67100fc317e5
+EXIT=0
+
+## A2. Instalación actualizada con lockfile congelado
+$ corepack pnpm install --frozen-lockfile --prefer-offline
+Lockfile is up to date, resolution step is skipped
+Packages: -94
+devDependencies: - @cyclonedx/cdxgen 12.9.2
+Done in 13.9s using pnpm v10.34.9
+EXIT=0
+
+## A3. Lint estático (--max-warnings=0)
+# Inicio UTC: 2026-12-26T14:59:49Z
+$ corepack pnpm run lint
+LINT_EXIT=0
+ESLINT files=174 errors=0 warnings=0
+
+## A4. Build de producción (Next.js 16.4.6 Turbopack + TypeScript)
+# Inicio UTC: 2026-12-26T15:00:55Z
+$ corepack pnpm run build
+▲ Next.js 16.4.6 (Turbopack)
+✓ Compiled successfully in 9.1s
+  Finished TypeScript in 24.1s ...
+✓ Generating static pages using 7 workers (2/2) in 595ms
+Route (app): ƒ /, ○ /_not-found, ƒ /api/health, ƒ /api/v1/auth/*, ƒ /api/v1/catalog/*, ƒ /api/v1/pro/*, ƒ /entrar, ƒ /explorar, ƒ /mis-retos/favoritos, ƒ /recuperar-acceso, ƒ /registro, ƒ /retos/[slug]
+BUILD_EXIT=0
+
+## A5. Accesibilidad automatizada (axe-core WCAG 2.0/2.1/2.2 A/AA, 5 rutas x 5 viewports)
+# Inicio UTC: 2026-12-26T15:01:48Z | Fin UTC: 2026-12-26T15:02:52Z
+$ corepack pnpm run test:a11y
+  8 passed (47.3s)
+[A11Y] PASS (tests=8 matrix=25/25 blockingCriticalSerious=0 engine=system-chrome) -> reports/a11y/axe-results.json
+A11Y_EXIT=0
+AXE matrix=25/25 blocking=0 totalViolations=0
+
+## A6. Sonda independiente en Chromium vivo (reaudit-live.ts, 1200x800, 250 ms tras Tab)
+# EXIT=0
+- / .oak-skip-link: outline=3px rgb(18, 55, 42) offset=2px boxShadow="rgb(234, 220, 197) 0px 0px 0px 7px" activeRingVar=#12372a contrastVsParent(#E3D4BB)=8.9692:1 (PASS AUD-02)
+- / HomeHeader (7 enlaces dark): outline=3px rgb(183, 243, 74) offset=2px parentBg=rgb(18, 55, 42) contrastVsParent=9.923:1 (PASS)
+- / INPUT#home-search-q: outline=3px rgb(18, 55, 42) offset=2px parentBg=rgb(234, 220, 197) activeRingVar=#12372a contrastVsParent=9.6797:1 (PASS AUD-01)
+- / SELECT#home-search-disciplina: outline=3px rgb(18, 55, 42) offset=2px parentBg=rgb(234, 220, 197) contrastVsParent=9.6797:1 (PASS AUD-01)
+- / BUTTON "Buscar retos": outline=3px rgb(18, 55, 42) offset=2px parentBg=rgb(234, 220, 197) contrastVsParent=9.6797:1 (PASS AUD-01)
+- / A "Trail": outline=3px rgb(18, 55, 42) offset=2px parentBg=rgb(234, 220, 197) contrastVsParent=9.6797:1 (PASS AUD-01)
+- / A "Running": outline=3px rgb(18, 55, 42) offset=2px parentBg=rgb(234, 220, 197) contrastVsParent=9.6797:1 (PASS AUD-01)
+- / A "Ver todos los retos": outline=3px rgb(18, 55, 42) offset=2px parentBg=rgb(234, 220, 197) contrastVsParent=9.6797:1 (PASS AUD-01)
+- / A "Explorar catálogo completo": outline=3px rgb(18, 55, 42) parentBg=rgb(227, 212, 187) contrastVsParent=8.9692:1 (PASS)
+- / A "Explorar retos en Madrid": outline=3px rgb(18, 55, 42) parentBg=rgb(234, 220, 197) contrastVsParent=9.6797:1 (PASS)
+- /entrar .oak-skip-link: outline=3px rgb(18, 55, 42) offset=2px boxShadow="rgb(234, 220, 197) 0px 0px 0px 7px" visualHeaderBg=rgb(227, 212, 187) contrastVsHalo=9.6797:1 contrastVsHeader=8.9692:1 (PASS AUD-02)
+- Harness CSS compilado probe-fav (FavouriteToggleButton pressed, light): outline=3px rgb(18, 55, 42) parentBg=rgb(234, 220, 197) contrastVsParent=9.6797:1 (PASS AUD-03)
+- Harness CSS compilado probe-chip (FilterChip selected, light): outline=3px rgb(18, 55, 42) parentBg=rgb(234, 220, 197) contrastVsParent=9.6797:1 (PASS AUD-03)
+- Harness CSS compilado probe-page (PaginationNav isCurrent, light): outline=3px rgb(18, 55, 42) parentBg=rgb(234, 220, 197) contrastVsParent=9.6797:1 (PASS AUD-03)
+- Harness CSS compilado probe-nested-dark (dark -> light -> dark): outline=3px rgb(183, 243, 74) parentBg=rgb(18, 55, 42) contrastVsParent=9.923:1 (PASS)
+- /explorar (P3-MNT-02): hasErrorAlert=false, headings=[H1 "Explorar retos en la Comunidad de Madrid", H2 "Filtros y ordenación", H2 "Aún no hay retos abiertos publicados"] (PASS)
+
+## === PARTE B: REGISTRO HISTÓRICO DE AUDITORÍA INICIAL (3937e3af, FAIL) ===
+- 2026-12-21T07:54Z..07:59Z: lint=0 (173 files), build=0, test:a11y=0 (8/8, 25/25, blocking=0).
+- Escaneos estáticos: 0 hex raw fuera de src/styles/tokens.css, 0 #FFFFFF/#000000/bg-white/text-black, 0 Tailwind default colors, 0 CDNs Google Fonts, 0 Unicode icons, 0 deck raster assets, 3/3 SHA-256 .woff2 exactos a FONT_LICENSES_V1.md (78,384 B).
+- Diagnóstico inicial audit-live.ts: externalRequests=[], Sora 600/700 + Inter 400 800 loaded, MobileBottomNav 75x50 px truncated=false (320px/600px), DialogSheet /explorar role="dialog" ariaModal=null focusInsideDialog=true scrollOverflow=false focusReturned="Abrir filtros", redirect anónimo /mis-retos/favoritos, 404 /retos/no-existe-auditoria h1=1.
+- Diagnóstico inicial audit-focus-settled.ts (FAIL P1): 6/6 controles HomeSearchForm = 1.0251:1 (AUD-01), /entrar .oak-skip-link = 1.1063:1 (AUD-02).
