@@ -7,11 +7,29 @@ import type {
 import { withRlsContext, type DbExecutor, type DbTransaction } from "@/shared/infrastructure/db";
 import {
   D1_09_LOCK_STATUS,
+  DEFAULT_PREFERRED_DISCIPLINES,
   formatPgDateToIso,
   type AthleteDiscipline,
   type AthleteLevel,
 } from "../domain/athlete-profile";
 import type { ConsentPurpose } from "../domain/consent";
+
+export interface UpsertAthleteProfileInTxProfileInput {
+  readonly fullName: string;
+  readonly birthDate?: string | null;
+  readonly phone?: string | null;
+  readonly municipality?: string | null;
+  readonly emergencyContactName?: string | null;
+  readonly emergencyContactPhone?: string | null;
+  readonly preferredDisciplines?: readonly AthleteDiscipline[];
+  readonly preferredLevel?: AthleteLevel | null;
+}
+
+export interface UpsertAthleteProfileInTxInput {
+  readonly userId: string;
+  readonly profile: UpsertAthleteProfileInTxProfileInput;
+  readonly nowUtc: string;
+}
 
 export interface UpsertAthleteProfileRepoInput {
   readonly userId: string;
@@ -164,6 +182,108 @@ async function insertAthleteAuditLog(
   );
 }
 
+export async function upsertAthleteProfileInTx(
+  tx: DbTransaction,
+  input: UpsertAthleteProfileInTxInput,
+): Promise<AthleteProfileResponse> {
+  const { profile } = input;
+  const hasBirthDate = profile.birthDate !== undefined;
+  const hasPhone = profile.phone !== undefined;
+  const hasMunicipality = profile.municipality !== undefined;
+  const hasEmergencyContactName = profile.emergencyContactName !== undefined;
+  const hasEmergencyContactPhone = profile.emergencyContactPhone !== undefined;
+  const hasPreferredDisciplines = profile.preferredDisciplines !== undefined;
+  const hasPreferredLevel = profile.preferredLevel !== undefined;
+
+  const insertPreferredDisciplines =
+    profile.preferredDisciplines === undefined
+      ? [...DEFAULT_PREFERRED_DISCIPLINES]
+      : [...profile.preferredDisciplines];
+
+  const result = await tx.query<Record<string, unknown>>(
+    `INSERT INTO public.athlete_profiles (
+       user_id,
+       full_name,
+       birth_date,
+       phone,
+       municipality,
+       emergency_contact_name,
+       emergency_contact_phone,
+       preferred_disciplines,
+       preferred_level,
+       document_type,
+       document_number,
+       created_at_utc,
+       updated_at_utc
+     )
+     VALUES (
+       $1::uuid,
+       $2,
+       $3::date,
+       $4,
+       $5,
+       $6,
+       $7,
+       $8::text[],
+       $9,
+       NULL,
+       NULL,
+       $10::timestamptz,
+       $10::timestamptz
+     )
+     ON CONFLICT (user_id) DO UPDATE SET
+       full_name = EXCLUDED.full_name,
+       birth_date = CASE WHEN $11::boolean THEN EXCLUDED.birth_date ELSE public.athlete_profiles.birth_date END,
+       phone = CASE WHEN $12::boolean THEN EXCLUDED.phone ELSE public.athlete_profiles.phone END,
+       municipality = CASE WHEN $13::boolean THEN EXCLUDED.municipality ELSE public.athlete_profiles.municipality END,
+       emergency_contact_name = CASE WHEN $14::boolean THEN EXCLUDED.emergency_contact_name ELSE public.athlete_profiles.emergency_contact_name END,
+       emergency_contact_phone = CASE WHEN $15::boolean THEN EXCLUDED.emergency_contact_phone ELSE public.athlete_profiles.emergency_contact_phone END,
+       preferred_disciplines = CASE WHEN $16::boolean THEN EXCLUDED.preferred_disciplines ELSE public.athlete_profiles.preferred_disciplines END,
+       preferred_level = CASE WHEN $17::boolean THEN EXCLUDED.preferred_level ELSE public.athlete_profiles.preferred_level END,
+       document_type = NULL,
+       document_number = NULL,
+       updated_at_utc = EXCLUDED.updated_at_utc
+     RETURNING
+       user_id,
+       full_name,
+       to_char(birth_date, 'YYYY-MM-DD') AS birth_date,
+       phone,
+       municipality,
+       emergency_contact_name,
+       emergency_contact_phone,
+       preferred_disciplines,
+       preferred_level,
+       document_type,
+       document_number`,
+    [
+      input.userId,
+      profile.fullName,
+      profile.birthDate ?? null,
+      profile.phone ?? null,
+      profile.municipality ?? null,
+      profile.emergencyContactName ?? null,
+      profile.emergencyContactPhone ?? null,
+      insertPreferredDisciplines,
+      profile.preferredLevel ?? null,
+      input.nowUtc,
+      hasBirthDate,
+      hasPhone,
+      hasMunicipality,
+      hasEmergencyContactName,
+      hasEmergencyContactPhone,
+      hasPreferredDisciplines,
+      hasPreferredLevel,
+    ],
+  );
+
+  const row = result.rows[0];
+  if (!row) {
+    throw new Error("Athlete profile upsert returned no row.");
+  }
+
+  return mapAthleteProfileRow(row as unknown as AthleteProfileRow);
+}
+
 export function createPgAthleteRepository(executor?: DbExecutor): AthleteRepository {
   return {
     async getProfileByUserId(userId: string): Promise<AthleteProfileResponse | null> {
@@ -204,81 +324,11 @@ export function createPgAthleteRepository(executor?: DbExecutor): AthleteReposit
       return withRlsContext(
         { kind: "authenticated", userId: input.userId },
         async (tx) => {
-          const result = await tx.query<Record<string, unknown>>(
-            `INSERT INTO public.athlete_profiles (
-               user_id,
-               full_name,
-               birth_date,
-               phone,
-               municipality,
-               emergency_contact_name,
-               emergency_contact_phone,
-               preferred_disciplines,
-               preferred_level,
-               document_type,
-               document_number,
-               created_at_utc,
-               updated_at_utc
-             )
-             VALUES (
-               $1::uuid,
-               $2,
-               $3::date,
-               $4,
-               $5,
-               $6,
-               $7,
-               $8::text[],
-               $9,
-               NULL,
-               NULL,
-               $10::timestamptz,
-               $10::timestamptz
-             )
-             ON CONFLICT (user_id) DO UPDATE SET
-               full_name = EXCLUDED.full_name,
-               birth_date = EXCLUDED.birth_date,
-               phone = EXCLUDED.phone,
-               municipality = EXCLUDED.municipality,
-               emergency_contact_name = EXCLUDED.emergency_contact_name,
-               emergency_contact_phone = EXCLUDED.emergency_contact_phone,
-               preferred_disciplines = EXCLUDED.preferred_disciplines,
-               preferred_level = EXCLUDED.preferred_level,
-               document_type = NULL,
-               document_number = NULL,
-               updated_at_utc = EXCLUDED.updated_at_utc
-             RETURNING
-               user_id,
-               full_name,
-               to_char(birth_date, 'YYYY-MM-DD') AS birth_date,
-               phone,
-               municipality,
-               emergency_contact_name,
-               emergency_contact_phone,
-               preferred_disciplines,
-               preferred_level,
-               document_type,
-               document_number`,
-            [
-              input.userId,
-              input.profile.fullName,
-              input.profile.birthDate,
-              input.profile.phone,
-              input.profile.municipality,
-              input.profile.emergencyContactName,
-              input.profile.emergencyContactPhone,
-              input.profile.preferredDisciplines,
-              input.profile.preferredLevel,
-              input.nowUtc,
-            ],
-          );
-
-          const row = result.rows[0];
-          if (!row) {
-            throw new Error("Athlete profile upsert returned no row.");
-          }
-
-          const mapped = mapAthleteProfileRow(row as unknown as AthleteProfileRow);
+          const mapped = await upsertAthleteProfileInTx(tx, {
+            userId: input.userId,
+            profile: input.profile,
+            nowUtc: input.nowUtc,
+          });
 
           await insertAthleteAuditLog(tx, {
             createdAtUtc: input.nowUtc,
