@@ -20,6 +20,17 @@ export const INVITE_ACCEPT_RATE_LIMIT: RateLimitPolicy = {
   windowMs: 60_000,
 };
 
+export function consumeInviteAcceptIpRateLimit(
+  rateLimiter: AuthRateLimiter,
+  clientIp: string,
+): void {
+  const ipKey = hashRateLimitIdentifier(`invite-accept-ip:${clientIp}`);
+  const rlResult = rateLimiter.consume(ipKey, INVITE_ACCEPT_RATE_LIMIT);
+  if (!rlResult.allowed) {
+    throw orgRateLimitExceededError(rlResult.retryAfterSeconds);
+  }
+}
+
 export interface AcceptInvitationDependencies {
   readonly actor: ActorContext;
   readonly organizationRepository: OrganizationRepository;

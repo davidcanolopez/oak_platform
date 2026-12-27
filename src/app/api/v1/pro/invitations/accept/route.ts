@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   acceptOrganizationInvitation,
+  consumeInviteAcceptIpRateLimit,
   createMethodNotAllowedPostOnlyResult,
   executeOrganizationRoute,
 } from "@/modules/organization";
@@ -19,6 +20,8 @@ export async function POST(request: Request): Promise<NextResponse> {
   const result = await executeOrganizationRoute(request, {
     requireSameOrigin: true,
     parseJsonBody: true,
+    bodyFormat: "json",
+    preAuthRateLimit: consumeInviteAcceptIpRateLimit,
     successStatus: 200,
     run: (ctx, body) => acceptOrganizationInvitation(body, ctx),
   });
