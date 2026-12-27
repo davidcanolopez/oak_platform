@@ -20,6 +20,7 @@ import {
   OrganizationDomainError,
   orgMalformedRequestError,
   orgMethodNotAllowedError,
+  orgUnsupportedMediaTypeError,
 } from "./domain/organization-errors";
 import {
   createPgOrganizationRepository,
@@ -37,6 +38,7 @@ export {
 export {
   assertCanActivateMembershipDirectly,
   assertCanChangeOrgRole,
+  canVerifiedActorAcceptInvitedEmail,
   computeInvitationExpiresAtUtc,
   constantTimeHexEqual,
   createInvitedMembership,
@@ -54,6 +56,7 @@ export {
   transitionReinviteRevokedMembership,
   transitionRevokeMembership,
   type AcceptInvitationTransitionInput,
+  type ActorEmailVerificationSnapshot,
   type CreateInvitedMembershipInput,
   type MembershipStatus,
   type OrganizationMembership,
@@ -64,6 +67,7 @@ export {
 export {
   alreadyActiveOrgMemberError,
   duplicateOpenInvitationError,
+  invitationEmailMismatchForbiddenError,
   invitationExpiredOrConsumedError,
   lastOrgOwnerCannotBeRemovedError,
   membershipReinviteRequiredError,
@@ -76,6 +80,7 @@ export {
   orgNotFoundError,
   orgRateLimitExceededError,
   orgUnauthorizedError,
+  orgUnsupportedMediaTypeError,
   orgValidationFailedError,
   type OrganizationDomainErrorOptions,
   type OrganizationFieldError,
@@ -92,6 +97,7 @@ export {
 } from "./domain/rbac-policy";
 export {
   acceptOrganizationInvitation,
+  consumeInviteAcceptIpRateLimit,
   INVITE_ACCEPT_RATE_LIMIT,
   type AcceptInvitationDependencies,
 } from "./application/accept-invitation";
@@ -167,13 +173,21 @@ export interface OrganizationRouteResult {
   readonly headers: Record<string, string>;
 }
 
+export type OrganizationBodyFormat = "none" | "json" | "json-or-form";
+
 export interface ExecuteOrganizationRouteOptions {
   readonly requireSameOrigin: boolean;
   readonly parseJsonBody: boolean;
+  readonly bodyFormat?: OrganizationBodyFormat;
+  readonly preAuthRateLimit?: (rateLimiter: AuthRateLimiter, clientIp: string) => void;
   readonly successStatus: number;
   readonly overrides?: OrganizationRuntimeOverrides;
   readonly run: (ctx: OrganizationRouteContext, body: unknown) => Promise<unknown>;
 }
+
+const MAX_ORG_BODY_BYTES = 8_192;
+const MAX_FORM_FIELDS = 16;
+const FORBIDDEN_FORM_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 function mapOrganizationError(
   error: unknown,
@@ -201,7 +215,15 @@ function mapOrganizationError(
   return toOakErrorEnvelope(error, correlationId);
 }
 
-async function parseJsonPayload(request: Request): Promise<unknown> {
+async function readBoundedBodyText(request: Request): Promise<string> {
+  const declaredLength = request.headers.get("content-length");
+  if (declaredLength !== null) {
+    const parsedLength = Number(declaredLength.trim());
+    if (!Number.isNaN(parsedLength) && parsedLength > MAX_ORG_BODY_BYTES) {
+      throw orgMalformedRequestError();
+    }
+  }
+
   let rawText: string;
   try {
     rawText = await request.text();
@@ -209,15 +231,95 @@ async function parseJsonPayload(request: Request): Promise<unknown> {
     throw orgMalformedRequestError();
   }
 
+  if (Buffer.byteLength(rawText, "utf8") > MAX_ORG_BODY_BYTES) {
+    throw orgMalformedRequestError();
+  }
+
   if (rawText.trim().length === 0) {
     throw orgMalformedRequestError();
   }
 
+  return rawText;
+}
+
+function parseJsonText(rawText: string): unknown {
   try {
     return JSON.parse(rawText) as unknown;
   } catch {
     throw orgMalformedRequestError();
   }
+}
+
+function decodeFormComponent(segment: string): string {
+  try {
+    return decodeURIComponent(segment.replace(/\+/g, " "));
+  } catch {
+    throw orgMalformedRequestError();
+  }
+}
+
+function parseFormUrlEncodedText(rawText: string): Record<string, string> {
+  const pairs = rawText.split("&");
+  if (pairs.length > MAX_FORM_FIELDS) {
+    throw orgMalformedRequestError();
+  }
+
+  const seenKeys = new Set<string>();
+  const payload: Record<string, string> = {};
+
+  for (const pair of pairs) {
+    if (pair.length === 0) {
+      throw orgMalformedRequestError();
+    }
+    const eqIndex = pair.indexOf("=");
+    if (eqIndex <= 0) {
+      throw orgMalformedRequestError();
+    }
+    const rawKey = pair.slice(0, eqIndex);
+    const rawValue = pair.slice(eqIndex + 1);
+    const key = decodeFormComponent(rawKey);
+    if (key.trim().length === 0 || FORBIDDEN_FORM_KEYS.has(key) || seenKeys.has(key)) {
+      throw orgMalformedRequestError();
+    }
+    seenKeys.add(key);
+    const value = decodeFormComponent(rawValue);
+    Object.defineProperty(payload, key, {
+      value,
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+  }
+
+  return payload;
+}
+
+async function parseOrganizationRequestBody(
+  request: Request,
+  format: Exclude<OrganizationBodyFormat, "none">,
+): Promise<unknown> {
+  const rawContentType = request.headers.get("content-type") ?? "";
+  const mediaType = rawContentType.split(";")[0]?.trim().toLowerCase() ?? "";
+
+  if (format === "json") {
+    if (mediaType !== "" && mediaType !== "application/json" && mediaType !== "text/plain") {
+      throw orgUnsupportedMediaTypeError();
+    }
+    const rawText = await readBoundedBodyText(request);
+    return parseJsonText(rawText);
+  }
+
+  if (mediaType === "application/json") {
+    const rawText = await readBoundedBodyText(request);
+    return parseJsonText(rawText);
+  }
+
+  if (mediaType === "application/x-www-form-urlencoded") {
+    const rawText = await readBoundedBodyText(request);
+    return parseFormUrlEncodedText(rawText);
+  }
+
+  throw orgUnsupportedMediaTypeError();
 }
 
 export async function executeOrganizationRoute(
@@ -241,14 +343,23 @@ export async function executeOrganizationRoute(
       });
     }
 
-    const parsedBody = options.parseJsonBody ? await parseJsonPayload(request) : undefined;
+    const rateLimiter = options.overrides?.rateLimiter ?? getDefaultAuthRateLimiter();
+    const clientIp = extractClientIp(request.headers);
+    if (options.preAuthRateLimit) {
+      options.preAuthRateLimit(rateLimiter, clientIp);
+    }
+
+    const resolvedBodyFormat: OrganizationBodyFormat =
+      options.bodyFormat ?? (options.parseJsonBody ? "json" : "none");
+    const parsedBody =
+      resolvedBodyFormat === "none"
+        ? undefined
+        : await parseOrganizationRequestBody(request, resolvedBodyFormat);
     const actor =
       options.overrides?.actor ??
       (await getActorContextFromRequest(request, options.overrides?.identityOverrides));
     const organizationRepository =
       options.overrides?.organizationRepository ?? createPgOrganizationRepository();
-    const rateLimiter = options.overrides?.rateLimiter ?? getDefaultAuthRateLimiter();
-    const clientIp = extractClientIp(request.headers);
     const nowUtc = options.overrides?.nowUtc ?? new Date();
 
     const responseBody = await options.run(

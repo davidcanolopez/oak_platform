@@ -1491,6 +1491,18 @@ describe("P2-005 infrastructure: createPgOrganizationRepository SQL & error bran
               ? { rows: [{ id: IDS.mem1 }], rowCount: 1 }
               : { rows: [], rowCount: 0 };
           }
+          if (sql.includes("FROM public.users")) {
+            return {
+              rows: [
+                {
+                  email: "inv@test.oak.invalid",
+                  email_verified_at_utc: NOW.toISOString(),
+                  deleted_at_utc: null,
+                },
+              ],
+              rowCount: 1,
+            };
+          }
           if (sql.includes("UPDATE public.organization_memberships") && opts.updateError) {
             throw opts.updateError;
           }
@@ -1808,6 +1820,18 @@ describe("P2-005 Route Handlers end-to-end run: callbacks & remaining edge branc
               invitation_expires_at_utc: futureExpiry,
               accepted_at_utc: null,
               revoked_at_utc: null,
+            },
+          ],
+          rowCount: 1,
+        };
+      }
+      if (sql.includes("FROM public.users")) {
+        return {
+          rows: [
+            {
+              email: "inv@test.oak.invalid",
+              email_verified_at_utc: NOW.toISOString(),
+              deleted_at_utc: null,
             },
           ],
           rowCount: 1,

@@ -107,6 +107,23 @@ export function orgMethodNotAllowedError(
   });
 }
 
+export function orgUnsupportedMediaTypeError(
+  userMessageEs: string = "El formato de la solicitud no es compatible. Envía JSON o un formulario estándar.",
+): OrganizationDomainError {
+  return new OrganizationDomainError({
+    code: "UNSUPPORTED_MEDIA_TYPE",
+    httpStatus: 415,
+    messageKey: "oak.errors.http.unsupportedMediaType",
+    userMessageEs,
+  });
+}
+
+export function invitationEmailMismatchForbiddenError(): OrganizationDomainError {
+  return orgForbiddenError(
+    "Tu cuenta no puede aceptar esta invitación. Inicia sesión con el correo verificado al que fue enviada.",
+  );
+}
+
 export function invitationExpiredOrConsumedError(): OrganizationDomainError {
   return new OrganizationDomainError({
     code: "INVITATION_EXPIRED_OR_CONSUMED",
