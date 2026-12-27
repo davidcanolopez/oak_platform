@@ -1,0 +1,51 @@
+# Comandos y salidas verificadas — P3-012 (Auditoría Fase 3 Discovery G1–G4)
+
+Base SHA (origin/master): 43216fc1c52d976c19977a4754569c608c459276
+Branch: feat/p3-012-discovery-gate-audit
+OS: Windows NT (PowerShell 5.1) | Node: v24.16.0 | pnpm: 10.34.9 | Browser engine: system-chrome (firefox/webkit NOT installed)
+
+## Install (task-19, exit 0)
+- node -v -> v24.16.0
+- corepack pnpm -v -> 10.34.9
+- corepack pnpm install --frozen-lockfile --force -> exit 0 (2026-12-27T10:05:45.1377188Z..2026-12-27T10:06:46.7581144Z, 61620 ms, Lockfile is up to date, +1189 packages, Done in 1m 1.3s)
+
+## Step 1 — Static, Contract, Security (task-52; reports inspected raw)
+- corepack pnpm run format:check -> exit 0 (2026-12-27T10:07:01.331Z..2026-12-27T10:07:08.238Z, 6907 ms, "All matched files use Prettier code style!", reports/static/prettier.log)
+- corepack pnpm run lint -> exit 0 (reports/static/eslint.json: files=175 errors=0 warnings=0)
+- corepack pnpm run typecheck -> exit 0 (2026-12-27T10:07:33.912Z..2026-12-27T10:07:46.609Z, 12697 ms, reports/static/tsc.log)
+- corepack pnpm run test:contract -> exit 0 (2026-12-27T10:07:48.808Z, PASS 11/11 incl. contract_freeze_hashes & zod_catalog_openapi_parity, reports/contract/fail-closed.json)
+- corepack pnpm run security:sca -> exit 0 (2026-12-27T10:07:52.017Z, auditLevel=high high=0 critical=0 moderate=5 low=1 totalDependencies=1190, reports/security/sca-audit.json)
+- corepack pnpm run security:sast -> exit 0 (2026-12-27T10:08:16.954Z, PASS 6/6, ESLint files=175 errors=0 warnings=0, tsc=0, reports/security/sast-fail-closed.json)
+- corepack pnpm run security:secrets -> exit 0 (2026-12-27T10:08:19.328Z, files=520 secretlint=0 oak=0 gitleaks=NOT_INSTALLED_IN_LOCAL_PATH, reports/security/secret-scan.json)
+- corepack pnpm run security:sbom -> exit 2 (2026-12-27T10:08:19.3801236Z..2026-12-27T10:08:20.1438063Z, 764 ms, FAIL_CLOSED_NOT_IMPLEMENTED, reports/security/sbom.cdx.json)
+- Wrapper note: task-52 returned shell exit 1 only because PowerShell Write-Output inside Run-Check polluted its return value array; SBOM itself exited with exact code 2 and all 7 prior commands exited 0 (verified in raw JSON/log artifacts).
+
+## Step 2 — Unit & Coverage (task-73, exit 0)
+- corepack pnpm run test:unit -> exit 0 (2026-12-27T10:08:27.2714498Z..2026-12-27T10:08:55.7703484Z, 28499 ms; reports/unit/junit.xml: suites=18 tests=211 failures=0 errors=0 skipped=0 time=23.5369086s)
+- corepack pnpm run test:coverage -> exit 0 (2026-12-27T10:08:55.7899263Z..2026-12-27T10:09:27.1076204Z, 31318 ms; reports/coverage/coverage-summary.json: lines=98.54% [3855/3912], statements=98.46% [3908/3969], functions=99.04% [729/736], branches=95.02% [3116/3279], skipped=0)
+
+## Step 3 — DB Migrations, Seed, Integration, Observability (task-81, exit 0)
+- corepack pnpm run db:migrate:fresh -> exit 0 (2026-12-27T10:09:33.5617655Z..2026-12-27T10:09:37.6889300Z, 4127 ms, mode=pglite-dev applied=[20261217000001,20261219000001,20261220000001] tables=17/17 forceRls=17/17 secCtrl04=true appendOnly=true d109=true, reports/db/migrate-fresh.json)
+- corepack pnpm run db:migrate:previous -> exit 0 (2026-12-27T10:09:37.7013149Z..2026-12-27T10:09:42.3656049Z, 4664 ms, mode=pglite-dev baselineMarkerCount=1 appliedFromPrevious=[20261220000001] refErrors=0 forceRls=17/17, reports/db/migrate-previous.json)
+- corepack pnpm run db:seed:check -> exit 0 (2026-12-27T10:09:42.3656049Z..2026-12-27T10:09:47.4736026Z, 5108 ms, mode=pglite-dev tables=17/17 forceRls=17/17 exactCountEquality=true exactTotalsEquality=true regCents=18650 payCents=17050 tierCents=37000 duplicates=0 d109=0 nonInvalid=0 capacity=0, reports/db/seed-check.json)
+- corepack pnpm run test:integration -> exit 0 (2026-12-27T10:09:47.4747413Z..2026-12-27T10:10:17.4296231Z, 29955 ms wall / 27.53s Vitest / 87.9701267s sum; PARALLEL run PASS without --no-file-parallelism; reports/integration/junit.xml: 6 suites, 40/40 passed, 0 failures, 0 errors, 0 skipped: catalog-discovery 14/14, db-schema-migrations 9/9, db-seed 5/5, identity-auth 1/1, organization-rbac 1/1, rls-isolation 10/10)
+- corepack pnpm run ops:observability-check -> exit 0 (2026-12-27T10:10:17.4306256Z..2026-12-27T10:10:19.4250433Z, 1994 ms, PASS 4/4, reports/ops/observability.json)
+
+## Step 4 — Production Build (task-88, exit 0)
+- corepack pnpm run build -> exit 0 (2026-12-27T10:10:25.6662107Z..2026-12-27T10:10:56.4526966Z, 30786 ms, Next.js 16.4.6 Turbopack, compiled 10.1s, tsc 13.4s, 1 static + 23 dynamic routes, reports/build/next-build.log)
+
+## Step 5 — A11y, E2E Critical, E2E Flake (task-94, exit 0)
+- corepack pnpm run test:a11y -> exit 0 (2026-12-27T10:11:02.2281526Z..2026-12-27T10:11:43.4757431Z, 41248 ms, tests=8 expected=8 unexpected=0 flaky=0 skipped=0 matrix=30/30 routes=6 viewports=5 blockingViolationsTotal=0 totalViolationsSum=0 badH1=0 overflows=0 engine=system-chrome, reports/a11y/axe-results.json)
+- corepack pnpm run test:e2e:critical -> exit 0 (2026-12-27T10:11:43.4984473Z..2026-12-27T10:12:46.7706779Z, 63272 ms, expected=24 unexpected=0 flaky=0 skipped=0 retries=0 projects=[chromium-desktop,chromium-mobile] engine=system-chrome, reports/e2e/critical-results.json)
+- corepack pnpm run test:e2e:flake -> exit 0 (2026-12-27T10:12:46.7719818Z..2026-12-27T10:15:42.3784050Z, 175606 ms, passedRuns=3/3 [57810ms, 56645ms, 56527ms, each 24/24] failedRuns=0 retries=0 engine=system-chrome, reports/e2e/flake-check.json)
+
+## Diagnostic & Integrity Read-Only Probes
+- CONTRACT_FREEZE_V1 SHA-256 -> 47/48 MATCH (only docs/agentic/GATE_STATUS.md changed as expected from P2-012)
+- docs/evidence/W01/P0-001/sha256-sites.txt -> SITES_SHA256_EXACT: 19/19
+- Code hygiene (src, tests, scripts, supabase) -> files=173 bom=0 crlf=0
+- Seed emails (data/fixtures/oak-seed.v1.json) -> total=22 nonInvalid=0
+- assertNoBannedMockData(oak-seed.v1.json) -> BANNED_MOCK_SEED=PASS
+- REAUTH_ROUTE_EXISTS=True | REAUTH_IN_OPENAPI=False | FAIL_CLOSED_STUBS_COUNT=11
+- corepack pnpm audit --prod --audit-level=low --json -> 1 low: GHSA-3924-r96c-gp9w minimatch >=11.0.6 <=11.0.9 (patched >=11.0.10, .>@sentry/nextjs>@sentry/bundler-plugins>glob>minimatch)
+- corepack pnpm audit --audit-level=moderate --json -> 3 unique moderate advisories (5 occurrences): GHSA-g3hv-75wg-m249 (minimatch x2), GHSA-qxr8-q827-836c (glob x1), GHSA-c859-jr93-m5j4 (minimatch x2); 0 high, 0 critical
+- git log --first-parent c7bb8fd^..43216fc1 + gh pr view 35..49 + gh run list --branch master -> verified exact merge SHAs, PR checks 4/4 for #35..#49, master push CI success except run 51943509152 (P3-MNT-02 81c12a5b: security:sca failed with high=3 on @cyclonedx/cdxgen>cheerio, immediately resolved by P3-MNT-03 #47 69ac4ee0 run 51952275808 success)
