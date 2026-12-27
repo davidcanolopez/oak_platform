@@ -701,6 +701,7 @@ describe("P2-006 Exhaustive RLS Isolation & Hardening Suite (17/17 business tabl
       "20261217000001",
       "20261219000001",
       "20261220000001",
+      "20261227000001",
     ]);
 
     const fnRes = await sharedExecutor.query<{ proname: string; prosecdef: boolean }>(
@@ -712,6 +713,7 @@ describe("P2-006 Exhaustive RLS Isolation & Hardening Suite (17/17 business tabl
        ORDER BY p.proname`,
       [
         [
+          "oak_change_draft_modality",
           "oak_guard_organization_memberships_update",
           "oak_guard_registrations_update",
           "oak_is_privileged_system_scope",
@@ -719,6 +721,7 @@ describe("P2-006 Exhaustive RLS Isolation & Hardening Suite (17/17 business tabl
       ],
     );
     expect(fnRes.rows).toEqual([
+      { proname: "oak_change_draft_modality", prosecdef: true },
       { proname: "oak_guard_organization_memberships_update", prosecdef: false },
       { proname: "oak_guard_registrations_update", prosecdef: false },
       { proname: "oak_is_privileged_system_scope", prosecdef: false },

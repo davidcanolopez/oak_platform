@@ -88,9 +88,12 @@ export {
 } from "./infrastructure/athlete-rate-limiter";
 export {
   createPgAthleteRepository,
+  upsertAthleteProfileInTx,
   type AthleteRepository,
   type InsertConsentRepoInput,
   type InsertConsentRepoResult,
+  type UpsertAthleteProfileInTxInput,
+  type UpsertAthleteProfileInTxProfileInput,
   type UpsertAthleteProfileRepoInput,
 } from "./infrastructure/athlete-repository";
 

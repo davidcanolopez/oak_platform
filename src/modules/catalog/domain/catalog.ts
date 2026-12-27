@@ -1,3 +1,16 @@
+import {
+  isValidMadridMunicipality,
+  MADRID_MUNICIPALITIES_NORMALIZED,
+  normalizeMadridMunicipality,
+  normalizeMadridMunicipalityText,
+} from "@/shared/contracts/madrid-municipalities";
+
+export {
+  isValidMadridMunicipality,
+  MADRID_MUNICIPALITIES_NORMALIZED,
+  normalizeMadridMunicipality as normalizeCatalogMunicipality,
+};
+
 export const DISCIPLINES = ["trail", "running"] as const;
 export type Discipline = (typeof DISCIPLINES)[number];
 
@@ -78,66 +91,6 @@ export const MAX_CATALOG_PAGE = 1_000_000;
 export const CATALOG_DATE_RANGE_INVERTED_ISSUE = "DATE_RANGE_INVERTED";
 export const CATALOG_DISTANCE_RANGE_INVERTED_ISSUE = "DISTANCE_RANGE_INVERTED";
 
-export const MADRID_MUNICIPALITIES_NORMALIZED = [
-  "alcala de henares",
-  "alcobendas",
-  "alcorcon",
-  "alpedrete",
-  "aranjuez",
-  "arganda del rey",
-  "becerril de la sierra",
-  "boadilla del monte",
-  "buitrago del lozoya",
-  "bustarviejo",
-  "cercedilla",
-  "chinchon",
-  "ciempozuelos",
-  "collado mediano",
-  "collado villalba",
-  "colmenar viejo",
-  "coslada",
-  "el boalo",
-  "el escorial",
-  "fuenlabrada",
-  "galapagar",
-  "getafe",
-  "guadarrama",
-  "hoyo de manzanares",
-  "las rozas de madrid",
-  "leganes",
-  "los molinos",
-  "lozoya",
-  "madrid",
-  "majadahonda",
-  "manzanares el real",
-  "mejorada del campo",
-  "miraflores de la sierra",
-  "moralzarzal",
-  "mostoles",
-  "navacerrada",
-  "navalcarnero",
-  "paracuellos de jarama",
-  "parla",
-  "patones",
-  "pinto",
-  "pozuelo de alarcon",
-  "rascafria",
-  "rivas-vaciamadrid",
-  "san lorenzo de el escorial",
-  "san martin de valdeiglesias",
-  "san sebastian de los reyes",
-  "soto del real",
-  "torrejon de ardoz",
-  "torrelodones",
-  "tres cantos",
-  "valdemorillo",
-  "valdemoro",
-  "villanueva de la canada",
-  "villaviciosa de odon",
-] as const;
-
-const MADRID_MUNICIPALITIES_SET = new Set<string>(MADRID_MUNICIPALITIES_NORMALIZED);
-
 const EVENT_LEVEL_ORDER = new Map<EventLevel, number>(
   EVENT_LEVELS.map((level, index) => [level, index]),
 );
@@ -189,30 +142,7 @@ export interface PublicCatalogEligibilityInput {
 }
 
 export function normalizeCatalogText(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
-}
-
-export function isValidMadridMunicipality(value: string): boolean {
-  const normalized = normalizeCatalogText(value);
-  return (
-    normalized.length >= 3 && normalized.length <= 60 && MADRID_MUNICIPALITIES_SET.has(normalized)
-  );
-}
-
-export function normalizeCatalogMunicipality(value: string): string | null {
-  const normalized = normalizeCatalogText(value);
-  if (
-    normalized.length < 3 ||
-    normalized.length > 60 ||
-    !MADRID_MUNICIPALITIES_SET.has(normalized)
-  ) {
-    return null;
-  }
-  return normalized;
+  return normalizeMadridMunicipalityText(value);
 }
 
 function hasControlOrHtmlChars(value: string): boolean {

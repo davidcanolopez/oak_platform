@@ -1,3 +1,11 @@
+import {
+  isValidMadridMunicipality,
+  MADRID_MUNICIPALITIES_NORMALIZED,
+  normalizeMadridMunicipalityText,
+} from "@/shared/contracts/madrid-municipalities";
+
+export { isValidMadridMunicipality, MADRID_MUNICIPALITIES_NORMALIZED };
+
 export const ATHLETE_DISCIPLINES = ["trail", "running"] as const;
 export type AthleteDiscipline = (typeof ATHLETE_DISCIPLINES)[number];
 
@@ -30,81 +38,10 @@ export type D109BlockedProfileKey = (typeof D1_09_BLOCKED_PROFILE_KEYS)[number];
 
 const D1_09_BLOCKED_PROFILE_KEY_SET = new Set<string>(D1_09_BLOCKED_PROFILE_KEYS);
 
-export const MADRID_MUNICIPALITIES_NORMALIZED = [
-  "alcala de henares",
-  "alcobendas",
-  "alcorcon",
-  "alpedrete",
-  "aranjuez",
-  "arganda del rey",
-  "becerril de la sierra",
-  "boadilla del monte",
-  "buitrago del lozoya",
-  "bustarviejo",
-  "cercedilla",
-  "chinchon",
-  "ciempozuelos",
-  "collado mediano",
-  "collado villalba",
-  "colmenar viejo",
-  "coslada",
-  "el boalo",
-  "el escorial",
-  "fuenlabrada",
-  "galapagar",
-  "getafe",
-  "guadarrama",
-  "hoyo de manzanares",
-  "las rozas de madrid",
-  "leganes",
-  "los molinos",
-  "lozoya",
-  "madrid",
-  "majadahonda",
-  "manzanares el real",
-  "mejorada del campo",
-  "miraflores de la sierra",
-  "moralzarzal",
-  "mostoles",
-  "navacerrada",
-  "navalcarnero",
-  "paracuellos de jarama",
-  "parla",
-  "patones",
-  "pinto",
-  "pozuelo de alarcon",
-  "rascafria",
-  "rivas-vaciamadrid",
-  "san lorenzo de el escorial",
-  "san martin de valdeiglesias",
-  "san sebastian de los reyes",
-  "soto del real",
-  "torrejon de ardoz",
-  "torrelodones",
-  "tres cantos",
-  "valdemorillo",
-  "valdemoro",
-  "villanueva de la canada",
-  "villaviciosa de odon",
-] as const;
-
-const MADRID_MUNICIPALITIES_SET = new Set<string>(MADRID_MUNICIPALITIES_NORMALIZED);
-
 const ISO_CALENDAR_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
 export function normalizeAthleteText(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
-}
-
-export function isValidMadridMunicipality(value: string): boolean {
-  const normalized = normalizeAthleteText(value);
-  return (
-    normalized.length >= 3 && normalized.length <= 60 && MADRID_MUNICIPALITIES_SET.has(normalized)
-  );
+  return normalizeMadridMunicipalityText(value);
 }
 
 export function hasControlOrHtmlChars(value: string): boolean {
