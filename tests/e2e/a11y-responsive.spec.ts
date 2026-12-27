@@ -1,7 +1,17 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { E2E_PUBLISHED_EVENT_SLUG } from "./support/local-stack";
 
-const ROUTES = ["/", "/explorar", "/entrar", "/registro", "/recuperar-acceso"] as const;
+const RETO_DETAIL_ROUTE = `/retos/${E2E_PUBLISHED_EVENT_SLUG}` as const;
+
+const ROUTES = [
+  "/",
+  "/explorar",
+  RETO_DETAIL_ROUTE,
+  "/entrar",
+  "/registro",
+  "/recuperar-acceso",
+] as const;
 
 const REFERENCE_VIEWPORTS = [
   { id: "VP-01", name: "mobile-320", width: 320, height: 568 },
@@ -16,11 +26,22 @@ test.describe("Foundation Accessibility & Responsive WCAG 2.2 AA (@a11y)", () =>
     test(`@a11y ${vp.id} (${String(vp.width)}x${String(vp.height)}) passes axe-core, h1=1, reflow and 48px targets`, async ({
       page,
     }, testInfo) => {
+      test.setTimeout(90_000);
       await page.setViewportSize({ width: vp.width, height: vp.height });
 
       for (const route of ROUTES) {
-        await page.goto(route);
+        const response = await page.goto(route);
+        expect(response?.status(), `${route} at ${vp.id} must return HTTP 200`).toBe(200);
         await expect(page.locator("html")).toHaveAttribute("lang", "es");
+
+        if (route === "/") {
+          await expect(page.locator("main article")).toHaveCount(6);
+        } else if (route === "/explorar") {
+          await expect(page.locator("main article")).toHaveCount(12);
+          await expect(page.locator("nav[aria-label='Paginación de resultados']")).toBeVisible();
+        } else if (route === RETO_DETAIL_ROUTE) {
+          await expect(page.getByRole("heading", { level: 1 })).toHaveText("Trail Puentes Viejas");
+        }
 
         const h1Count = await page.locator("h1").count();
         expect(h1Count, `${route} at ${vp.id} must have exactly 1 <h1>`).toBe(1);
@@ -73,7 +94,8 @@ test.describe("Foundation Accessibility & Responsive WCAG 2.2 AA (@a11y)", () =>
           (v) => v.impact === "critical" || v.impact === "serious",
         );
 
-        await testInfo.attach(`axe-${vp.name}-${route === "/" ? "home" : route.slice(1)}`, {
+        const attachmentSlug = route === "/" ? "home" : route.slice(1).replaceAll("/", "-");
+        await testInfo.attach(`axe-${vp.name}-${attachmentSlug}`, {
           body: JSON.stringify({
             route,
             viewport: vp,

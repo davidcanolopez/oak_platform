@@ -1,0 +1,57 @@
+# Comandos clave ejecutados en P3-009 (base ea48e1e224b3d422ccc9e88e131c67100fc317e5)
+
+git rev-parse origin/master HEAD
+# -> ea48e1e224b3d422ccc9e88e131c67100fc317e5 (ambos)
+
+git checkout -b feat/p3-009-discovery-e2e-v2 origin/master
+corepack pnpm install --frozen-lockfile --prefer-offline
+# -> PASS (Packages: +976, Done in 1m 50.4s)
+
+corepack pnpm run format:check
+# -> PASS (All matched files use Prettier code style!)
+
+corepack pnpm run lint
+# -> PASS (exit 0, --max-warnings=0)
+
+corepack pnpm run typecheck
+# -> PASS (exit 0)
+
+corepack pnpm run security:sca
+# -> PASS (high=0, critical=0, moderate=5, low=1) -> reports/security/sca-audit.json
+
+corepack pnpm run security:sast
+# -> PASS (6/6) (ESLint exit=0 files=175 errors=0 warnings=0) -> reports/security/sast-fail-closed.json
+
+corepack pnpm run security:secrets
+# -> PASS (files=510, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH) -> reports/security/secret-scan.json
+
+corepack pnpm run test:unit
+# -> PASS (18/18 files, 211/211 tests) -> reports/unit/junit.xml
+
+corepack pnpm run build
+# -> PASS (Next.js 16.4.6 Turbopack)
+
+# Primera corrida test:a11y: all 30/30 axe checks ya con 0 violaciones; 4 workers hit 30s timeout al cerrar la 6.ª ruta.
+# Tras añadir test.setTimeout(90_000) por viewport en tests/e2e/a11y-responsive.spec.ts:
+corepack pnpm run test:a11y
+# -> PASS (tests=8 matrix=30/30 blockingCriticalSerious=0 engine=system-chrome) -> reports/a11y/axe-results.json
+# Verificación agregada reports/a11y/axe-results.json:
+# -> checks=30 blockingTotal=0 violationsTotal=0 overflows=0 badH1=0
+
+# Diagnóstico de tests en discovery-catalog.spec.ts (sin tocar src/**):
+# - Split invalid field params (/explorar?disciplina=natacion&pagina=-3) vs contradictory ranges (/explorar?disciplina=running&fechaDesde=2027-06-01&fechaHasta=2027-05-01&distMinKm=30&distMaxKm=10).
+# - Step A intent=fav desde /explorar?eventId=<uuid> verifica pendingIntent atómico en POST /api/v1/auth/login (authenticated=true, favouriteIntentApplied=true) con pass-through page.route + route.fetch().
+# - test.setTimeout(90_000) en los tests multinavegación tras timeout de 30s en iteración 2/3 del primer flake run (2/3 -> 3/3).
+
+corepack pnpm run test:e2e:critical
+# -> PASS (expected=24 unexpected=0 flaky=0 skipped=0 engine=system-chrome) -> reports/e2e/critical-results.json
+# Incluye foundation-auth (14/14) + discovery-catalog @p0 (6/6) + @p1 (4/4) en chromium-desktop y chromium-mobile, retries=0.
+
+corepack pnpm run test:e2e:flake
+# -> PASS (3/3 iterations passed, retries=0, engine=system-chrome) -> reports/e2e/flake-check.json
+# Iteración 1: 24/24 PASS (70043ms, unexpected=0, flaky=0, skipped=0)
+# Iteración 2: 24/24 PASS (80569ms, unexpected=0, flaky=0, skipped=0)
+# Iteración 3: 24/24 PASS (127001ms, unexpected=0, flaky=0, skipped=0)
+
+# Ejecución standalone explícita de @p1 en tests/e2e/discovery-catalog.spec.ts (--grep "@p1 (mobile|keyboard)", --retries=0, desktop + mobile):
+# -> PASS (4 passed, 21.2s, P1_EXIT=0)
