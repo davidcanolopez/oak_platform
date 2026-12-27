@@ -1,0 +1,17 @@
+# Comandos ejecutados — P4-007 (base_sha: 504b9e7d3ae20804da0d321c6568323fcf1fcf86)
+
+git checkout -b feat/p4-007-athlete-profile-ui 504b9e7d3ae20804da0d321c6568323fcf1fcf86   # exit 0
+corepack pnpm install --frozen-lockfile --prefer-offline                                    # exit 0 (Done in 1m 32.8s)
+corepack pnpm exec prettier --write tests/unit/perfil-client.test.tsx tests/e2e/perfil-athlete.spec.ts  # exit 0
+corepack pnpm run format:check                                                              # exit 0 (All matched files use Prettier code style!)
+corepack pnpm run lint                                                                      # exit 0 (eslint . --max-warnings=0; files=208 errors=0 warnings=0)
+corepack pnpm run typecheck                                                                 # exit 0 (tsc --noEmit)
+corepack pnpm run security:sca                                                              # exit 0 (PASS high=0, critical=0, moderate=5, low=1)
+corepack pnpm run security:sast                                                             # exit 0 (PASS 6/6)
+corepack pnpm run security:secrets                                                          # exit 0 (PASS files=573, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH)
+corepack pnpm run test:unit                                                                 # exit 0 (PASS 23/23 suites, 250/250 tests)
+corepack pnpm run test:coverage                                                             # exit 0 (Global: L 98.2% / S 98.12% / F 98.59% / B 94.28%; P4-007: L 95.03% / S 94.95% / F 93.1% / B 87.12%)
+corepack pnpm run build                                                                     # exit 0 (Next.js 16.4.6 Turbopack; f /perfil)
+corepack pnpm exec playwright test tests/e2e/perfil-athlete.spec.ts --project=chromium-desktop --retries=0  # exit 0 (2/2 passed in 36.4s, engine=system-chrome, axe 15/15 0 violations)
+corepack pnpm run test:e2e:critical                                                         # exit 0 (PASS expected=24 unexpected=0 flaky=0 skipped=0 engine=system-chrome)
+corepack pnpm run test:a11y                                                                 # exit 0 (PASS tests=8 matrix=30/30 blockingCriticalSerious=0 engine=system-chrome)

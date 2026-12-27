@@ -1,0 +1,28 @@
+"use client";
+
+import { StateShell } from "@/components/ui/StateShell";
+
+export interface PerfilErrorProps {
+  readonly error: Error & { readonly digest?: string };
+  readonly reset: () => void;
+}
+
+export default function PerfilError({ reset }: PerfilErrorProps) {
+  return (
+    <main
+      id="contenido-principal"
+      tabIndex={-1}
+      className="mx-auto flex min-h-screen w-full max-w-[var(--oak-container-max-width)] flex-1 flex-col gap-6 px-4 py-6 sm:px-6 md:px-8 md:py-8"
+    >
+      <StateShell
+        kind="error"
+        asPageShell={true}
+        title="No hemos podido mostrar tu perfil"
+        description="Ha ocurrido un error inesperado al cargar esta sección. Tus datos guardados no se han modificado."
+        onRetry={reset}
+        secondaryHref="/explorar"
+        secondaryLabel="Explorar retos"
+      />
+    </main>
+  );
+}
