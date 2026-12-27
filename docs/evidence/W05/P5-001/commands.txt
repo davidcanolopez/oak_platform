@@ -1,0 +1,56 @@
+# Comandos ejecutados y códigos de salida — P5-001 (base_sha: 64771190fa2d9206c05508561745dcc60b15d549)
+
+git checkout -b feat/p5-001-invite-accept origin/master
+  exit=0
+
+corepack pnpm install --frozen-lockfile --prefer-offline
+  exit=0 (Done in 2m 32.2s using pnpm v10.34.9)
+
+corepack pnpm run format:check
+  exit=0 (All matched files use Prettier code style!)
+
+corepack pnpm run lint
+  exit=0 (eslint . --max-warnings=0; 178 files, 0 errors, 0 warnings)
+
+corepack pnpm run typecheck
+  exit=0 (tsc --noEmit)
+
+corepack pnpm run test:contract
+  exit=0 (PASS 11/11 -> reports/contract/fail-closed.json)
+
+corepack pnpm run security:sca
+  exit=0 (PASS high=0, critical=0, moderate=5, low=1 -> reports/security/sca-audit.json)
+
+corepack pnpm run security:sast
+  exit=0 (PASS 6/6 -> reports/security/sast-fail-closed.json)
+
+corepack pnpm run security:secrets
+  exit=0 (PASS files=529, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH -> reports/security/secret-scan.json)
+
+corepack pnpm run test:unit
+  exit=0 (216/216 tests passed, 0 failures, 0 errors -> reports/unit/junit.xml)
+
+corepack pnpm run test:coverage
+  exit=0 (global: L=98.57% [3930/3987], B=95.09% [3178/3342], F=99.06% [740/747], S=98.49% [3983/4044])
+  - src/app/pro/invitacion/route.ts: L=100% (6/6), B=100% (0/0), F=100% (3/3), S=100% (6/6)
+  - src/app/api/v1/pro/invitations/accept/route.ts: L=100% (6/6), B=100% (0/0), F=100% (3/3), S=100% (6/6)
+  - src/modules/organization/domain/membership.ts: L=100% (70/70), B=100% (75/75), F=100% (16/16), S=100% (71/71)
+  - src/modules/organization/domain/organization-errors.ts: L=100% (25/25), B=100% (4/4), F=100% (17/17), S=100% (25/25)
+  - src/modules/organization/application/accept-invitation.ts: L=100% (15/15), B=100% (8/8), F=100% (2/2), S=100% (15/15)
+  - src/modules/organization/index.ts: L=100% (85/85), B=96.77% (60/62), F=100% (8/8), S=100% (85/85)
+  - src/modules/organization/infrastructure/organization-repository.ts: L=99.27% (137/138), B=98.38% (61/62), F=100% (32/32), S=99.29% (140/141)
+
+corepack pnpm run db:migrate:fresh
+  exit=0 (PASS mode=pglite-dev, tables=17/17, forceRls=17/17 -> reports/db/migrate-fresh.json)
+
+corepack pnpm run db:migrate:previous
+  exit=0 (PASS mode=pglite-dev, tables=17/17, forceRls=17/17, refErrors=0 -> reports/db/migrate-previous.json)
+
+corepack pnpm run db:seed:check
+  exit=0 (PASS mode=pglite-dev, tables=17/17, forceRls=17/17, regCents=18650, payCents=17050 -> reports/db/seed-check.json)
+
+corepack pnpm exec vitest run --project integration --no-file-parallelism --reporter=default --reporter=junit --outputFile=reports/integration/junit.xml
+  exit=0 (7/7 test files, 45/45 tests passed, 97.31s -> reports/integration/junit.xml; secuencial en Windows por contención WASM de PGlite)
+
+corepack pnpm run build
+  exit=0 (Next.js 16.4.6 Turbopack; rutas /api/v1/pro/invitations/accept y /pro/invitacion generadas como dinámicas)

@@ -172,6 +172,32 @@ export function createInvitedMembership(
   };
 }
 
+export interface ActorEmailVerificationSnapshot {
+  readonly email: string | null;
+  readonly emailVerifiedAtUtc: string | null;
+  readonly deletedAtUtc: string | null;
+}
+
+export function canVerifiedActorAcceptInvitedEmail(
+  actor: ActorEmailVerificationSnapshot | null,
+  invitedEmail: string | null,
+): boolean {
+  if (
+    !actor ||
+    actor.deletedAtUtc !== null ||
+    !actor.email ||
+    actor.email.trim().length === 0 ||
+    !actor.emailVerifiedAtUtc ||
+    actor.emailVerifiedAtUtc.trim().length === 0
+  ) {
+    return false;
+  }
+  if (!invitedEmail || invitedEmail.trim().length === 0) {
+    return false;
+  }
+  return normalizeEmail(actor.email) === normalizeEmail(invitedEmail);
+}
+
 export interface AcceptInvitationTransitionInput {
   readonly actorUserId: string;
   readonly tokenHashMatches: boolean;

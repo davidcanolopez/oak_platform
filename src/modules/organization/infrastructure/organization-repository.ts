@@ -4,6 +4,7 @@ import type { ActiveOrganizationContext, OrgRole } from "@/modules/identity/doma
 import { withRlsContext, type DbExecutor, type DbTransaction } from "@/shared/infrastructure/db";
 import { withSystemBypassTx } from "@/shared/infrastructure/db/admin-client";
 import {
+  canVerifiedActorAcceptInvitedEmail,
   createInvitedMembership,
   toMembershipSummary,
   transitionAcceptInvitation,
@@ -20,6 +21,7 @@ import {
 import {
   alreadyActiveOrgMemberError,
   duplicateOpenInvitationError,
+  invitationEmailMismatchForbiddenError,
   invitationExpiredOrConsumedError,
   orgForbiddenError,
   orgNotFoundError,
@@ -458,6 +460,9 @@ export function createPgOrganizationRepository(executor?: DbExecutor): Organizat
           const tokenHashMatches = current.invitationTokenHash
             ? verifyInvitationTokenHashConstantTime(computedHash, current.invitationTokenHash)
             : verifyInvitationTokenHashConstantTime(computedHash, ZERO_SHA256_HEX);
+          if (!tokenHashMatches) {
+            throw invitationExpiredOrConsumedError();
+          }
 
           await assertOrganizationActive(tx, current.organizationId);
 
@@ -478,6 +483,31 @@ export function createPgOrganizationRepository(executor?: DbExecutor): Organizat
             nowUtc: input.nowUtc,
           });
 
+          // AMB-P5-02 fail-closed: require verified, non-deleted account matching invited_email
+          // without consuming the token or disclosing invited_email on mismatch.
+          const userRes = await tx.query<{
+            readonly email: string | null;
+            readonly email_verified_at_utc: string | Date | null;
+            readonly deleted_at_utc: string | Date | null;
+          }>(
+            `SELECT email, email_verified_at_utc, deleted_at_utc
+             FROM public.users
+             WHERE id = $1::uuid
+             LIMIT 1`,
+            [input.actorUserId],
+          );
+          const userRow = userRes.rows[0];
+          const actorEmailSnapshot = userRow
+            ? {
+                email: userRow.email ? String(userRow.email) : null,
+                emailVerifiedAtUtc: toIsoOrNull(userRow.email_verified_at_utc),
+                deletedAtUtc: toIsoOrNull(userRow.deleted_at_utc),
+              }
+            : null;
+          if (!canVerifiedActorAcceptInvitedEmail(actorEmailSnapshot, current.invitedEmail)) {
+            throw invitationEmailMismatchForbiddenError();
+          }
+
           try {
             await tx.query(
               `UPDATE public.organization_memberships
@@ -489,7 +519,8 @@ export function createPgOrganizationRepository(executor?: DbExecutor): Organizat
                    accepted_at_utc = $3::timestamptz,
                    revoked_at_utc = NULL,
                    updated_at_utc = $3::timestamptz
-               WHERE id = $1::uuid`,
+               WHERE id = $1::uuid
+                 AND status = 'INVITED'`,
               [next.id, next.userId, nowIso],
             );
           } catch (error) {
