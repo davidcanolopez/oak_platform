@@ -1,0 +1,285 @@
+{
+  "task_id": "P3-012",
+  "gate_id": "G1-G4",
+  "commit_sha": "43216fc1c52d976c19977a4754569c608c459276",
+  "base_sha": "43216fc1c52d976c19977a4754569c608c459276",
+  "environment": {
+    "os": "Microsoft Windows NT (PowerShell 5.1)",
+    "node": "v24.16.0",
+    "pnpm": "10.34.9",
+    "db_engine_local": "@electric-sql/pglite@0.5.16 (PostgreSQL 18.6 WASM)",
+    "browser_engine_local": "system-chrome (firefox/webkit NOT installed)",
+    "branch": "feat/p3-012-discovery-gate-audit",
+    "github_remote": "https://github.com/davidcanolopez/oak_platform.git",
+    "ci_runner": "github-actions ubuntu-latest (gitleaks v8.30.1) + GitGuardian Security Checks"
+  },
+  "started_at": "2026-12-27T10:05:45Z",
+  "finished_at": "2026-12-27T10:15:42Z",
+  "commands": [
+    {
+      "token": "INSTALL_LOCKED",
+      "command": "corepack pnpm install --frozen-lockfile --force",
+      "exit_code": 0,
+      "duration_ms": 61620
+    },
+    {
+      "token": "FORMAT_CHECK",
+      "command": "corepack pnpm run format:check",
+      "exit_code": 0,
+      "duration_ms": 6907
+    },
+    {
+      "token": "LINT",
+      "command": "corepack pnpm run lint",
+      "exit_code": 0,
+      "duration_ms": null
+    },
+    {
+      "token": "TYPECHECK",
+      "command": "corepack pnpm run typecheck",
+      "exit_code": 0,
+      "duration_ms": 12697
+    },
+    {
+      "token": "CONTRACT_TEST",
+      "command": "corepack pnpm run test:contract",
+      "exit_code": 0,
+      "duration_ms": null
+    },
+    {
+      "token": "SCA",
+      "command": "corepack pnpm run security:sca",
+      "exit_code": 0,
+      "duration_ms": null
+    },
+    {
+      "token": "SAST",
+      "command": "corepack pnpm run security:sast",
+      "exit_code": 0,
+      "duration_ms": null
+    },
+    {
+      "token": "SECRET_SCAN",
+      "command": "corepack pnpm run security:secrets",
+      "exit_code": 0,
+      "duration_ms": null
+    },
+    {
+      "token": "SBOM",
+      "command": "corepack pnpm run security:sbom",
+      "exit_code": 2,
+      "duration_ms": 764
+    },
+    {
+      "token": "UNIT_TEST",
+      "command": "corepack pnpm run test:unit",
+      "exit_code": 0,
+      "duration_ms": 28499
+    },
+    {
+      "token": "COVERAGE",
+      "command": "corepack pnpm run test:coverage",
+      "exit_code": 0,
+      "duration_ms": 31318
+    },
+    {
+      "token": "DB_MIGRATE_FRESH",
+      "command": "corepack pnpm run db:migrate:fresh",
+      "exit_code": 0,
+      "duration_ms": 4127
+    },
+    {
+      "token": "DB_MIGRATE_FROM_PREVIOUS",
+      "command": "corepack pnpm run db:migrate:previous",
+      "exit_code": 0,
+      "duration_ms": 4664
+    },
+    {
+      "token": "SEED_IDEMPOTENCY_CHECK",
+      "command": "corepack pnpm run db:seed:check",
+      "exit_code": 0,
+      "duration_ms": 5108
+    },
+    {
+      "token": "INTEGRATION_TEST",
+      "command": "corepack pnpm run test:integration",
+      "exit_code": 0,
+      "duration_ms": 29955
+    },
+    {
+      "token": "OBSERVABILITY_CHECK",
+      "command": "corepack pnpm run ops:observability-check",
+      "exit_code": 0,
+      "duration_ms": 1994
+    },
+    {
+      "token": "BUILD",
+      "command": "corepack pnpm run build",
+      "exit_code": 0,
+      "duration_ms": 30786
+    },
+    {
+      "token": "A11Y_AUTOMATED",
+      "command": "corepack pnpm run test:a11y",
+      "exit_code": 0,
+      "duration_ms": 41248
+    },
+    {
+      "token": "E2E_CRITICAL",
+      "command": "corepack pnpm run test:e2e:critical",
+      "exit_code": 0,
+      "duration_ms": 63272
+    },
+    {
+      "token": "E2E_FLAKE_CHECK",
+      "command": "corepack pnpm run test:e2e:flake",
+      "exit_code": 0,
+      "duration_ms": 175606
+    },
+    {
+      "token": "CONTRACT_FREEZE_V1_SHA256",
+      "command": "sha256 match against docs/agentic/CONTRACT_FREEZE_V1.md",
+      "exit_code": 0,
+      "duration_ms": null
+    },
+    {
+      "token": "SITES_IMMUTABILITY_SHA256",
+      "command": "sha256 match against docs/evidence/W01/P0-001/sha256-sites.txt",
+      "exit_code": 0,
+      "duration_ms": null
+    },
+    {
+      "token": "HYGIENE_AND_SEED_BANNED_MOCK",
+      "command": "LF, no UTF-8 BOM, RFC 2606 .invalid and assertNoBannedMockData(oak-seed.v1.json)",
+      "exit_code": 0,
+      "duration_ms": null
+    }
+  ],
+  "thresholds": {
+    "unit_lines_min_pct": 85,
+    "unit_branches_min_pct": 80,
+    "eslint_errors_max": 0,
+    "eslint_warnings_max": 0,
+    "skipped_tests_max": 0,
+    "e2e_retries": 0,
+    "e2e_flake_consecutive_runs": 3,
+    "a11y_critical_serious_max": 0,
+    "sca_high_critical_max": 0,
+    "secret_findings_max": 0,
+    "sbom_expected_exit_code_until_p7_005": 2,
+    "sites_sha256_match": "19/19"
+  },
+  "results": {
+    "g0_status": "PASS (2026-12-10)",
+    "g1_status": "PASS",
+    "g2_status": "PASS",
+    "g3_status": "PASS (reopened & revalidated after 20261220000001_catalog_non_draft_rls.sql; local PGlite@0.5.16 PG 18.6 WASM; real PostgreSQL required in staging/G6)",
+    "g4_status": "PARTIAL (DISCOVERY_PASS, Chromium only; firefox/webkit and Phases 4-6 pending)",
+    "g5_status": "BLOCKED",
+    "g6_status": "BLOCKED",
+    "g7_status": "BLOCKED",
+    "eslint_files": 175,
+    "eslint_errors": 0,
+    "eslint_warnings": 0,
+    "unit_suites": 18,
+    "unit_tests_passed": 211,
+    "unit_tests_skipped": 0,
+    "coverage_lines_pct": 98.54,
+    "coverage_statements_pct": 98.46,
+    "coverage_functions_pct": 99.04,
+    "coverage_branches_pct": 95.02,
+    "contract_checks": "11/11 PASS",
+    "contract_freeze_v1_match": "47/48 (only docs/agentic/GATE_STATUS.md updated)",
+    "sast_checks": "6/6 PASS",
+    "sbom_fail_closed": "FAIL_CLOSED_NOT_IMPLEMENTED (exit 2)",
+    "build": "Next.js 16.4.6 Turbopack PASS (1 static + 23 dynamic routes)",
+    "db_migrate_fresh": "PASS (pglite-dev, 17/17 FORCE RLS, 20261217000001 + 20261219000001 + 20261220000001)",
+    "db_migrate_previous": "PASS (pglite-dev, applied 20261220000001, refErrors=0, 17/17 FORCE RLS)",
+    "db_seed_check": "PASS (17/17 exact counts, totals 18650/17050/37000, duplicates=0, d109=0, nonInvalid=0)",
+    "integration_suites": 6,
+    "integration_tests_passed": 40,
+    "integration_execution_mode": "parallel (no --no-file-parallelism required on clean reproduction)",
+    "observability_checks": "4/4 PASS",
+    "a11y_automated": "8/8 PASS (30/30 matrix 6 routes x VP-01..VP-05, blocking=0, totalViolationsSum=0, badH1=0, overflows=0, system-chrome)",
+    "e2e_critical": "24/24 PASS (retries=0, flaky=0, skipped=0, system-chrome)",
+    "e2e_flake": "3/3 PASS (72/72: 24/24 each [57810ms, 56645ms, 56527ms], retries=0, system-chrome)",
+    "sca_high": 0,
+    "sca_critical": 0,
+    "sca_moderate": 5,
+    "sca_low": 1,
+    "sca_total_deps": 1190,
+    "sca_moderate_advisories": [
+      "GHSA-g3hv-75wg-m249 (minimatch x2)",
+      "GHSA-qxr8-q827-836c (glob x1)",
+      "GHSA-c859-jr93-m5j4 (minimatch x2)"
+    ],
+    "sca_prod_low_advisory": "minimatch GHSA-3924-r96c-gp9w (@sentry/nextjs>@sentry/bundler-plugins>glob>minimatch, patched >=11.0.10)",
+    "secret_scan_files": 520,
+    "secret_scan_findings": 0,
+    "gitleaks_local": "NOT_INSTALLED_IN_LOCAL_PATH",
+    "gitleaks_ci_master_run": 52092076406,
+    "p3_mnt_02_master_run_note": "run 51943509152 (81c12a5b) failed security:sca (high=3 @cyclonedx/cdxgen>cheerio); remediated by P3-MNT-03 PR #47 (69ac4ee0, run 51952275808 success)",
+    "sites_sha256_match": "19/19",
+    "hygiene_code_files_checked": 173,
+    "hygiene_bom": 0,
+    "hygiene_crlf": 0,
+    "hygiene_seed_emails_total": 22,
+    "hygiene_seed_non_invalid_emails": 0,
+    "hygiene_seed_banned_mock": "PASS",
+    "active_canonical_tokens": "19/30 (18 npm scripts + INSTALL_LOCKED)",
+    "future_fail_closed_tokens": "11/30 exit 2 (incl. deploy:preview, security:sbom)",
+    "task_board_total_rows": 121,
+    "task_board_original_ids_preserved": 118,
+    "task_board_aux_added": [
+      "P3-MNT-01 (PR #45 ea48e1e2)",
+      "P3-MNT-02 (PR #46 81c12a5b)",
+      "P3-MNT-03 (PR #47 69ac4ee0)"
+    ],
+    "task_board_unlocked_ready": ["P4-001", "P5-001"],
+    "prs_traced": "#35..#49",
+    "ci_workflow_gap": ".github/workflows/ci.yml omits contract, sast, db:*, integration, observability, e2e, a11y, flake",
+    "contract_gap_note": "POST /api/v1/auth/reauth (P2-004) absent as standalone path in frozen oak-api.v1.json"
+  },
+  "artifacts": [
+    {
+      "path": "docs/agentic/TASK_BOARD.md",
+      "name": "TASK_BOARD.md",
+      "format": "md",
+      "sha256": "813b7b7bd5d9b83749fe58b4cc5f3b3462e3b9abb88367c44143095eee717bdc"
+    },
+    {
+      "path": "docs/agentic/GATE_STATUS.md",
+      "name": "GATE_STATUS.md",
+      "format": "md",
+      "sha256": "801a12cbcc29a2e03aea236f743b1066b0c06eb463d318a0565c50b7d2f7049a"
+    },
+    {
+      "path": "docs/agentic/packets/P3-012.md",
+      "name": "P3-012.md",
+      "format": "md",
+      "sha256": "6e3d66db5ea64fbc41c5d2dd25df217ae8569286ff39783108d9127a7c71bfb4"
+    },
+    {
+      "path": "docs/evidence/W04/P3-012/summary.md",
+      "name": "summary.md",
+      "format": "md",
+      "sha256": "744fa86564940b48daff95a20638ef532de27f14d7f96812e98147820e0cc063"
+    },
+    {
+      "path": "docs/evidence/W04/P3-012/approvals.md",
+      "name": "approvals.md",
+      "format": "md",
+      "sha256": "b427613b8aefe80a40ce82d3c7c3485fa3b99dcc12d97f699ae0af7534268ed5"
+    },
+    {
+      "path": "docs/evidence/W04/P3-012/commands.txt",
+      "name": "commands.txt",
+      "format": "txt",
+      "sha256": "b7606de76f286bedc544d1dc94efca56a6ad1904ee54c573df230022f504cb50"
+    }
+  ],
+  "defects": [],
+  "reviewer": "auditor-no-funcional (PENDIENTE PEER_REVIEW); Release Guardian independiente en sesión separada (PENDIENTE ACEPTADA)",
+  "status": "PARTIAL (DISCOVERY_PASS)",
+  "reason": "Reproduced clean over master @ 43216fc1c52d976c19977a4754569c608c459276: G1 PASS, G2 PASS, G3 PASS (reopened and revalidated after 20261220000001_catalog_non_draft_rls.sql on local PGlite@0.5.16 PG 18.6 WASM; real PostgreSQL mandatory in staging/G6), G4 PARTIAL (DISCOVERY_PASS, Chromium only: 30/30 a11y + 24/24 critical + 72/72 flake; firefox/webkit and Phases 4-6 pending), G5-G7 BLOCKED. Zero P0/P1 defects open in Discovery scope; P3 observations traced and candidate P3-012 awaits independent PEER_REVIEW and separate Release Guardian verdict prior to merge."
+}
