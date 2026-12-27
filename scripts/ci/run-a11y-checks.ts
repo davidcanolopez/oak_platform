@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { detectBrowserEnvironment } from "../../tests/e2e/support/browser-detect";
-import { startLocalE2eStack } from "../../tests/e2e/support/local-stack";
+import { E2E_PUBLISHED_EVENT_SLUG, startLocalE2eStack } from "../../tests/e2e/support/local-stack";
 
 interface PlaywrightJsonSuite {
   readonly specs?: readonly {
@@ -162,7 +162,14 @@ async function main(): Promise<void> {
     return sum + (rec.blockingCount ?? 0);
   }, 0);
 
-  const a11yRoutes = ["/", "/explorar", "/entrar", "/registro", "/recuperar-acceso"] as const;
+  const a11yRoutes = [
+    "/",
+    "/explorar",
+    `/retos/${E2E_PUBLISHED_EVENT_SLUG}`,
+    "/entrar",
+    "/registro",
+    "/recuperar-acceso",
+  ] as const;
   const viewportsCount = 5;
   const expectedMatrixChecks = a11yRoutes.length * viewportsCount;
 

@@ -5,12 +5,312 @@ import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
+import { DEFAULT_SEED_DATASET_PATH, seedDeterministicDataset } from "../../../scripts/db/seed";
 import { applyMigrations, type EphemeralPgHandle } from "../../../scripts/db/with-ephemeral-pg";
 import { createPgliteDbExecutor } from "../../../src/shared/infrastructure/db/pool";
 
 export const E2E_VERIFIED_ATHLETE_ID = "20000000-0000-4000-8000-000000000010";
 export const E2E_VERIFIED_ATHLETE_EMAIL = "atleta-e2e@test.oak.invalid";
 export const E2E_SAMPLE_EVENT_ID = "40000000-0000-4000-8000-000000000001";
+export const E2E_PUBLISHED_EVENT_SLUG = "trail-puentes-viejas-lozoya";
+export const E2E_CANONICAL_PUBLISHED_COUNT = 6;
+export const E2E_PAGINATION_EXTRA_EVENTS_COUNT = 7;
+export const E2E_TOTAL_PUBLISHED_EVENTS_COUNT =
+  E2E_CANONICAL_PUBLISHED_COUNT + E2E_PAGINATION_EXTRA_EVENTS_COUNT;
+
+const ORG_TRAIL_ID = "10000000-0000-4000-8000-000000000001";
+const ORG_RUNNING_ID = "10000000-0000-4000-8000-000000000002";
+
+interface E2ePaginationEventFixture {
+  readonly id: string;
+  readonly modalityId: string;
+  readonly priceTierId: string;
+  readonly organizationId: string;
+  readonly slug: string;
+  readonly title: string;
+  readonly discipline: "trail" | "running";
+  readonly municipality: string;
+  readonly locationName: string;
+  readonly startsAtUtc: string;
+  readonly registrationClosesAtUtc: string;
+  readonly modalityName: string;
+  readonly distanceMeters: number;
+  readonly elevationGainMeters: number;
+  readonly level: "INICIACION" | "MEDIO" | "AVANZADO";
+  readonly timeLimitMinutes: number;
+  readonly capacityLimit: number;
+  readonly reservedCount: number;
+  readonly amountCents: number;
+  readonly managementFeeCents: number;
+}
+
+// Seven future-dated synthetic published events (> 2027-06-19) so oak-seed.v1 remains first on / and /explorar page 1,
+// while enabling real multi-page navigation (total=13, pageSize=12 -> Página 1 de 2 / Página 2 de 2).
+const E2E_PAGINATION_EXTRA_EVENTS: readonly E2ePaginationEventFixture[] = [
+  {
+    id: "40000000-0000-4000-8000-000000000101",
+    modalityId: "50000000-0000-4000-8000-000000000101",
+    priceTierId: "60000000-0000-4000-8000-000000000101",
+    organizationId: ORG_TRAIL_ID,
+    slug: "cross-pinares-cercedilla-verano",
+    title: "Cross Pinares de Cercedilla",
+    discipline: "trail",
+    municipality: "Cercedilla",
+    locationName: "Valle de la Fuenfría",
+    startsAtUtc: "2027-07-04T07:30:00Z",
+    registrationClosesAtUtc: "2027-07-01T21:59:59Z",
+    modalityName: "Pinares 13K",
+    distanceMeters: 13000,
+    elevationGainMeters: 480,
+    level: "MEDIO",
+    timeLimitMinutes: 165,
+    capacityLimit: 140,
+    reservedCount: 38,
+    amountCents: 2100,
+    managementFeeCents: 150,
+  },
+  {
+    id: "40000000-0000-4000-8000-000000000102",
+    modalityId: "50000000-0000-4000-8000-000000000102",
+    priceTierId: "60000000-0000-4000-8000-000000000102",
+    organizationId: ORG_RUNNING_ID,
+    slug: "carrera-dehesa-guadarrama",
+    title: "Carrera Dehesa de Guadarrama",
+    discipline: "running",
+    municipality: "Guadarrama",
+    locationName: "Parque de la Dehesa",
+    startsAtUtc: "2027-07-18T08:00:00Z",
+    registrationClosesAtUtc: "2027-07-15T21:59:59Z",
+    modalityName: "8K Dehesa",
+    distanceMeters: 8000,
+    elevationGainMeters: 90,
+    level: "INICIACION",
+    timeLimitMinutes: 75,
+    capacityLimit: 220,
+    reservedCount: 54,
+    amountCents: 1400,
+    managementFeeCents: 100,
+  },
+  {
+    id: "40000000-0000-4000-8000-000000000103",
+    modalityId: "50000000-0000-4000-8000-000000000103",
+    priceTierId: "60000000-0000-4000-8000-000000000103",
+    organizationId: ORG_TRAIL_ID,
+    slug: "senda-paular-rascafria",
+    title: "Senda del Paular",
+    discipline: "trail",
+    municipality: "Rascafría",
+    locationName: "Área del Puente del Perdón",
+    startsAtUtc: "2027-08-01T07:00:00Z",
+    registrationClosesAtUtc: "2027-07-29T21:59:59Z",
+    modalityName: "Valle 24K",
+    distanceMeters: 24000,
+    elevationGainMeters: 820,
+    level: "AVANZADO",
+    timeLimitMinutes: 300,
+    capacityLimit: 120,
+    reservedCount: 41,
+    amountCents: 2900,
+    managementFeeCents: 200,
+  },
+  {
+    id: "40000000-0000-4000-8000-000000000104",
+    modalityId: "50000000-0000-4000-8000-000000000104",
+    priceTierId: "60000000-0000-4000-8000-000000000104",
+    organizationId: ORG_TRAIL_ID,
+    slug: "ruta-hueco-soto-real",
+    title: "Ruta Hueco de San Blas",
+    discipline: "trail",
+    municipality: "Soto del Real",
+    locationName: "Parque del Río",
+    startsAtUtc: "2027-08-15T07:30:00Z",
+    registrationClosesAtUtc: "2027-08-12T21:59:59Z",
+    modalityName: "Sendero 15K",
+    distanceMeters: 15000,
+    elevationGainMeters: 520,
+    level: "MEDIO",
+    timeLimitMinutes: 195,
+    capacityLimit: 150,
+    reservedCount: 47,
+    amountCents: 2300,
+    managementFeeCents: 150,
+  },
+  {
+    id: "40000000-0000-4000-8000-000000000105",
+    modalityId: "50000000-0000-4000-8000-000000000105",
+    priceTierId: "60000000-0000-4000-8000-000000000105",
+    organizationId: ORG_RUNNING_ID,
+    slug: "popular-atalaya-torrelodones",
+    title: "Popular Atalaya de Torrelodones",
+    discipline: "running",
+    municipality: "Torrelodones",
+    locationName: "Avenida de la Atalaya",
+    startsAtUtc: "2027-09-05T08:30:00Z",
+    registrationClosesAtUtc: "2027-09-02T21:59:59Z",
+    modalityName: "Urbana 10K",
+    distanceMeters: 10000,
+    elevationGainMeters: 120,
+    level: "INICIACION",
+    timeLimitMinutes: 85,
+    capacityLimit: 240,
+    reservedCount: 62,
+    amountCents: 1600,
+    managementFeeCents: 100,
+  },
+  {
+    id: "40000000-0000-4000-8000-000000000106",
+    modalityId: "50000000-0000-4000-8000-000000000106",
+    priceTierId: "60000000-0000-4000-8000-000000000106",
+    organizationId: ORG_TRAIL_ID,
+    slug: "monte-silla-felipe-el-escorial",
+    title: "Travesía Silla de Felipe II",
+    discipline: "trail",
+    municipality: "El Escorial",
+    locationName: "Finca La Herrería",
+    startsAtUtc: "2027-09-12T07:30:00Z",
+    registrationClosesAtUtc: "2027-09-09T21:59:59Z",
+    modalityName: "Bosque 29K",
+    distanceMeters: 29000,
+    elevationGainMeters: 1080,
+    level: "AVANZADO",
+    timeLimitMinutes: 345,
+    capacityLimit: 110,
+    reservedCount: 29,
+    amountCents: 3200,
+    managementFeeCents: 200,
+  },
+  {
+    id: "40000000-0000-4000-8000-000000000107",
+    modalityId: "50000000-0000-4000-8000-000000000107",
+    priceTierId: "60000000-0000-4000-8000-000000000107",
+    organizationId: ORG_RUNNING_ID,
+    slug: "vuelta-monte-pilar-majadahonda",
+    title: "Vuelta Monte del Pilar",
+    discipline: "running",
+    municipality: "Majadahonda",
+    locationName: "Monte del Pilar",
+    startsAtUtc: "2027-09-26T08:00:00Z",
+    registrationClosesAtUtc: "2027-09-23T21:59:59Z",
+    modalityName: "Pista 12K",
+    distanceMeters: 12000,
+    elevationGainMeters: 135,
+    level: "MEDIO",
+    timeLimitMinutes: 105,
+    capacityLimit: 260,
+    reservedCount: 73,
+    amountCents: 1800,
+    managementFeeCents: 100,
+  },
+];
+
+async function seedE2ePaginationEvents(pglite: PGlite): Promise<void> {
+  const seedTimestamp = "2026-11-18T22:00:00Z";
+  const publishedAtUtc = "2026-11-01T00:00:00Z";
+
+  await pglite.transaction(async (tx) => {
+    for (const ev of E2E_PAGINATION_EXTRA_EVENTS) {
+      const publicContactEmail = `${ev.slug}@oak-demo.invalid`;
+      const privateOpsContactEmail = `ops-${ev.slug}@oak-demo.invalid`;
+      const totalCents = ev.amountCents + ev.managementFeeCents;
+
+      await tx.query(
+        `INSERT INTO public.events (
+           id, organization_id, slug, title, discipline, status, region, municipality,
+           location_name, starts_at_utc, registration_closes_at_utc, timezone,
+           regulation_summary, cancellation_policy_summary, public_contact_email,
+           published_at_utc, created_at_utc, updated_at_utc
+         )
+         VALUES (
+           $1::uuid, $2::uuid, $3, $4, $5, 'PUBLISHED', 'Comunidad de Madrid', $6,
+           $7, $8, $9, 'Europe/Madrid',
+           'Reglamento sintético E2E con uso de dorsal visible y respeto al entorno.',
+           'Devolución íntegra hasta 14 días antes de la salida según política sintética.',
+           $10, $11, $12, $12
+         )
+         ON CONFLICT (id) DO NOTHING`,
+        [
+          ev.id,
+          ev.organizationId,
+          ev.slug,
+          ev.title,
+          ev.discipline,
+          ev.municipality,
+          ev.locationName,
+          ev.startsAtUtc,
+          ev.registrationClosesAtUtc,
+          publicContactEmail,
+          publishedAtUtc,
+          seedTimestamp,
+        ],
+      );
+
+      await tx.query(
+        `INSERT INTO public.event_private_ops (
+           event_id, organization_id, internal_notes, private_ops_contact_email,
+           private_ops_phone, commercial_notes, updated_at_utc
+         )
+         VALUES (
+           $1::uuid, $2::uuid, $3, $4, NULL, $5, $6
+         )
+         ON CONFLICT (event_id) DO NOTHING`,
+        [
+          ev.id,
+          ev.organizationId,
+          `Operativa interna sintética E2E para ${ev.title}.`,
+          privateOpsContactEmail,
+          "Suplemento E2E determinista para validar paginación > 12 retos.",
+          seedTimestamp,
+        ],
+      );
+
+      await tx.query(
+        `INSERT INTO public.event_modalities (
+           id, event_id, name, distance_meters, elevation_gain_meters, level,
+           time_limit_minutes, capacity_limit, reserved_count, created_at_utc, updated_at_utc
+         )
+         VALUES (
+           $1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $10
+         )
+         ON CONFLICT (id) DO NOTHING`,
+        [
+          ev.modalityId,
+          ev.id,
+          ev.modalityName,
+          ev.distanceMeters,
+          ev.elevationGainMeters,
+          ev.level,
+          ev.timeLimitMinutes,
+          ev.capacityLimit,
+          ev.reservedCount,
+          seedTimestamp,
+        ],
+      );
+
+      await tx.query(
+        `INSERT INTO public.price_tiers (
+           id, event_modality_id, label, amount_cents, management_fee_cents,
+           total_cents, currency, valid_from_utc, valid_until_utc, max_quantity,
+           created_at_utc, updated_at_utc
+         )
+         VALUES (
+           $1::uuid, $2::uuid, 'General', $3, $4, $5, 'EUR', $6, $7, $8, $9, $9
+         )
+         ON CONFLICT (id) DO NOTHING`,
+        [
+          ev.priceTierId,
+          ev.modalityId,
+          ev.amountCents,
+          ev.managementFeeCents,
+          totalCents,
+          publishedAtUtc,
+          ev.registrationClosesAtUtc,
+          ev.capacityLimit,
+          seedTimestamp,
+        ],
+      );
+    }
+  });
+}
 
 export interface LocalE2eStack {
   readonly baseUrl: string;
@@ -156,6 +456,19 @@ async function startPgliteWireServer(): Promise<{
   };
 
   await applyMigrations(handle);
+  await seedDeterministicDataset({
+    executor,
+    datasetPath: DEFAULT_SEED_DATASET_PATH,
+    rawEnv: {
+      APP_ENV: "test",
+      DATABASE_URL: "postgresql://postgres@127.0.0.1:5432/oak_test",
+      NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: "synthetic-anon-key-e2e",
+      OAK_ENABLE_LIVE_PAYMENTS: "false",
+      OAK_ALLOW_DEMO_SEED: "true",
+    },
+  });
+  await seedE2ePaginationEvents(pglite);
   await pglite.query(
     `INSERT INTO public.users
        (id, email, platform_role, mfa_enabled, email_verified_at_utc, last_auth_at_utc, created_at_utc, updated_at_utc)
