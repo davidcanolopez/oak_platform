@@ -44,8 +44,13 @@ export const MoneyEurCentsBreakdownSchema = z
     currency: z.literal(CURRENCY_EUR),
   })
   .refine(
-    (value) => value.totalCents === value.unitAmountCents + value.feeCents,
-    "totalCents must equal unitAmountCents + feeCents.",
+    (value) =>
+      Number.isSafeInteger(value.unitAmountCents) &&
+      Number.isSafeInteger(value.feeCents) &&
+      Number.isSafeInteger(value.totalCents) &&
+      Number.isSafeInteger(value.unitAmountCents + value.feeCents) &&
+      value.totalCents === value.unitAmountCents + value.feeCents,
+    "totalCents must equal unitAmountCents + feeCents within safe integer range.",
   );
 
 export type MoneyEurCentsBreakdown = z.infer<typeof MoneyEurCentsBreakdownSchema>;
