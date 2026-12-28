@@ -121,7 +121,10 @@ export type EventPrivateOpsInput = z.infer<typeof EventPrivateOpsInputSchema>;
 
 export const PriceTierInputSchema = z
   .strictObject({
-    id: z.uuid().optional(),
+    id: z
+      .uuid()
+      .transform((value) => value.toLowerCase())
+      .optional(),
     label: singleLineTextSchema(1, 80, "label"),
     amountCents: NonNegativeCentsSchema.max(PG_INT32_MAX),
     managementFeeCents: NonNegativeCentsSchema.max(PG_INT32_MAX),
@@ -151,7 +154,10 @@ export type PriceTierInput = z.infer<typeof PriceTierInputSchema>;
 
 export const ModalityInputSchema = z
   .strictObject({
-    id: z.uuid().optional(),
+    id: z
+      .uuid()
+      .transform((value) => value.toLowerCase())
+      .optional(),
     name: singleLineTextSchema(2, 120, "name"),
     distanceMeters: z.number().int().min(1).max(PG_INT32_MAX),
     elevationGainMeters: z.number().int().min(0).max(PG_INT32_MAX),
@@ -163,14 +169,15 @@ export const ModalityInputSchema = z
   .superRefine((modality, ctx) => {
     const seenLabels = new Set<string>();
     modality.priceTiers.forEach((tier, index) => {
-      if (seenLabels.has(tier.label)) {
+      const normalizedLabel = tier.label.trim().toLowerCase();
+      if (seenLabels.has(normalizedLabel)) {
         ctx.addIssue({
           code: "custom",
           path: ["priceTiers", index, "label"],
           message: "Price tier label must be unique within the modality.",
         });
       }
-      seenLabels.add(tier.label);
+      seenLabels.add(normalizedLabel);
       if (tier.maxQuantity > modality.capacityLimit) {
         ctx.addIssue({
           code: "custom",
@@ -182,6 +189,51 @@ export const ModalityInputSchema = z
   });
 
 export type ModalityInput = z.infer<typeof ModalityInputSchema>;
+
+function validateModalitiesCollection(
+  modalities: readonly ModalityInput[],
+  ctx: z.RefinementCtx,
+): void {
+  const seenNames = new Set<string>();
+  const seenModalityIds = new Set<string>();
+  const seenPriceTierIds = new Set<string>();
+
+  modalities.forEach((modality, modIndex) => {
+    const normalizedName = modality.name.trim().toLowerCase();
+    if (seenNames.has(normalizedName)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["modalities", modIndex, "name"],
+        message: "Modality name must be unique within the event.",
+      });
+    }
+    seenNames.add(normalizedName);
+
+    if (modality.id !== undefined) {
+      if (seenModalityIds.has(modality.id)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["modalities", modIndex, "id"],
+          message: "Modality id must be unique within the payload.",
+        });
+      }
+      seenModalityIds.add(modality.id);
+    }
+
+    modality.priceTiers.forEach((tier, tierIndex) => {
+      if (tier.id !== undefined) {
+        if (seenPriceTierIds.has(tier.id)) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["modalities", modIndex, "priceTiers", tierIndex, "id"],
+            message: "Price tier id must be unique within the payload.",
+          });
+        }
+        seenPriceTierIds.add(tier.id);
+      }
+    });
+  });
+}
 
 export const CreateEventDraftRequestSchema = z
   .strictObject({
@@ -206,17 +258,7 @@ export const CreateEventDraftRequestSchema = z
         message: "registrationClosesAtUtc must be earlier than or equal to startsAtUtc.",
       });
     }
-    const seenNames = new Set<string>();
-    payload.modalities.forEach((modality, index) => {
-      if (seenNames.has(modality.name)) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["modalities", index, "name"],
-          message: "Modality name must be unique within the event.",
-        });
-      }
-      seenNames.add(modality.name);
-    });
+    validateModalitiesCollection(payload.modalities, ctx);
   });
 
 export type CreateEventDraftRequest = z.infer<typeof CreateEventDraftRequestSchema>;
@@ -246,6 +288,9 @@ export const UpdateEventDraftRequestSchema = z
         path: ["registrationClosesAtUtc"],
         message: "registrationClosesAtUtc must be earlier than or equal to startsAtUtc.",
       });
+    }
+    if (payload.modalities !== undefined) {
+      validateModalitiesCollection(payload.modalities, ctx);
     }
   });
 
