@@ -8,7 +8,10 @@ import {
   type LocalE2eStack,
 } from "./support/local-stack";
 
-const EVIDENCE_DIR = path.resolve(process.cwd(), "docs", "evidence", "W04", "P4-007");
+const EVIDENCE_DIR =
+  process.env.OAK_UPDATE_EVIDENCE === "1"
+    ? path.resolve(process.cwd(), "docs", "evidence", "W04", "P4-007")
+    : path.resolve(process.cwd(), "reports", "e2e", "perfil-evidence");
 const PROFILE_TITLE = "Perfil y privacidad | OAK";
 
 const REFERENCE_VIEWPORTS = [
@@ -90,6 +93,7 @@ test.describe.configure({ mode: "serial" });
 
 test.describe("Athlete Profile & Privacy /perfil E2E (@p4-perfil)", () => {
   test.beforeAll(async () => {
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Controlled repo path (reports/e2e/perfil-evidence or docs/evidence/W04/P4-007).
     fs.mkdirSync(EVIDENCE_DIR, { recursive: true });
     if (!activeBaseUrl) {
       ownedStack = await startLocalE2eStack();
@@ -403,6 +407,7 @@ test.describe("Athlete Profile & Privacy /perfil E2E (@p4-perfil)", () => {
       blockingCriticalSeriousTotal: axeChecks.reduce((sum, c) => sum + c.blockingCount, 0),
       checks: axeChecks,
     };
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Controlled repo path (reports/e2e/perfil-evidence or docs/evidence/W04/P4-007).
     fs.writeFileSync(
       path.join(EVIDENCE_DIR, "axe-perfil-report.json"),
       `${JSON.stringify(axeReport, null, 2)}\n`,

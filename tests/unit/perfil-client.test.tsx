@@ -27,6 +27,7 @@ import {
   PROFILE_SESSION_EXPIRED_HREF,
   ProfileHeaderNav,
   ProfileWorkspace,
+  readSafeJson,
   sortConsentHistoryDescending,
   toConsentClientItem,
   toProfileClientData,
@@ -973,6 +974,296 @@ describe("ProfileWorkspace interactions (datos, preferencias, privacidad)", () =
     await user.click(retryBtn);
     await waitFor(() => {
       expect(routerPushMock).toHaveBeenCalledWith(PROFILE_SESSION_EXPIRED_HREF);
+    });
+  });
+
+  it("covers profile-client edge parsing, fallback messages, tie-break sorting and partial payloads", async () => {
+    // readSafeJson handles invalid JSON and non-object JSON arrays.
+    expect(await readSafeJson(new Response("not-json", { status: 200 }))).toBeNull();
+    expect(await readSafeJson(new Response("[1,2,3]", { status: 200 }))).toBeNull();
+    expect(await readSafeJson(new Response('{"ok":true}', { status: 200 }))).toEqual({ ok: true });
+
+    // sortConsentHistoryDescending breaks identical-timestamp ties by id DESC.
+    const tieA: ConsentClientItem = {
+      id: "30000000-0000-4000-8000-00000000000a",
+      registrationId: null,
+      purpose: "EVENT_COMMUNICATIONS",
+      consentVersion: "v1.0-synthetic",
+      granted: true,
+      actedAtUtc: "2026-12-20T18:00:00Z",
+      evidenceContext: "",
+    };
+    const tieB: ConsentClientItem = {
+      ...tieA,
+      id: "30000000-0000-4000-8000-00000000000b",
+      granted: false,
+    };
+    expect(sortConsentHistoryDescending([tieA, tieB])[0]?.id).toBe(tieB.id);
+
+    // parseProfileApiError fallback copy, fieldErrors filtering and non-D1-09/429/403 paths.
+    expect(parseProfileApiError(401, null, null, "Err").description).toContain(
+      "Vuelve a iniciar sesión",
+    );
+    expect(parseProfileApiError(429, null, null, "Err").description).toContain(
+      "Espera unos segundos",
+    );
+    expect(
+      parseProfileApiError(422, { code: "POLICY_LOCKED_BY_D1_09" }, null, "Err").description,
+    ).toBe(D1_09_DEFAULT_MESSAGE_ES);
+    expect(parseProfileApiError(422, null, null, "Err").description).toContain(
+      "Corrige los campos indicados",
+    );
+    expect(parseProfileApiError(403, null, null, "Err").description).toContain(
+      "Tu sesión o rol actual no permite",
+    );
+    const filtered = parseProfileApiError(
+      422,
+      {
+        code: "   ",
+        userMessageEs: 123,
+        fieldErrors: [
+          null,
+          "bad",
+          [],
+          { field: "", userMessageEs: "x" },
+          { field: "phone", userMessageEs: "Válido" },
+        ],
+      },
+      null,
+      "Err",
+    );
+    expect(filtered.fieldErrors).toEqual([{ field: "phone", message: "Válido" }]);
+
+    // extractProfileClientDataFromResponse partial/non-array/non-string edge cases.
+    const partialProfile = extractProfileClientDataFromResponse({
+      fullName: "Nora Parcial",
+      birthDate: 123,
+      phone: 456,
+      municipality: 789,
+      emergencyContactName: null,
+      emergencyContactPhone: false,
+      preferredDisciplines: "invalid",
+      preferredLevel: "INICIACION",
+    });
+    expect(partialProfile).toEqual({
+      fullName: "Nora Parcial",
+      birthDate: null,
+      phone: null,
+      municipality: null,
+      emergencyContactName: null,
+      emergencyContactPhone: null,
+      preferredDisciplines: ["trail"],
+      preferredLevel: "INICIACION",
+      d109LockStatus: "blocked_by_D1_09",
+    });
+    expect(
+      extractProfileClientDataFromResponse({
+        fullName: "Nora Vacio",
+        preferredDisciplines: ["ciclismo"],
+        preferredLevel: "OTRO",
+      }),
+    ).toMatchObject({ preferredDisciplines: ["trail"], preferredLevel: null });
+    expect(
+      extractProfileClientDataFromResponse({
+        fullName: "Nora Avanzado",
+        preferredDisciplines: ["running"],
+        preferredLevel: "AVANZADO",
+      })?.preferredLevel,
+    ).toBe("AVANZADO");
+
+    // extractConsentClientItemFromResponse and extractConsentListFromResponse edge cases.
+    expect(
+      extractConsentClientItemFromResponse({
+        id: "30000000-0000-4000-8000-000000000099",
+        registrationId: "40000000-0000-4000-8000-000000000001",
+        purpose: "EVENT_REGULATION_ACCEPTANCE",
+        consentVersion: "v1.0-synthetic",
+        granted: true,
+        actedAtUtc: "2026-12-20T18:00:00Z",
+        evidenceContext: 123,
+      }),
+    ).toMatchObject({
+      registrationId: "40000000-0000-4000-8000-000000000001",
+      purpose: "EVENT_REGULATION_ACCEPTANCE",
+      evidenceContext: "",
+    });
+    expect(
+      extractConsentClientItemFromResponse({
+        id: "bad-purpose",
+        purpose: "UNKNOWN_PURPOSE",
+        consentVersion: "v1.0",
+        granted: true,
+        actedAtUtc: "2026-12-20T18:00:00Z",
+      }),
+    ).toBeNull();
+    expect(
+      extractConsentListFromResponse({
+        items: [null, "skip", SAMPLE_CONSENT_DTO_ACCOUNT],
+      }),
+    ).toHaveLength(1);
+
+    // buildUpdateProfilePayloadFromDatos populated fields + existingProfile fallback.
+    expect(
+      buildUpdateProfilePayloadFromDatos(
+        {
+          fullName: "Carlos Completo",
+          birthDate: "1990-01-10",
+          phone: "600111222",
+          municipality: "",
+          emergencyContactName: "Marta Contacto",
+          emergencyContactPhone: "600333444",
+        },
+        SAMPLE_PROFILE_CLIENT,
+      ),
+    ).toEqual({
+      fullName: "Carlos Completo",
+      birthDate: "1990-01-10",
+      phone: "600111222",
+      municipality: null,
+      emergencyContactName: "Marta Contacto",
+      emergencyContactPhone: "600333444",
+      preferredDisciplines: ["trail"],
+      preferredLevel: "MEDIO",
+    });
+
+    // Empty municipality in existing profile for preferences builder.
+    expect(
+      buildUpdateProfilePayloadFromPreferences(
+        { ...SAMPLE_PROFILE_CLIENT, municipality: null },
+        ["trail"],
+        "INICIACION",
+      ).municipality,
+    ).toBeNull();
+  });
+
+  it("clears all datos field errors on edit, handles workspace logout catch and remaining preference/privacy branches", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProfileWorkspace
+        activeSection="datos"
+        initialProfile={SAMPLE_PROFILE_CLIENT}
+        initialConsents={[]}
+      />,
+    );
+
+    const saveBtn = screen.getByRole("button", { name: "Guardar datos personales" });
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        makeJsonResponse(422, {
+          code: "VALIDATION_ERROR",
+          fieldErrors: [
+            { field: "fullName", userMessageEs: "Err nombre" },
+            { field: "birthDate", userMessageEs: "Err fecha" },
+            { field: "phone", userMessageEs: "Err tel" },
+            { field: "municipality", userMessageEs: "Err mun" },
+            { field: "emergencyContactName", userMessageEs: "Err cont" },
+            { field: "emergencyContactPhone", userMessageEs: "Err tel cont" },
+          ],
+        }),
+      )
+      .mockRejectedValueOnce(new Error("logout offline"));
+
+    await user.click(saveBtn);
+    await waitFor(() => {
+      expect(screen.getAllByText(/Err tel cont/i)[0]).toBeVisible();
+    });
+
+    // Edit every field to exercise clearDatosFieldError for all 6 keys and onChange handlers.
+    await user.type(screen.getByLabelText(/Nombre completo/i), " X");
+    await user.clear(screen.getByLabelText(/Fecha de nacimiento/i));
+    await user.type(screen.getByLabelText(/Fecha de nacimiento/i), "1990-02-02");
+    await user.type(screen.getByLabelText(/^Teléfono de contacto\s*\(opcional\)$/i), "9");
+    await user.selectOptions(screen.getByLabelText(/Municipio habitual/i), "madrid");
+    await user.type(screen.getByLabelText(/Nombre de contacto de emergencia/i), " B");
+    await user.type(screen.getByLabelText(/Teléfono de contacto de emergencia/i), "8");
+
+    expect(screen.queryByText(/Err tel cont/i)).not.toBeInTheDocument();
+
+    // Workspace logout network catch + empty displayName header fallback.
+    await user.click(screen.getByRole("button", { name: "Cerrar sesión" }));
+    await waitFor(() => {
+      expect(screen.getByText("Sin conexión con el servidor")).toBeVisible();
+    });
+
+    cleanup();
+    render(<ProfileHeaderNav displayName="" />);
+    expect(screen.getByRole("link", { name: /Mi cuenta/i })).toBeVisible();
+
+    // Preferences single server fieldError ("1 error"), clearing preferredLevel on change, 500 danger, empty response body.
+    cleanup();
+    render(
+      <ProfileWorkspace
+        activeSection="preferencias"
+        initialProfile={SAMPLE_PROFILE_CLIENT}
+        initialConsents={[]}
+      />,
+    );
+    const savePrefBtn = screen.getByRole("button", { name: "Guardar preferencias" });
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        makeJsonResponse(422, {
+          code: "VALIDATION_ERROR",
+          fieldErrors: [{ field: "preferredLevel", userMessageEs: "Nivel no válido" }],
+        }),
+      )
+      .mockResolvedValueOnce(makeJsonResponse(500, { code: "INTERNAL_ERROR" }))
+      .mockResolvedValueOnce(makeJsonResponse(200, {}));
+
+    await user.click(savePrefBtn);
+    await waitFor(() => {
+      expect(screen.getByText(/1 error/i)).toBeVisible();
+    });
+    // Clearing preferredLevel error via radio selection.
+    await user.click(screen.getByRole("radio", { name: /Iniciación/i }));
+    await user.click(savePrefBtn);
+    await waitFor(() => {
+      expect(screen.getByText("No hemos podido guardar tus preferencias")).toBeVisible();
+    });
+    await user.click(savePrefBtn);
+    await waitFor(() => {
+      expect(screen.getByText("Preferencias guardadas")).toBeVisible();
+    });
+
+    // Clear discipline error by checking back.
+    const trailCheckbox = screen.getByRole("checkbox", { name: /Trail/i });
+    await user.click(trailCheckbox);
+    await user.click(savePrefBtn);
+    await waitFor(() => {
+      expect(screen.getByRole("region", { name: /Hay 1 campo por revisar/i })).toBeVisible();
+    });
+    await user.click(trailCheckbox);
+    expect(
+      screen.queryByRole("region", { name: /Hay 1 campo por revisar/i }),
+    ).not.toBeInTheDocument();
+
+    // Privacidad: 429 on consent reload, 200 without items array, 500 on grant.
+    cleanup();
+    render(
+      <ProfileWorkspace
+        activeSection="privacidad"
+        initialProfile={SAMPLE_PROFILE_CLIENT}
+        initialConsents={[]}
+        initialConsentsLoadError={true}
+      />,
+    );
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(makeJsonResponse(429, { code: "TOO_MANY_REQUESTS" }))
+      .mockResolvedValueOnce(makeJsonResponse(200, {}))
+      .mockResolvedValueOnce(makeJsonResponse(500, { code: "INTERNAL_ERROR" }));
+
+    const retryBtn = screen.getByRole("button", { name: "Reintentar historial" });
+    await user.click(retryBtn);
+    await waitFor(() => {
+      expect(screen.getByText("Demasiadas solicitudes seguidas")).toBeVisible();
+    });
+    await user.click(retryBtn);
+    await user.click(screen.getByRole("checkbox", { name: /v1\.0-synthetic/i }));
+    await user.click(screen.getByRole("button", { name: "Otorgar consentimiento" }));
+    await waitFor(() => {
+      expect(screen.getByText("No hemos podido registrar tu consentimiento")).toBeVisible();
     });
   });
 });
