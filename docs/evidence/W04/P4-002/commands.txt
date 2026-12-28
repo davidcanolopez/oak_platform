@@ -1,26 +1,12 @@
-corepack pnpm install --frozen-lockfile --prefer-offline
-# exit 0 (Done in 1m 48s using pnpm v10.34.9)
+# Remediación G2 (0 cambios en src/**; solo tests unitarios + evidencia)
 
-corepack pnpm run test:contract
-# exit 0 ([CONTRACT] PASS (11/11) -> reports/contract/fail-closed.json)
+corepack pnpm exec prettier --write tests/unit/registration-repository.test.ts tests/unit/registration-steps.test.ts
+# exit 0
 
-corepack pnpm run security:sast
-# exit 0 ([SAST] PASS (6/6), ESLint exit=0 files=219 errors=0 warnings=0, tsc exit=0)
-
-corepack pnpm run security:secrets
-# exit 0 ([SECRET_SCAN] PASS (files=585, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH))
-
-corepack pnpm run security:sca
-# exit 0 ([SCA] PASS (high=0, critical=0, moderate=5, low=1))
-
-corepack pnpm exec vitest run --project integration --no-file-parallelism --reporter=default
-# exit 0 (Test Files 10 passed (10), Tests 57 passed (57), Duration 107.94s)
-
-corepack pnpm run test:unit
-# exit 0 (242/242 tests passed in 32.29s)
-
-corepack pnpm run build
-# exit 0 (Next.js 16.4.6 Turbopack compiled successfully; all 6 /api/v1/registrations/** routes dynamic)
+corepack pnpm run test:coverage
+# exit 0
+# GLOBAL TOTAL: lines=98.72% (5129/5195), statements=98.66% (5191/5261), functions=99.26% (951/958), branches=95.05% (3940/4145)
+# P4-002 DIFF TOTAL (19 src files): lines=99.38% (806/811), statements=99.39% (811/816), branches=95.97% (548/571), functions=100.00% (122/122)
 
 corepack pnpm run format:check
 # exit 0 (All matched files use Prettier code style!)
@@ -31,5 +17,23 @@ corepack pnpm run lint
 corepack pnpm run typecheck
 # exit 0 (tsc --noEmit)
 
-corepack pnpm run test:coverage
-# exit 0 (TOTAL: lines=95.64%, statements=95.6%, functions=98.01%, branches=91.79%)
+corepack pnpm run test:contract
+# exit 0 ([CONTRACT] PASS (11/11) -> reports/contract/fail-closed.json)
+
+corepack pnpm run security:sast
+# exit 0 ([SAST] PASS (6/6), ESLint exit=0 files=220 errors=0 warnings=0, tsc exit=0)
+
+corepack pnpm run security:secrets
+# exit 0 ([SECRET_SCAN] PASS (files=588, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH))
+
+corepack pnpm run security:sca
+# exit 0 ([SCA] PASS (high=0, critical=0, moderate=5, low=1))
+
+corepack pnpm run test:unit
+# exit 0 (25/25 files, 248/248 tests passed, 0 failures, 43.55s)
+
+corepack pnpm exec vitest run --project integration --no-file-parallelism --reporter=default
+# exit 0 (Test Files 10 passed (10), Tests 57 passed (57), Duration 140.91s)
+
+corepack pnpm run build
+# exit 0 (Next.js 16.4.6 Turbopack compiled successfully; 6/6 /api/v1/registrations/** dynamic)

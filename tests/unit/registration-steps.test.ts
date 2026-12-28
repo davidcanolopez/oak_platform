@@ -602,3 +602,283 @@ describe("UC-REG-05 review and UC-REG-07 cancel (unit)", () => {
     await cancelMyRegistrationDraft(REG_ID, undefined, deps);
   });
 });
+
+import { POST as draftsPost } from "@/app/api/v1/registrations/drafts/route";
+import { GET as detailGet } from "@/app/api/v1/registrations/[registrationId]/route";
+import { PATCH as modalityPatch } from "@/app/api/v1/registrations/[registrationId]/modality/route";
+import { PUT as participantPut } from "@/app/api/v1/registrations/[registrationId]/participant/route";
+import { POST as reviewPost } from "@/app/api/v1/registrations/[registrationId]/review/route";
+import { POST as cancelPost } from "@/app/api/v1/registrations/[registrationId]/cancel/route";
+import {
+  executeGetRegistrationDetailRoute,
+  executeStartRegistrationDraftRoute,
+  executeUpdateDraftModalityRoute,
+} from "@/modules/registration";
+import { SaveParticipantStepRequestSchema } from "@/shared/contracts/registration";
+
+describe("registration route.ts wrappers, index.ts default branches, and contract/app edge branches", () => {
+  beforeEach(() => {
+    resetRegistrationRateLimiterForTests();
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", APP_URL);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:54321");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "synthetic-anon-key-test");
+  });
+
+  it("invokes all 6 Next.js route.ts handlers directly (fail-closed 403/401) and covers index.ts branches", async () => {
+    const crossPost = (p: string, method: "POST" | "PATCH" | "PUT") =>
+      new Request(`${APP_URL}${p}`, {
+        method,
+        headers: {
+          Origin: "https://evil.invalid",
+          Host: "localhost:3000",
+          "Sec-Fetch-Site": "cross-site",
+          "Content-Type": "application/json",
+          "x-correlation-id": CORRELATION_ID,
+        },
+        body: "{}",
+      });
+
+    const params = { params: Promise.resolve({ registrationId: REG_ID }) };
+
+    expect((await draftsPost(crossPost("/api/v1/registrations/drafts", "POST"))).status).toBe(403);
+    expect(
+      (await modalityPatch(crossPost(`/api/v1/registrations/${REG_ID}/modality`, "PATCH"), params))
+        .status,
+    ).toBe(403);
+    expect(
+      (
+        await participantPut(
+          crossPost(`/api/v1/registrations/${REG_ID}/participant`, "PUT"),
+          params,
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (await reviewPost(crossPost(`/api/v1/registrations/${REG_ID}/review`, "POST"), params))
+        .status,
+    ).toBe(403);
+    expect(
+      (await cancelPost(crossPost(`/api/v1/registrations/${REG_ID}/cancel`, "POST"), params))
+        .status,
+    ).toBe(403);
+
+    const getRes = await detailGet(
+      new Request(`${APP_URL}/api/v1/registrations/${REG_ID}`, {
+        method: "GET",
+        headers: { "x-correlation-id": CORRELATION_ID },
+      }),
+      params,
+    );
+    expect([401, 500]).toContain(getRes.status);
+
+    // Cover parseJsonPayload request.text() rejection + executeUpdateDraftModalityRoute 200 success + default env/limiter/nowUtc fallbacks
+    const failingTextReq = new Request(`${APP_URL}/api/v1/registrations/drafts`, {
+      method: "POST",
+      headers: {
+        Origin: APP_URL,
+        Host: "localhost:3000",
+        "Sec-Fetch-Site": "same-origin",
+        "x-correlation-id": CORRELATION_ID,
+      },
+      body: "{}",
+    });
+    vi.spyOn(failingTextReq, "text").mockRejectedValueOnce(new Error("stream aborted"));
+    expect(
+      (
+        await executeStartRegistrationDraftRoute(failingTextReq, {
+          actor: actorFor(),
+          registrationRepository: createRepoMock(),
+        })
+      ).status,
+    ).toBe(400);
+
+    const okMod = await executeUpdateDraftModalityRoute(
+      new Request(`${APP_URL}/api/v1/registrations/${REG_ID}/modality`, {
+        method: "PATCH",
+        headers: {
+          Origin: APP_URL,
+          Host: "localhost:3000",
+          "Sec-Fetch-Site": "same-origin",
+          "Content-Type": "application/json",
+          "x-correlation-id": CORRELATION_ID,
+        },
+        body: JSON.stringify({ eventModalityId: MODALITY_ID }),
+      }),
+      REG_ID,
+      { actor: actorFor(), registrationRepository: createRepoMock() },
+    );
+    expect(okMod.status).toBe(200);
+
+    // Exercise default rateLimiter/nowUtc/appUrl fallback on remaining executors (hitting validation/auth before DB)
+    expect(
+      (
+        await executeGetRegistrationDetailRoute(
+          new Request(`${APP_URL}/api/v1/registrations/bad`, { method: "GET" }),
+          "bad",
+          { actor: actorFor(), registrationRepository: createRepoMock() },
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await executeSaveParticipantStepRoute(
+          mutReq(`/api/v1/registrations/bad/participant`, "PUT", {}),
+          "bad",
+          { actor: actorFor(), registrationRepository: createRepoMock() },
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await executeSubmitReviewStepRoute(
+          mutReq(`/api/v1/registrations/bad/review`, "POST", {}),
+          "bad",
+          { actor: actorFor(), registrationRepository: createRepoMock() },
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await executeCancelRegistrationDraftRoute(
+          mutReq(`/api/v1/registrations/bad/cancel`, "POST", {}),
+          "bad",
+          { actor: actorFor(), registrationRepository: createRepoMock() },
+        )
+      ).status,
+    ).toBe(400);
+
+    // Exercise default repository factory fallback paths via invalid UUID / missing DB env (caught cleanly as 500 or 400)
+    expect(
+      (
+        await executeStartRegistrationDraftRoute(
+          mutReq("/api/v1/registrations/drafts", "POST", {
+            eventId: "bad",
+            eventModalityId: "bad",
+          }),
+          { actor: actorFor() },
+        )
+      ).status,
+    ).toBe(422);
+    expect(
+      (
+        await executeGetRegistrationDetailRoute(
+          new Request(`${APP_URL}/api/v1/registrations/bad`, { method: "GET" }),
+          "bad",
+          { actor: actorFor() },
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await executeUpdateDraftModalityRoute(
+          new Request(`${APP_URL}/api/v1/registrations/bad/modality`, {
+            method: "PATCH",
+            headers: { Origin: APP_URL, Host: "localhost:3000", "Sec-Fetch-Site": "same-origin" },
+            body: "{}",
+          }),
+          "bad",
+          { actor: actorFor() },
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await executeSaveParticipantStepRoute(
+          mutReq("/api/v1/registrations/bad/participant", "PUT", {}),
+          "bad",
+          { actor: actorFor() },
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await executeSubmitReviewStepRoute(
+          mutReq("/api/v1/registrations/bad/review", "POST", {}),
+          "bad",
+          { actor: actorFor() },
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await executeCancelRegistrationDraftRoute(
+          mutReq("/api/v1/registrations/bad/cancel", "POST", {}),
+          "bad",
+          { actor: actorFor() },
+        )
+      ).status,
+    ).toBe(400);
+  });
+
+  it("covers optional contract transforms and duplicate/root field error mapping branches", async () => {
+    const parsedOmitted = SaveParticipantStepRequestSchema.parse({
+      fullName: "Atleta Opcional",
+      email: "opt@oak-demo.invalid",
+      emergencyContact: "Emergencia 600111222",
+      clubOrTeam: "Club Sierra",
+    });
+    expect(parsedOmitted.birthDate).toBeNull();
+    expect(parsedOmitted.phone).toBeNull();
+    expect(parsedOmitted.clubOrTeam).toBe("Club Sierra");
+
+    const parsedNulls = SaveParticipantStepRequestSchema.parse({
+      fullName: "Atleta Opcional",
+      email: "opt@oak-demo.invalid",
+      birthDate: null,
+      phone: null,
+      emergencyContact: "Emergencia 600111222",
+      clubOrTeam: null,
+    });
+    expect(parsedNulls.birthDate).toBeNull();
+    expect(parsedNulls.phone).toBeNull();
+    expect(parsedNulls.clubOrTeam).toBeNull();
+
+    const repo = createRepoMock();
+    const deps = {
+      actor: actorFor(),
+      registrationRepository: repo,
+      rateLimiter: createInMemoryRateLimiter(),
+      correlationId: CORRELATION_ID,
+      nowUtc: NOW,
+    };
+
+    // Trigger unrecognized_keys duplicates and default field cases
+    await expect(
+      startOrResumeRegistrationDraft({ eventId: "x", extra1: 1, extra2: 2 }, deps),
+    ).rejects.toMatchObject({ httpStatus: 422 });
+    await expect(updateDraftModality(REG_ID, { extra1: 1, extra2: 2 }, deps)).rejects.toMatchObject(
+      { httpStatus: 422 },
+    );
+    await expect(
+      saveParticipantStep(
+        REG_ID,
+        {
+          fullName: "A",
+          email: "x",
+          birthDate: "bad",
+          phone: "1",
+          emergencyContact: "x",
+          clubOrTeam: "<x>",
+          alsoSaveToProfile: 1,
+          extra1: 1,
+        },
+        deps,
+      ),
+    ).rejects.toMatchObject({ httpStatus: 422 });
+    await expect(
+      submitReviewAndConsentsStep(
+        REG_ID,
+        {
+          acceptEventRegulation: false,
+          regulationConsentVersion: "x",
+          knownPriceTierId: "bad",
+          extra1: 1,
+        },
+        deps,
+      ),
+    ).rejects.toMatchObject({ httpStatus: 422 });
+    await expect(
+      cancelMyRegistrationDraft(REG_ID, { reason: "x", extra1: 1 }, deps),
+    ).rejects.toMatchObject({ httpStatus: 422 });
+  });
+});
