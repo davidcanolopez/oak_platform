@@ -44,21 +44,22 @@
 - `test:contract`: `PASS (11/11)`
 - `security:sca`: `PASS (high=0, critical=0, moderate=5, low=1)`
 - `security:sast`: `PASS (6/6)`
-- `security:secrets`: `PASS (files=575, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH)`
-- `test:unit`: `PASS (253/253 tests, 0 failures, 0 errors)`
+- `security:secrets`: `PASS (files=578, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH)`
+- `test:unit`: `PASS (255/255 tests, 0 failures, 0 errors)`
 - `test:coverage`: `PASS`
-  - Global: `98.65% L / 94.37% B / 99.24% F / 98.59% S` (umbrales `85% L / 80% B`)
-  - `src/shared/contracts/organizer-ops.ts`: `100% L / 100% B / 100% F / 100% S`
-  - `src/modules/organizer-ops/domain/organizer-events.ts`: `100% L / 100% B / 100% F / 100% S`
-  - `src/modules/organizer-ops/domain/organizer-ops-errors.ts`: `100% L / 100% B / 100% F / 100% S`
-  - `src/modules/organizer-ops/application/organizer-events-service.ts`: `100% L / 100% B / 100% F / 100% S`
-  - `src/modules/organizer-ops/infrastructure/organizer-events-rate-limiter.ts`: `100% L / 100% B / 100% F / 100% S`
-  - `src/modules/organizer-ops/index.ts`: `100% L / 71.79% B / 100% F / 100% S` (fallbacks `overrides?.xxx ?? default`)
-  - `src/modules/organizer-ops/infrastructure/organizer-events-repository.ts`: `97% L / 86.32% B / 100% F / 97.02% S`
-  - `src/app/api/v1/pro/organizations/[organizationId]/events/route.ts`: `100% L / 100% B / 100% F / 100% S`
-  - `src/app/api/v1/pro/events/[eventId]/route.ts`: `100% L / 100% B / 100% F / 100% S`
-  - `src/app/api/v1/pro/events/[eventId]/preview/route.ts`: `100% L / 100% B / 100% F / 100% S`
-- `vitest run --project integration --no-file-parallelism --reporter=default`: `PASS (10/10 files, 57/57 tests)`
+  - **Diff `P5-002` (10 archivos `src/**`):** `DIFF_LINES = 525/525 (100.00%)` · `DIFF_BRANCHES = 356/357 (99.72%)` · `DIFF_FUNCTIONS = 95/95 (100.00%)` · `DIFF_STATEMENTS = 529/529 (100.00%)`
+  - Global: `98.75% L (4848/4909) / 95.31% B (3747/3931) / 99.24% F (924/931) / 98.69% S (4909/4974)` (umbrales `85% L / 80% B`)
+  - `src/shared/contracts/organizer-ops.ts`: `100% L (49/49) / 100% B (23/23) / 100% F (15/15) / 100% S (49/49)`
+  - `src/modules/organizer-ops/domain/organizer-events.ts`: `100% L (89/89) / 100% B (104/104) / 100% F (17/17) / 100% S (92/92)`
+  - `src/modules/organizer-ops/domain/organizer-ops-errors.ts`: `100% L (19/19) / 100% B (1/1) / 100% F (12/12) / 100% S (19/19)`
+  - `src/modules/organizer-ops/application/organizer-events-service.ts`: `100% L (67/67) / 100% B (30/30) / 100% F (5/5) / 100% S (67/67)`
+  - `src/modules/organizer-ops/infrastructure/organizer-events-rate-limiter.ts`: `100% L (10/10) / 100% B (4/4) / 100% F (3/3) / 100% S (10/10)`
+  - `src/modules/organizer-ops/index.ts`: `100% L (106/106) / 98.71% B (77/78) / 100% F (11/11) / 100% S (106/106)` (única rama residual: `L214(b6#1)`, fallback defensivo `?? ""` tras `split(";")[0]`)
+  - `src/modules/organizer-ops/infrastructure/organizer-events-repository.ts`: `100% L (167/167) / 100% B (117/117) / 100% F (27/27) / 100% S (168/168)`
+  - `src/app/api/v1/pro/organizations/[organizationId]/events/route.ts`: `100% L (7/7) / 100% B (0/0) / 100% F (2/2) / 100% S (7/7)`
+  - `src/app/api/v1/pro/events/[eventId]/route.ts`: `100% L (7/7) / 100% B (0/0) / 100% F (2/2) / 100% S (7/7)`
+  - `src/app/api/v1/pro/events/[eventId]/preview/route.ts`: `100% L (4/4) / 100% B (0/0) / 100% F (1/1) / 100% S (4/4)`
+- `vitest run --project integration --no-file-parallelism --reporter=default`: `PASS (10/10 files, 57/57 tests)` — incluye 3 `priceTiers` activos simultáneos (elige el más barato independiente del orden), `PATCH` parcial sin `title`/`municipality`/`privateOps`, actualización parcial y limpieza con `null` de `privateOps`.
 - `build`: `PASS` (`ƒ /api/v1/pro/events/[eventId]`, `ƒ /api/v1/pro/events/[eventId]/preview`, `ƒ /api/v1/pro/organizations/[organizationId]/events`)
 
 ## 4. Rollback y notas

@@ -1197,6 +1197,473 @@ describe("organizer-events route executors and security guards", () => {
       }),
     ).toEqual({ kind: "not_found" });
   });
+
+  it("covers G2-required pricing tie-break, partial PATCH preservation/clearing, and defensive repo branches", async () => {
+    const MOD_ID = "50000000-0000-4000-8000-000000000001";
+    const TIER_CHEAP = "60000000-0000-4000-8000-000000000011";
+    const TIER_EXPENSIVE = "60000000-0000-4000-8000-000000000012";
+
+    const baseEventRow = {
+      id: EVENT_1,
+      organization_id: ORG_1,
+      slug: "trail-unit-test-2027",
+      title: "Título Original",
+      discipline: "trail",
+      status: "DRAFT",
+      region: "Comunidad de Madrid",
+      municipality: "Buitrago del Lozoya",
+      location_name: "Plaza Original",
+      starts_at_utc: "2027-06-01T08:00:00.000Z",
+      registration_closes_at_utc: "2027-05-30T21:59:59.000Z",
+      timezone: "Europe/Madrid",
+      regulation_summary: "Reglamento original",
+      cancellation_policy_summary: "Cancelación original",
+      public_contact_email: "org@oak-demo.invalid",
+    };
+
+    const existingPrivateOpsRow = {
+      event_id: EVENT_1,
+      organization_id: ORG_1,
+      internal_notes: "Nota inicial",
+      private_ops_contact_email: "ops-inicial@oak-demo.invalid",
+      private_ops_phone: "+34600000001",
+      commercial_notes: "Comercial inicial",
+      updated_at_utc: NOW,
+    };
+
+    const capturedUpdates: { sql: string; params: readonly unknown[] }[] = [];
+    const makeTrackingExec = (
+      handler: (
+        sql: string,
+        params: readonly unknown[],
+      ) => Promise<{ rows: Record<string, unknown>[] }>,
+    ): DbExecutor =>
+      ({
+        query: vi.fn((sql: string, params: readonly unknown[] = []) => {
+          if (sql.includes("UPDATE public.")) {
+            capturedUpdates.push({ sql, params });
+          }
+          return handler(sql, params);
+        }),
+        transaction: async <T>(
+          fn: (tx: {
+            query: (
+              sql: string,
+              params?: readonly unknown[],
+            ) => Promise<{ rows: Record<string, unknown>[] }>;
+          }) => Promise<T>,
+        ): Promise<T> =>
+          fn({
+            query: (sql: string, params: readonly unknown[] = []) => {
+              if (sql.includes("UPDATE public.")) {
+                capturedUpdates.push({ sql, params });
+              }
+              return handler(sql, params);
+            },
+          }),
+        close: async () => undefined,
+      }) as unknown as DbExecutor;
+
+    const commonHandler = (sql: string) => {
+      if (sql.includes("FROM public.organizations")) {
+        return Promise.resolve({
+          rows: [{ status: "ACTIVE", public_contact_email: "org@oak-demo.invalid" }],
+        });
+      }
+      if (sql.includes("INSERT INTO public.events")) {
+        return Promise.resolve({ rows: [{ id: EVENT_1 }] });
+      }
+      if (sql.includes("INSERT INTO public.event_modalities")) {
+        return Promise.resolve({ rows: [{ id: MOD_ID }] });
+      }
+      if (sql.includes("FROM public.events e")) {
+        return Promise.resolve({ rows: [baseEventRow] });
+      }
+      if (sql.includes("FROM public.event_private_ops")) {
+        return Promise.resolve({ rows: [existingPrivateOpsRow] });
+      }
+      if (sql.includes("FROM public.event_modalities em")) {
+        return Promise.resolve({
+          rows: [
+            {
+              id: MOD_ID,
+              name: "10K",
+              distance_meters: 10000,
+              elevation_gain_meters: 100,
+              level: "INICIACION",
+              time_limit_minutes: 120,
+              capacity_limit: 100,
+              reserved_count: 0,
+            },
+          ],
+        });
+      }
+      if (sql.includes("FROM public.price_tiers pt")) {
+        return Promise.resolve({
+          rows: [
+            {
+              id: TIER_CHEAP,
+              event_modality_id: MOD_ID,
+              label: "Madrugador",
+              amount_cents: 1200,
+              management_fee_cents: 100,
+              total_cents: 1300,
+              currency: "EUR",
+              valid_from_utc: "2026-12-01T00:00:00Z",
+              valid_until_utc: "2027-05-30T21:59:59Z",
+              max_quantity: 50,
+            },
+            {
+              id: TIER_EXPENSIVE,
+              event_modality_id: MOD_ID,
+              label: "General",
+              amount_cents: 2200,
+              management_fee_cents: 100,
+              total_cents: 2300,
+              currency: "EUR",
+              valid_from_utc: "2026-12-01T00:00:00Z",
+              valid_until_utc: "2027-05-30T21:59:59Z",
+              max_quantity: 100,
+            },
+          ],
+        });
+      }
+      return Promise.resolve({ rows: [] });
+    };
+
+    const repo = createPgOrganizerEventsRepository(makeTrackingExec(commonHandler));
+
+    // L345: two simultaneous active tiers where first is cheaper than second
+    const detail = await repo.getOrganizerEventPrivateDetail({
+      actorUserId: USER_OWNER,
+      eventId: EVENT_1,
+      organizationId: ORG_1,
+      nowUtc: NOW,
+    });
+    expect(detail?.modalities[0]?.activePriceTier?.id).toBe(TIER_CHEAP);
+    expect(detail?.modalities[0]?.activePriceTier?.totalCents).toBe(1300);
+
+    // L1084, L1086, L1098 (privateOps omitted)
+    await repo.updateEventEditableFields({
+      actorUserId: USER_OWNER,
+      actorRole: "ORG_OWNER",
+      eventId: EVENT_1,
+      organizationId: ORG_1,
+      payload: { locationName: "Nuevo Punto" },
+      correlationId: CORRELATION_ID,
+      nowUtc: NOW,
+    });
+    const publicOnlyUpdate = capturedUpdates.find((u) => u.sql.includes("UPDATE public.events"));
+    expect(publicOnlyUpdate?.params[2]).toBe("Título Original");
+    expect(publicOnlyUpdate?.params[4]).toBe("Buitrago del Lozoya");
+    expect(publicOnlyUpdate?.params[5]).toBe("Nuevo Punto");
+    expect(capturedUpdates.some((u) => u.sql.includes("UPDATE public.event_private_ops"))).toBe(
+      false,
+    );
+
+    // L552, L554, L558, L560: clear email/phone/commercialNotes, update internalNotes string
+    capturedUpdates.length = 0;
+    await repo.updateEventEditableFields({
+      actorUserId: USER_OWNER,
+      actorRole: "ORG_OWNER",
+      eventId: EVENT_1,
+      organizationId: ORG_1,
+      payload: {
+        privateOps: {
+          internalNotes: "Texto actualizado",
+          privateOpsContactEmail: null,
+          privateOpsPhone: null,
+          commercialNotes: null,
+        },
+      },
+      correlationId: CORRELATION_ID,
+      nowUtc: NOW,
+    });
+    expect(capturedUpdates[0]?.params.slice(2, 6)).toEqual(["Texto actualizado", null, null, ""]);
+
+    // L552, L554, L558, L560: preserve internalNotes/commercialNotes, update email/phone
+    capturedUpdates.length = 0;
+    await repo.updateEventEditableFields({
+      actorUserId: USER_OWNER,
+      actorRole: "ORG_OWNER",
+      eventId: EVENT_1,
+      organizationId: ORG_1,
+      payload: {
+        privateOps: {
+          privateOpsContactEmail: "nuevo-ops@oak-demo.invalid",
+          privateOpsPhone: "+34600000099",
+        },
+      },
+      correlationId: CORRELATION_ID,
+      nowUtc: NOW,
+    });
+    expect(capturedUpdates[0]?.params.slice(2, 6)).toEqual([
+      "Nota inicial",
+      "nuevo-ops@oak-demo.invalid",
+      "+34600000099",
+      "Comercial inicial",
+    ]);
+
+    // L226: non-object thrown during insert events
+    const rawThrowRepo = createPgOrganizerEventsRepository(
+      makeTrackingExec(async (sql) => {
+        if (sql.includes("FROM public.organizations")) {
+          return { rows: [{ status: "ACTIVE", public_contact_email: "org@oak-demo.invalid" }] };
+        }
+        if (sql.includes("INSERT INTO public.events")) {
+          throw "non-object-failure";
+        }
+        return { rows: [] };
+      }),
+    );
+    await expect(
+      rawThrowRepo.createEventDraft({
+        actorUserId: USER_OWNER,
+        actorRole: "ORG_OWNER",
+        organizationId: ORG_1,
+        payload: VALID_DRAFT_PAYLOAD_TYPED,
+        correlationId: CORRELATION_ID,
+        nowUtc: NOW,
+      }),
+    ).rejects.toBe("non-object-failure");
+
+    // L291 (0 modalities) and L336 (modality without price tiers)
+    const noModsRepo = createPgOrganizerEventsRepository(
+      makeTrackingExec(async (sql) => {
+        if (sql.includes("FROM public.events e")) return { rows: [baseEventRow] };
+        if (sql.includes("FROM public.event_private_ops")) {
+          return { rows: [existingPrivateOpsRow] };
+        }
+        return { rows: [] };
+      }),
+    );
+    const noModsDetail = await noModsRepo.getOrganizerEventPrivateDetail({
+      actorUserId: USER_OWNER,
+      eventId: EVENT_1,
+      organizationId: ORG_1,
+      nowUtc: NOW,
+    });
+    expect(noModsDetail?.modalities).toEqual([]);
+    expect(noModsDetail?.publishChecklist.isReadyToPublish).toBe(false);
+
+    const noTiersRepo = createPgOrganizerEventsRepository(
+      makeTrackingExec(async (sql) => {
+        if (sql.includes("FROM public.events e")) return { rows: [baseEventRow] };
+        if (sql.includes("FROM public.event_private_ops")) {
+          return { rows: [existingPrivateOpsRow] };
+        }
+        if (sql.includes("FROM public.event_modalities em")) {
+          return {
+            rows: [
+              {
+                id: MOD_ID,
+                name: "10K",
+                distance_meters: 10000,
+                elevation_gain_meters: 0,
+                level: "INICIACION",
+                time_limit_minutes: 120,
+                capacity_limit: 50,
+                reserved_count: 0,
+              },
+            ],
+          };
+        }
+        return { rows: [] };
+      }),
+    );
+    await expect(
+      noTiersRepo.getOrganizerEventPrivateDetail({
+        actorUserId: USER_OWNER,
+        eventId: EVENT_1,
+        organizationId: ORG_1,
+        nowUtc: NOW,
+      }),
+    ).rejects.toThrow();
+
+    // L467-468: missing privateOps row returns null
+    const missingOpsDetailRepo = createPgOrganizerEventsRepository(
+      makeTrackingExec(async (sql) => {
+        if (sql.includes("FROM public.events e")) return { rows: [baseEventRow] };
+        return { rows: [] };
+      }),
+    );
+    expect(
+      await missingOpsDetailRepo.getOrganizerEventPrivateDetail({
+        actorUserId: USER_OWNER,
+        eventId: EVENT_1,
+        organizationId: ORG_1,
+        nowUtc: NOW,
+      }),
+    ).toBeNull();
+
+    // L840-841: int32 overflow rejected inside createEventDraft
+    const overflowRepo = createPgOrganizerEventsRepository(makeTrackingExec(commonHandler));
+    await expect(
+      overflowRepo.createEventDraft({
+        actorUserId: USER_OWNER,
+        actorRole: "ORG_OWNER",
+        organizationId: ORG_1,
+        payload: {
+          ...VALID_DRAFT_PAYLOAD_TYPED,
+          modalities: [
+            {
+              ...VALID_DRAFT_PAYLOAD_TYPED.modalities[0]!,
+              priceTiers: [
+                {
+                  ...VALID_DRAFT_PAYLOAD_TYPED.modalities[0]!.priceTiers[0]!,
+                  amountCents: 2_147_483_647,
+                  managementFeeCents: 1,
+                },
+              ],
+            },
+          ],
+        },
+        correlationId: CORRELATION_ID,
+        nowUtc: NOW,
+      }),
+    ).rejects.toMatchObject({ httpStatus: 422 });
+
+    // L905-906 and L1128-1129: reload returns null after insert/update
+    const reloadNullRepo = createPgOrganizerEventsRepository(
+      makeTrackingExec(async (sql) => {
+        if (sql.includes("FROM public.organizations")) {
+          return { rows: [{ status: "ACTIVE", public_contact_email: "org@oak-demo.invalid" }] };
+        }
+        if (sql.includes("INSERT INTO public.events")) return { rows: [{ id: EVENT_1 }] };
+        if (sql.includes("INSERT INTO public.event_modalities")) return { rows: [{ id: MOD_ID }] };
+        if (sql.includes("FOR UPDATE")) return { rows: [baseEventRow] };
+        return { rows: [] };
+      }),
+    );
+    await expect(
+      reloadNullRepo.createEventDraft({
+        actorUserId: USER_OWNER,
+        actorRole: "ORG_OWNER",
+        organizationId: ORG_1,
+        payload: VALID_DRAFT_PAYLOAD_TYPED,
+        correlationId: CORRELATION_ID,
+        nowUtc: NOW,
+      }),
+    ).rejects.toMatchObject({ httpStatus: 404 });
+    await expect(
+      reloadNullRepo.updateEventEditableFields({
+        actorUserId: USER_OWNER,
+        actorRole: "ORG_OWNER",
+        eventId: EVENT_1,
+        organizationId: ORG_1,
+        payload: { title: "Reload Null" },
+        correlationId: CORRELATION_ID,
+        nowUtc: NOW,
+      }),
+    ).rejects.toMatchObject({ httpStatus: 404 });
+  });
+
+  it("covers missing/empty Content-Type, valid Content-Length, and default override fallbacks in index.ts", async () => {
+    const url = `${APP_URL}/api/v1/pro/organizations/${ORG_1}/events`;
+    const baseOverrides = {
+      actor: actor(USER_OWNER, "ORG_OWNER"),
+      organizationRepository: makeOrgRepo("ORG_OWNER"),
+      organizerEventsRepository: makeEventsRepo(),
+      appUrl: APP_URL,
+      appEnv: "test",
+      nowUtc: NOW,
+    };
+
+    // L213: missing Content-Type header (get returns null -> "")
+    const noContentTypeReq = jsonMutation(url, "POST", VALID_BODY, {
+      "Content-Length": String(Buffer.byteLength(JSON.stringify(VALID_BODY), "utf8")),
+    });
+    const origGet = noContentTypeReq.headers.get.bind(noContentTypeReq.headers);
+    vi.spyOn(noContentTypeReq.headers, "get").mockImplementation((name) =>
+      name.toLowerCase() === "content-type" ? null : origGet(name),
+    );
+    const noCtRes = await executeCreateEventDraftRoute(noContentTypeReq, ORG_1, {
+      ...baseOverrides,
+      rateLimiter: createInMemoryRateLimiter(),
+    });
+    expect(noCtRes.status).toBe(201);
+
+    // L214: empty Content-Type string on PATCH
+    const emptyCtPatch = jsonMutation(`${APP_URL}/api/v1/pro/events/${EVENT_1}`, "PATCH", {
+      title: "Sin CT",
+    });
+    const origPatchGet = emptyCtPatch.headers.get.bind(emptyCtPatch.headers);
+    vi.spyOn(emptyCtPatch.headers, "get").mockImplementation((name) =>
+      name.toLowerCase() === "content-type" ? "" : origPatchGet(name),
+    );
+    const emptyCtRes = await executeUpdateEventDraftRoute(emptyCtPatch, EVENT_1, {
+      ...baseOverrides,
+      rateLimiter: createInMemoryRateLimiter(),
+    });
+    expect(emptyCtRes.status).toBe(200);
+
+    // L222: Content-Length > MAX_EVENT_BODY_BYTES on PATCH
+    const bigLenPatch = jsonMutation(
+      `${APP_URL}/api/v1/pro/events/${EVENT_1}`,
+      "PATCH",
+      { title: "Too big header" },
+      { "Content-Length": "70000" },
+    );
+    expect(
+      (
+        await executeUpdateEventDraftRoute(bigLenPatch, EVENT_1, {
+          ...baseOverrides,
+          rateLimiter: createInMemoryRateLimiter(),
+        })
+      ).status,
+    ).toBe(400);
+
+    // Default override fallbacks in all 5 executors (no DB env -> fails closed 500 safely)
+    vi.stubEnv("APP_ENV", "test");
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", APP_URL);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:54321");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "synthetic-anon-key-test");
+    try {
+      const ownerActor = actor(USER_OWNER, "ORG_OWNER");
+      expect(
+        (await executeListOrganizationEventsRoute(new Request(url), ORG_1, { actor: ownerActor }))
+          .status,
+      ).toBe(500);
+      expect(
+        (
+          await executeCreateEventDraftRoute(jsonMutation(url, "POST", VALID_BODY), ORG_1, {
+            actor: ownerActor,
+          })
+        ).status,
+      ).toBe(500);
+      expect(
+        (
+          await executeGetOrganizerEventDetailRoute(
+            new Request(`${APP_URL}/api/v1/pro/events/${EVENT_1}`),
+            EVENT_1,
+            { actor: ownerActor },
+          )
+        ).status,
+      ).toBe(500);
+      expect(
+        (
+          await executeUpdateEventDraftRoute(
+            jsonMutation(`${APP_URL}/api/v1/pro/events/${EVENT_1}`, "PATCH", {
+              title: "Nuevo Título",
+            }),
+            EVENT_1,
+            { actor: ownerActor },
+          )
+        ).status,
+      ).toBe(500);
+      expect(
+        (
+          await executeGetOrganizerEventPreviewRoute(
+            new Request(`${APP_URL}/api/v1/pro/events/${EVENT_1}/preview`),
+            EVENT_1,
+            { actor: ownerActor },
+          )
+        ).status,
+      ).toBe(500);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });
 
 const VALID_DRAFT_PAYLOAD_TYPED = {

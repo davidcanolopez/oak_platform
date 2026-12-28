@@ -506,6 +506,119 @@ describe("organizer-ops event drafts integration (PGlite FORCE RLS)", () => {
       overridesFor(owner),
     );
     expect(terminalPrivatePatch.status).toBe(200);
+
+    // G2: 2 simultaneous active priceTiers select the cheapest active tier (order-independent)
+    const multiTierRes = await executeCreateEventDraftRoute(
+      mutReq(
+        `/api/v1/pro/organizations/${IDS.org1}/events`,
+        "POST",
+        makeDraftBody({
+          slug: "trail-two-active-tiers-2027",
+          modalities: [
+            {
+              name: "Trail 15K",
+              distanceMeters: 15000,
+              elevationGainMeters: 500,
+              level: "MEDIO",
+              timeLimitMinutes: 180,
+              capacityLimit: 150,
+              priceTiers: [
+                {
+                  label: "Tarifa A",
+                  amountCents: 2400,
+                  managementFeeCents: 100,
+                  currency: "EUR",
+                  validFromUtc: "2026-12-01T00:00:00Z",
+                  validUntilUtc: "2027-06-12T21:59:59Z",
+                  maxQuantity: 150,
+                },
+                {
+                  label: "Tarifa B",
+                  amountCents: 1400,
+                  managementFeeCents: 100,
+                  currency: "EUR",
+                  validFromUtc: "2026-12-01T00:00:00Z",
+                  validUntilUtc: "2027-06-12T21:59:59Z",
+                  maxQuantity: 50,
+                },
+                {
+                  label: "Tarifa C",
+                  amountCents: 3000,
+                  managementFeeCents: 100,
+                  currency: "EUR",
+                  validFromUtc: "2026-12-01T00:00:00Z",
+                  validUntilUtc: "2027-06-12T21:59:59Z",
+                  maxQuantity: 150,
+                },
+              ],
+            },
+          ],
+        }),
+      ),
+      IDS.org1,
+      overridesFor(owner),
+    );
+    expect(multiTierRes.status).toBe(201);
+    const multiTierDetail = OrganizerEventPrivateDetailSchema.parse(multiTierRes.body);
+    expect(multiTierDetail.modalities[0]?.activePriceTier?.label).toBe("Tarifa B");
+    expect(multiTierDetail.modalities[0]?.activePriceTier?.totalCents).toBe(1500);
+
+    // G2: partial PATCH omitting title/municipality and privateOps preserves all existing fields
+    const publicOnlyPatchRes = await executeUpdateEventDraftRoute(
+      mutReq(`/api/v1/pro/events/${multiTierDetail.id}`, "PATCH", {
+        locationName: "Salida Norte Actualizada",
+      }),
+      multiTierDetail.id,
+      overridesFor(owner),
+    );
+    expect(publicOnlyPatchRes.status).toBe(200);
+    const publicOnlyDetail = OrganizerEventPrivateDetailSchema.parse(publicOnlyPatchRes.body);
+    expect(publicOnlyDetail.title).toBe("Trail Escudo de Prueba 2027");
+    expect(publicOnlyDetail.municipality).toBe("San Lorenzo de El Escorial");
+    expect(publicOnlyDetail.locationName).toBe("Salida Norte Actualizada");
+    expect(publicOnlyDetail.privateOps.internalNotes).toBe("NOTA_PRIVADA_SUPER_SECRETA_ORG1");
+    expect(publicOnlyDetail.privateOps.privateOpsContactEmail).toBe(
+      "privado-ops-org1@oak-demo.invalid",
+    );
+    expect(publicOnlyDetail.privateOps.privateOpsPhone).toBe("+34600111222");
+    expect(publicOnlyDetail.privateOps.commercialNotes).toBe("ACUERDO_COMERCIAL_PRIVADO_ORG1");
+
+    // G2: partial privateOps PATCH updating email/phone preserves notes, then clearing with null
+    const opsUpdateRes = await executeUpdateEventDraftRoute(
+      mutReq(`/api/v1/pro/events/${multiTierDetail.id}`, "PATCH", {
+        privateOps: {
+          privateOpsContactEmail: "nuevo-ops-org1@oak-demo.invalid",
+          privateOpsPhone: "+34600999888",
+        },
+      }),
+      multiTierDetail.id,
+      overridesFor(owner),
+    );
+    expect(opsUpdateRes.status).toBe(200);
+    const opsUpdated = OrganizerEventPrivateDetailSchema.parse(opsUpdateRes.body);
+    expect(opsUpdated.privateOps.internalNotes).toBe("NOTA_PRIVADA_SUPER_SECRETA_ORG1");
+    expect(opsUpdated.privateOps.privateOpsContactEmail).toBe("nuevo-ops-org1@oak-demo.invalid");
+    expect(opsUpdated.privateOps.privateOpsPhone).toBe("+34600999888");
+    expect(opsUpdated.privateOps.commercialNotes).toBe("ACUERDO_COMERCIAL_PRIVADO_ORG1");
+
+    const opsClearRes = await executeUpdateEventDraftRoute(
+      mutReq(`/api/v1/pro/events/${multiTierDetail.id}`, "PATCH", {
+        privateOps: {
+          internalNotes: null,
+          privateOpsContactEmail: null,
+          privateOpsPhone: null,
+          commercialNotes: null,
+        },
+      }),
+      multiTierDetail.id,
+      overridesFor(owner),
+    );
+    expect(opsClearRes.status).toBe(200);
+    const opsCleared = OrganizerEventPrivateDetailSchema.parse(opsClearRes.body);
+    expect(opsCleared.privateOps.internalNotes).toBeNull();
+    expect(opsCleared.privateOps.privateOpsContactEmail).toBeNull();
+    expect(opsCleared.privateOps.privateOpsPhone).toBeNull();
+    expect(opsCleared.privateOps.commercialNotes).toBeNull();
   });
 
   it("enforces ORG_MANAGER write access, ORG_VIEWER read-only, cross-tenant 403/404, and denied roles", async () => {
