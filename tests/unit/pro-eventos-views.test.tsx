@@ -402,7 +402,9 @@ describe("Pro UI views, header and RSC guards", () => {
         publishChecklist={SAMPLE_DETAIL.publishChecklist}
       />,
     );
-    expect(screen.getByText("Acciones de ciclo de vida en P5-006")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 3, name: "Acciones de ciclo de vida" }),
+    ).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Revisar sección" })).toHaveLength(2);
 
     rerender(
@@ -432,7 +434,7 @@ describe("Pro UI views, header and RSC guards", () => {
       />,
     );
     expect(screen.getByText(/Vista previa de borrador/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Inscribirme en este reto" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Inscripción no disponible" })).toBeDisabled();
     expect(container.textContent).not.toContain("NOTA-PRIVADA-SECRETA-XYZ");
     expect(container.textContent).not.toContain("COMERCIAL-SECRETO-XYZ");
     expect(container.textContent).not.toContain("privateOps");
@@ -657,7 +659,7 @@ describe("Pro UI views, header and RSC guards", () => {
         orgRole="ORG_OWNER"
       />,
     );
-    expect(screen.getByText("Acciones de ciclo de vida en P5-006")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Publicar evento" })).toBeDisabled();
     cleanup();
 
     // Inactive tier in readonly modalities

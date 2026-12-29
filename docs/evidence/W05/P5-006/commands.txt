@@ -1,0 +1,27 @@
+# Comandos ejecutados — P5-006 (base_sha: 8c6282f937c7c8638cd16248446fd421f34b30cb)
+
+# Nota: Se reanudó en el worktree feat/p5-006-lifecycle-preview tras corte de red de la sesión previa.
+# Restauración obligatoria de docs/evidence/W05/P5-005/ (forbidden_paths) tras una corrida inicial con OAK_UPDATE_EVIDENCE=1:
+git checkout -- docs/evidence/W05/P5-005/                                                            # exit 0
+
+# Comprobaciones estáticas, contrato y seguridad (tras corrección de foco en ProEventLifecycleActions.tsx)
+corepack pnpm run format:check                                                                       # exit 0 (All matched files use Prettier code style!)
+corepack pnpm run lint                                                                               # exit 0 (eslint . --max-warnings=0; files=287 errors=0 warnings=0)
+corepack pnpm run typecheck                                                                          # exit 0 (tsc --noEmit)
+corepack pnpm run test:contract                                                                      # exit 0 (PASS 11/11 -> reports/contract/fail-closed.json)
+corepack pnpm run security:sca                                                                       # exit 0 (PASS high=0, critical=0, moderate=5, low=1 -> reports/security/sca-audit.json)
+corepack pnpm run security:sast                                                                      # exit 0 (PASS 6/6 -> reports/security/sast-fail-closed.json)
+corepack pnpm run security:secrets                                                                   # exit 0 (PASS files=684, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH -> reports/security/secret-scan.json)
+
+# Pruebas unitarias, cobertura y build de producción
+corepack pnpm run test:coverage                                                                      # exit 0 (35/35 files, 332/332 tests, 66.10s; Global: L 98.74% [7923/8024] / S 98.71% [8068/8173] / F 99.19% [1472/1484] / B 95.67% [6240/6522]; Diff src/: L 98.48% [259/263] / B 95.60% [261/273])
+corepack pnpm run build                                                                              # exit 0 (Next.js 16.4.6 Turbopack)
+
+# E2E y accesibilidad WCAG 2.2 AA
+OAK_UPDATE_EVIDENCE=1 corepack pnpm exec playwright test tests/e2e/pro-eventos-lifecycle.spec.ts --project=chromium-desktop --retries=0  # exit 0 (1/1 passed in 35.5s, axe 15/15 0 violations -> docs/evidence/W05/P5-006/axe-p506-report.json)
+corepack pnpm exec playwright test tests/e2e/pro-eventos-workspace.spec.ts --project=chromium-desktop --retries=0                        # exit 0 (2/2 passed in 50.3s, sin modificar docs/evidence/W05/P5-005/)
+corepack pnpm run test:e2e:critical                                                                  # exit 0 (PASS expected=24 unexpected=0 flaky=0 skipped=0 engine=system-chrome -> reports/e2e/critical-results.json)
+corepack pnpm run test:a11y                                                                          # exit 0 (PASS tests=8 matrix=30/30 blockingCriticalSerious=0 engine=system-chrome -> reports/a11y/axe-results.json)
+
+# Regeneración de capturas tras ajustar esperas h1/badge/scrollTo(0,0) en pro-eventos-lifecycle.spec.ts
+OAK_UPDATE_EVIDENCE=1 corepack pnpm exec playwright test tests/e2e/pro-eventos-lifecycle.spec.ts --project=chromium-desktop --retries=0  # exit 0 (1/1 passed in 32.3s; 25.8s test body; axe 15/15 0 violations)

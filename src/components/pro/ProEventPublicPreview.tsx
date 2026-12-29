@@ -1,6 +1,13 @@
 import Image from "next/image";
 import { OakIcon } from "@/components/icons/OakIcons";
-import { Button, InlineAlert, StatusBadge, SubNavTabs } from "@/components/ui";
+import {
+  Button,
+  CapacityBadge,
+  InlineAlert,
+  OakLink,
+  StatusBadge,
+  SubNavTabs,
+} from "@/components/ui";
 import {
   buildProEventDetailHref,
   formatDisciplineLabel,
@@ -8,12 +15,16 @@ import {
   formatElevationGain,
   formatEurCents,
   formatEventDateMadrid,
-  formatEventStatusBadge,
   formatLevelLabel,
   formatMadridMunicipalityLabel,
+  formatPreviewCtaBlockedCopy,
+  formatPreviewEventStatusBadge,
+  formatPreviewPriceHeadline,
   formatTimeLimitMinutes,
   formatTotalPriceLabel,
-  resolveSafeMediaSrc,
+  getPreviewStartingActivePriceCents,
+  resolvePreviewModalityCapacityBadgeState,
+  resolveSortedSafePreviewMediaList,
   type ProEventPreviewDataClient,
 } from "./pro-events-format";
 
@@ -25,16 +36,23 @@ export interface ProEventPublicPreviewProps {
 
 /**
  * Athlete-facing public preview strictly consuming ProEventPreviewDataClient
- * (zero privateOps, zero organizationId/organization.id, zero publishChecklist).
+ * (zero privateOps, zero organizationId/organization.id, zero publishChecklist, zero maps/GPX).
  */
 export function ProEventPublicPreview({
   eventId,
   preview,
   hadInvalidView = false,
 }: ProEventPublicPreviewProps) {
-  const statusBadge = formatEventStatusBadge(preview.status);
-  const primaryMedia = preview.media.find((item) => resolveSafeMediaSrc(item.storagePath));
-  const primarySrc = primaryMedia ? resolveSafeMediaSrc(primaryMedia.storagePath) : undefined;
+  const statusBadge = formatPreviewEventStatusBadge(preview.status);
+  const safeMedia = resolveSortedSafePreviewMediaList(preview.media);
+  const primaryMedia = safeMedia[0];
+  const extraMedia = safeMedia.slice(1);
+  const isOpenForSpots = preview.status === "PUBLISHED" || preview.status === "DRAFT";
+  const showPublicLink = preview.status !== "DRAFT" && preview.slug.trim().length > 0;
+  const ctaBlockedCopy = formatPreviewCtaBlockedCopy(preview.status);
+  const startingPriceCents = getPreviewStartingActivePriceCents(preview.modalities);
+  const priceHeadline = formatPreviewPriceHeadline(startingPriceCents);
+
   const regulationText =
     preview.regulationSummary && preview.regulationSummary.trim().length > 0
       ? preview.regulationSummary
@@ -43,10 +61,8 @@ export function ProEventPublicPreview({
     preview.cancellationPolicySummary && preview.cancellationPolicySummary.trim().length > 0
       ? preview.cancellationPolicySummary
       : "Consulta la política de cancelación y devoluciones directamente con la organización.";
-  const contactEmailText =
-    preview.publicContactEmail && preview.publicContactEmail.trim().length > 0
-      ? preview.publicContactEmail
-      : "Pendiente de indicar por la organización.";
+  const trimmedContactEmail = preview.publicContactEmail?.trim() ?? "";
+  const hasPublicContactEmail = trimmedContactEmail.length > 0;
 
   const tabs = [
     { label: "Edición", href: buildProEventDetailHref(eventId, "edicion"), current: false },
@@ -58,14 +74,6 @@ export function ProEventPublicPreview({
       current: true,
     },
   ];
-
-  const lowestTotalCents = preview.modalities.reduce<number | null>((best, mod) => {
-    const candidate = mod.activePriceTier?.totalCents ?? mod.priceTiers[0]?.totalCents ?? null;
-    if (candidate === null) {
-      return best;
-    }
-    return best === null || candidate < best ? candidate : best;
-  }, null);
 
   return (
     <div className="flex flex-col gap-6">
@@ -95,10 +103,10 @@ export function ProEventPublicPreview({
         <div className="flex flex-col gap-6 lg:col-span-8">
           <section className="overflow-hidden rounded-[var(--oak-radius-xl)] border-2 border-[var(--oak-border-control-default)] bg-[var(--oak-surface-raised)] shadow-[var(--oak-elevation-sm)]">
             <div className="relative aspect-[16/9] w-full overflow-hidden bg-[var(--oak-surface-brand)]">
-              {primaryMedia && primarySrc ? (
+              {primaryMedia ? (
                 <Image
-                  src={primarySrc}
-                  alt={primaryMedia.isDecorative ? "" : primaryMedia.altText}
+                  src={primaryMedia.src}
+                  alt={primaryMedia.alt}
                   width={primaryMedia.widthPx}
                   height={primaryMedia.heightPx}
                   className="h-full w-full object-cover"
@@ -128,6 +136,28 @@ export function ProEventPublicPreview({
                 </div>
               )}
             </div>
+
+            {extraMedia.length > 0 ? (
+              <ul
+                aria-label="Imágenes adicionales del reto"
+                className="m-0 grid list-none grid-cols-2 gap-2 border-b border-[var(--oak-border-divider-decorative)] p-3 sm:grid-cols-3"
+              >
+                {extraMedia.map((item) => (
+                  <li
+                    key={item.id}
+                    className="relative aspect-[16/9] overflow-hidden rounded-[var(--oak-radius-md)] bg-[var(--oak-surface-brand)]"
+                  >
+                    <Image
+                      src={item.src}
+                      alt={item.alt}
+                      width={item.widthPx}
+                      height={item.heightPx}
+                      className="h-full w-full object-cover"
+                    />
+                  </li>
+                ))}
+              </ul>
+            ) : null}
 
             <div className="flex flex-col gap-5 p-5 sm:p-7">
               <div className="flex flex-wrap items-center gap-2">
@@ -199,70 +229,129 @@ export function ProEventPublicPreview({
               Modalidades y tarifas
             </h2>
             <ul className="m-0 flex list-none flex-col gap-4 p-0">
-              {preview.modalities.map((mod) => (
-                <li
-                  key={mod.id}
-                  className="flex flex-col gap-3 rounded-[var(--oak-radius-lg)] border-2 border-[var(--oak-border-control-default)] bg-[var(--oak-surface-raised)] p-5"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="oak-font-display m-0 text-[20px] leading-[1.25] font-semibold text-[var(--oak-text-brand)]">
-                      {mod.name}
-                    </h3>
-                    <StatusBadge tone="info" label={`Nivel ${formatLevelLabel(mod.level)}`} />
-                  </div>
-                  <dl className="m-0 grid grid-cols-2 gap-3 text-[14px] sm:grid-cols-4">
-                    <div>
-                      <dt className="text-[12px] font-semibold tracking-[0.06em] text-[var(--oak-text-brand)] uppercase">
-                        Distancia
-                      </dt>
-                      <dd className="m-0 font-semibold text-[var(--oak-text-primary)]">
-                        {formatDistanceKm(mod.distanceMeters)}
-                      </dd>
+              {preview.modalities.map((mod) => {
+                const capacityState = resolvePreviewModalityCapacityBadgeState(
+                  preview.status,
+                  mod.availabilityState,
+                );
+                return (
+                  <li
+                    key={mod.id}
+                    className="flex flex-col gap-4 rounded-[var(--oak-radius-lg)] border-2 border-[var(--oak-border-control-default)] bg-[var(--oak-surface-raised)] p-5 shadow-[var(--oak-elevation-sm)]"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="flex flex-col gap-1.5">
+                        <h3 className="oak-font-display m-0 text-[20px] leading-[1.25] font-semibold text-[var(--oak-text-brand)]">
+                          {mod.name}
+                        </h3>
+                        <span className="inline-flex w-fit items-center rounded-[var(--oak-radius-full)] border border-[var(--oak-border-control-default)] bg-[var(--oak-surface-canvas)] px-2.5 py-0.5 text-[12px] font-semibold text-[var(--oak-text-brand)]">
+                          Nivel {formatLevelLabel(mod.level)}
+                        </span>
+                      </div>
+                      <CapacityBadge
+                        state={capacityState}
+                        remainingSpots={isOpenForSpots ? mod.remainingSpots : undefined}
+                      />
                     </div>
-                    <div>
-                      <dt className="text-[12px] font-semibold tracking-[0.06em] text-[var(--oak-text-brand)] uppercase">
-                        Desnivel
-                      </dt>
-                      <dd className="m-0 font-semibold text-[var(--oak-text-primary)]">
-                        {formatElevationGain(mod.elevationGainMeters)}
-                      </dd>
+
+                    <dl className="m-0 grid grid-cols-1 gap-3 border-t border-[var(--oak-border-divider-decorative)] pt-3 text-[14px] sm:grid-cols-2 lg:grid-cols-4">
+                      <div>
+                        <dt className="text-[12px] font-semibold tracking-[0.06em] text-[var(--oak-text-brand)] uppercase">
+                          Distancia
+                        </dt>
+                        <dd className="m-0 font-semibold text-[var(--oak-text-primary)]">
+                          {formatDistanceKm(mod.distanceMeters)}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[12px] font-semibold tracking-[0.06em] text-[var(--oak-text-brand)] uppercase">
+                          Desnivel positivo
+                        </dt>
+                        <dd className="m-0 font-semibold text-[var(--oak-text-primary)]">
+                          {formatElevationGain(mod.elevationGainMeters)}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[12px] font-semibold tracking-[0.06em] text-[var(--oak-text-brand)] uppercase">
+                          Tiempo límite
+                        </dt>
+                        <dd className="m-0 font-semibold text-[var(--oak-text-primary)]">
+                          {formatTimeLimitMinutes(mod.timeLimitMinutes)}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[12px] font-semibold tracking-[0.06em] text-[var(--oak-text-brand)] uppercase">
+                          Plazas
+                        </dt>
+                        <dd className="m-0 font-semibold text-[var(--oak-text-primary)]">
+                          {isOpenForSpots
+                            ? `${String(mod.remainingSpots)} de ${String(mod.capacityLimit)}`
+                            : `Cupo total: ${String(mod.capacityLimit)}`}
+                        </dd>
+                      </div>
+                    </dl>
+
+                    <div className="flex flex-col gap-1 rounded-[var(--oak-radius-md)] border border-[var(--oak-border-control-default)] bg-[var(--oak-surface-canvas)] p-4">
+                      {mod.activePriceTier ? (
+                        <>
+                          <div className="flex flex-wrap items-baseline justify-between gap-2">
+                            <span className="text-[12px] font-semibold tracking-[0.06em] text-[var(--oak-text-brand)] uppercase">
+                              Tarifa activa · {mod.activePriceTier.label}
+                            </span>
+                            <span className="oak-font-display text-[20px] font-semibold text-[var(--oak-text-brand)]">
+                              {formatTotalPriceLabel(mod.activePriceTier.totalCents)}
+                            </span>
+                          </div>
+                          <p className="m-0 text-[14px] leading-[1.45] text-[var(--oak-text-primary)]">
+                            Tarifa base: {formatEurCents(mod.activePriceTier.amountCents)} · Gastos
+                            de gestión: {formatEurCents(mod.activePriceTier.managementFeeCents)}
+                          </p>
+                        </>
+                      ) : (
+                        <p className="m-0 text-[14px] leading-[1.45] font-medium text-[var(--oak-text-primary)]">
+                          No hay ningún tramo de tarifa activo en este momento.
+                        </p>
+                      )}
                     </div>
-                    <div>
-                      <dt className="text-[12px] font-semibold tracking-[0.06em] text-[var(--oak-text-brand)] uppercase">
-                        Límite
-                      </dt>
-                      <dd className="m-0 font-semibold text-[var(--oak-text-primary)]">
-                        {formatTimeLimitMinutes(mod.timeLimitMinutes)}
-                      </dd>
+
+                    <div className="flex flex-col gap-2">
+                      <h4 className="m-0 text-[13px] font-semibold tracking-[0.06em] text-[var(--oak-text-brand)] uppercase">
+                        Tramos de precio ({String(mod.priceTiers.length)})
+                      </h4>
+                      <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                        {mod.priceTiers.map((tier) => (
+                          <li
+                            key={tier.id}
+                            className="flex flex-col gap-1.5 rounded-[var(--oak-radius-md)] border border-[var(--oak-border-divider-decorative)] p-3 text-[14px]"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-semibold text-[var(--oak-text-brand)]">
+                                {tier.label}
+                              </span>
+                              <StatusBadge
+                                tone={tier.isCurrentlyActive ? "success" : "disabled"}
+                                label={tier.isCurrentlyActive ? "Tramo activo" : "Fuera de plazo"}
+                              />
+                            </div>
+                            <p className="m-0 font-semibold text-[var(--oak-text-primary)]">
+                              {formatTotalPriceLabel(tier.totalCents)}{" "}
+                              <span className="font-normal text-[var(--oak-text-secondary)]">
+                                (Base {formatEurCents(tier.amountCents)} + gestión{" "}
+                                {formatEurCents(tier.managementFeeCents)})
+                              </span>
+                            </p>
+                            <p className="m-0 text-[13px] text-[var(--oak-text-secondary)]">
+                              Vigencia: del {formatEventDateMadrid(tier.validFromUtc)} al{" "}
+                              {formatEventDateMadrid(tier.validUntilUtc)} · Máx.{" "}
+                              {String(tier.maxQuantity)} plazas en este tramo.
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
                     </div>
-                    <div>
-                      <dt className="text-[12px] font-semibold tracking-[0.06em] text-[var(--oak-text-brand)] uppercase">
-                        Cupo total
-                      </dt>
-                      <dd className="m-0 font-semibold text-[var(--oak-text-primary)]">
-                        {String(mod.capacityLimit)} plazas
-                      </dd>
-                    </div>
-                  </dl>
-                  <ul className="m-0 flex list-none flex-col gap-2 p-0">
-                    {mod.priceTiers.map((tier) => (
-                      <li
-                        key={tier.id}
-                        className="rounded-[var(--oak-radius-md)] border border-[var(--oak-border-divider-decorative)] bg-[var(--oak-surface-canvas)] p-3 text-[14px] text-[var(--oak-text-primary)]"
-                      >
-                        <span className="font-semibold text-[var(--oak-text-brand)]">
-                          {tier.label}:
-                        </span>{" "}
-                        <span className="font-semibold">
-                          {formatTotalPriceLabel(tier.totalCents)}
-                        </span>{" "}
-                        (Base {formatEurCents(tier.amountCents)} + gestión{" "}
-                        {formatEurCents(tier.managementFeeCents)})
-                      </li>
-                    ))}
-                  </ul>
-                </li>
-              ))}
+                  </li>
+                );
+              })}
             </ul>
           </section>
 
@@ -299,28 +388,57 @@ export function ProEventPublicPreview({
 
         <aside
           aria-label="Resumen de inscripción en vista previa"
-          className="flex flex-col gap-4 rounded-[var(--oak-radius-xl)] border-2 border-[var(--oak-border-control-strong)] bg-[var(--oak-surface-raised)] p-5 shadow-[var(--oak-elevation-md)] lg:col-span-4"
+          className="flex flex-col gap-4 rounded-[var(--oak-radius-xl)] border-2 border-[var(--oak-border-control-strong)] bg-[var(--oak-surface-raised)] p-5 shadow-[var(--oak-elevation-md)] lg:sticky lg:top-24 lg:col-span-4"
         >
-          <p className="m-0 text-[12px] font-semibold tracking-[0.06em] text-[var(--oak-text-brand)] uppercase">
-            Inscripción desde
-          </p>
-          <p className="oak-font-display m-0 text-[32px] leading-[1.1] font-bold text-[var(--oak-text-brand)]">
-            {lowestTotalCents !== null ? formatTotalPriceLabel(lowestTotalCents) : "Por definir"}
-          </p>
+          <div className="flex flex-col gap-1 border-b border-[var(--oak-border-divider-decorative)] pb-4">
+            <p className="m-0 text-[12px] font-semibold tracking-[0.06em] text-[var(--oak-text-brand)] uppercase">
+              Inscripción
+            </p>
+            <p className="oak-font-display m-0 text-[28px] leading-[1.12] font-bold text-[var(--oak-text-brand)]">
+              {priceHeadline}
+            </p>
+            <p className="m-0 text-[14px] leading-[1.45] text-[var(--oak-text-secondary)]">
+              Cierre de inscripción: {formatEventDateMadrid(preview.registrationClosesAtUtc)}
+            </p>
+          </div>
+
           <p className="m-0 text-[14px] leading-[1.45] text-[var(--oak-text-primary)]">
-            Contacto público: <span className="font-medium break-all">{contactEmailText}</span>
+            Contacto público:{" "}
+            {hasPublicContactEmail ? (
+              <span className="font-medium break-all">{trimmedContactEmail}</span>
+            ) : (
+              <span className="font-medium">Pendiente de indicar por la organización.</span>
+            )}
           </p>
+
+          <InlineAlert
+            tone={ctaBlockedCopy.tone}
+            title={ctaBlockedCopy.title}
+            description={ctaBlockedCopy.description}
+            liveMode="off"
+          />
+
           <Button
             variant="primary"
             disabled={preview.interactiveCtaDisabledInPreview}
             aria-disabled={preview.interactiveCtaDisabledInPreview}
-            className="w-full"
+            disabledReason={ctaBlockedCopy.title}
+            fullWidth
           >
-            Inscribirme en este reto
+            Inscripción no disponible
           </Button>
-          <p className="m-0 text-[14px] leading-[1.45] font-medium text-[var(--oak-text-primary)]">
-            Vista previa: las inscripciones están deshabilitadas en este modo.
-          </p>
+
+          {showPublicLink ? (
+            <OakLink
+              href={`/retos/${preview.slug}`}
+              variant="return"
+              surface="light"
+              icon="action-chevron-right"
+              className="w-full justify-center"
+            >
+              Ver ficha pública
+            </OakLink>
+          ) : null}
         </aside>
       </div>
     </div>

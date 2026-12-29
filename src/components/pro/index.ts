@@ -5,6 +5,7 @@ export * from "./ProEventChecklistSection";
 export * from "./ProEventCreateForm";
 export * from "./ProEventEditForm";
 export * from "./ProEventEditorWorkspace";
+export * from "./ProEventLifecycleActions";
 export * from "./ProEventModalitiesReadonly";
 export * from "./ProEventPublicPreview";
 export * from "./ProEventsListClient";
