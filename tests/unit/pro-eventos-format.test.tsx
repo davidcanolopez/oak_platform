@@ -21,12 +21,17 @@ import {
   formatEventStatusBadge,
   formatLevelLabel,
   formatOrgRoleLabel,
+  formatPreviewCtaBlockedCopy,
+  formatPreviewEventStatusBadge,
+  formatPreviewPriceHeadline,
   formatTimeLimitMinutes,
   formatTotalPriceLabel,
   getInitialEditFormValues,
+  getPreviewStartingActivePriceCents,
   madridDateTimeLocalToUtcIso,
   mapServerFieldId,
   parseEurToCents,
+  parseEventLifecycleTransitionResponse,
   parseProApiError,
   parseProEventsListParams,
   parseProEventViewParam,
@@ -35,12 +40,15 @@ import {
   readSafeJson,
   mapServerFieldLabelEs,
   resolveChecklistSectionHref,
+  resolvePreviewModalityCapacityBadgeState,
   resolveSafeMediaSrc,
+  resolveSortedSafePreviewMediaList,
   slugifyEventTitle,
   toProEventEditorData,
   toProEventListItem,
   toProEventPreviewData,
   utcIsoToMadridDateTimeLocal,
+  validateCancelReasonClient,
   validateCreateEventDraftClient,
   validateUpdateEventDraftClient,
 } from "@/components/pro";
@@ -534,5 +542,193 @@ describe("pro-events-format, validation and payload builders", () => {
       ),
     ).toEqual({ privateOps: { internalNotes: "X" } });
     expect(parseEurToCents("1.2.3")).toBeNull();
+  });
+
+  it("supports P5-006 lifecycle error contracts, transition validation and preview parity helpers", () => {
+    expect(formatPreviewEventStatusBadge("DRAFT")).toEqual({ tone: "warning", label: "Borrador" });
+    expect(formatPreviewEventStatusBadge("PUBLISHED")).toEqual({
+      tone: "success",
+      label: "Publicada",
+    });
+    expect(formatPreviewEventStatusBadge("CLOSED")).toEqual({
+      tone: "disabled",
+      label: "Inscripciones cerradas",
+    });
+    expect(formatPreviewEventStatusBadge("CANCELLED")).toEqual({
+      tone: "danger",
+      label: "Prueba cancelada",
+    });
+    expect(formatPreviewEventStatusBadge("COMPLETED")).toEqual({
+      tone: "info",
+      label: "Prueba finalizada",
+    });
+
+    expect(resolvePreviewModalityCapacityBadgeState("CANCELLED", "AVAILABLE")).toBe("cancelled");
+    expect(resolvePreviewModalityCapacityBadgeState("CLOSED", "AVAILABLE")).toBe("closed");
+    expect(resolvePreviewModalityCapacityBadgeState("COMPLETED", "AVAILABLE")).toBe("closed");
+    expect(resolvePreviewModalityCapacityBadgeState("PUBLISHED", "AVAILABLE")).toBe("available");
+    expect(resolvePreviewModalityCapacityBadgeState("PUBLISHED", "LAST_SPOT")).toBe("last_spot");
+    expect(resolvePreviewModalityCapacityBadgeState("PUBLISHED", "SOLD_OUT")).toBe("sold_out");
+    expect(resolvePreviewModalityCapacityBadgeState("DRAFT", "AVAILABLE")).toBe("available");
+
+    const baseMod = SAMPLE_DETAIL.modalities[0]!;
+    expect(getPreviewStartingActivePriceCents([{ ...baseMod, activePriceTier: null }])).toBeNull();
+    expect(
+      getPreviewStartingActivePriceCents([
+        { ...baseMod, activePriceTier: { ...baseMod.activePriceTier!, totalCents: 3500 } },
+        { ...baseMod, activePriceTier: null },
+        { ...baseMod, activePriceTier: { ...baseMod.activePriceTier!, totalCents: 0 } },
+      ]),
+    ).toBe(0);
+    expect(
+      getPreviewStartingActivePriceCents([
+        { ...baseMod, activePriceTier: { ...baseMod.activePriceTier!, totalCents: 2400 } },
+        { ...baseMod, activePriceTier: { ...baseMod.activePriceTier!, totalCents: 1800 } },
+      ]),
+    ).toBe(1800);
+    expect(formatPreviewPriceHeadline(null)).toBe("Sin tramo activo");
+    expect(formatPreviewPriceHeadline(0)).toBe("Gratuita (0,00 EUR)");
+    expect(formatPreviewPriceHeadline(1800)).toContain("18,00");
+
+    expect(formatPreviewCtaBlockedCopy("DRAFT").title).toBe("Borrador no publicado");
+    expect(formatPreviewCtaBlockedCopy("CLOSED").title).toBe("Inscripciones cerradas");
+    expect(formatPreviewCtaBlockedCopy("CANCELLED").title).toBe("Prueba cancelada");
+    expect(formatPreviewCtaBlockedCopy("COMPLETED").title).toBe("Prueba finalizada");
+    expect(formatPreviewCtaBlockedCopy("PUBLISHED").title).toBe(
+      "Inscripción deshabilitada en vista previa",
+    );
+
+    const sortedMedia = resolveSortedSafePreviewMediaList([
+      {
+        id: "70000000-0000-4000-8000-000000000002",
+        sortOrder: 2,
+        storagePath: "/brand/oak-mark.svg",
+        mimeType: "image/webp",
+        sizeBytes: 100,
+        widthPx: 800,
+        heightPx: 450,
+        exifStripped: true,
+        isDecorative: true,
+        altText: "Ignored decorative",
+        rightsOwner: "OAK",
+        provenanceNote: "Sintético",
+      },
+      {
+        id: "70000000-0000-4000-8000-000000000003",
+        sortOrder: 0,
+        storagePath: "//evil.example/blocked.webp",
+        mimeType: "image/webp",
+        sizeBytes: 100,
+        widthPx: 800,
+        heightPx: 450,
+        exifStripped: true,
+        isDecorative: false,
+        altText: "Blocked",
+        rightsOwner: "OAK",
+        provenanceNote: "Sintético",
+      },
+      {
+        id: "70000000-0000-4000-8000-000000000001",
+        sortOrder: 1,
+        storagePath: "/brand/oak-mark.svg",
+        mimeType: "image/webp",
+        sizeBytes: 100,
+        widthPx: 800,
+        heightPx: 450,
+        exifStripped: true,
+        isDecorative: false,
+        altText: "Portada principal",
+        rightsOwner: "OAK",
+        provenanceNote: "Sintético",
+      },
+    ]);
+    expect(sortedMedia).toHaveLength(2);
+    expect(sortedMedia[0]?.alt).toBe("Portada principal");
+    expect(sortedMedia[1]?.alt).toBe("");
+
+    expect(validateCancelReasonClient("   ")).not.toBeNull();
+    expect(validateCancelReasonClient("abcd")).not.toBeNull();
+    expect(validateCancelReasonClient("a".repeat(501))).not.toBeNull();
+    expect(validateCancelReasonClient("Motivo con <script>")).not.toBeNull();
+    expect(validateCancelReasonClient("Motivo\ncon salto")).not.toBeNull();
+    expect(validateCancelReasonClient("Motivo válido por alerta meteorológica.")).toBeNull();
+
+    expect(mapServerFieldId("reason")).toBe("pro-event-cancel-reason");
+    expect(mapServerFieldLabelEs("reason")).toBe("Motivo de cancelación");
+
+    const parsedChecklist = parseProApiError(
+      422,
+      {
+        code: "EVENT_PUBLISH_CHECKLIST_INCOMPLETE",
+        userMessageEs: "Faltan requisitos.",
+        missingChecklistItems: [
+          null,
+          { itemKey: "", section: "general", userMessageEs: "Invalid" },
+          {
+            itemKey: "regulation_summary",
+            section: "reglamento",
+            userMessageEs: "Añade un resumen del reglamento.",
+          },
+        ],
+      },
+      null,
+      "Err",
+    );
+    expect(parsedChecklist.code).toBe("EVENT_PUBLISH_CHECKLIST_INCOMPLETE");
+    expect(parsedChecklist.title).toBe("Faltan requisitos para publicar");
+    expect(parsedChecklist.missingChecklistItems).toEqual([
+      {
+        itemKey: "regulation_summary",
+        section: "reglamento",
+        userMessageEs: "Añade un resumen del reglamento.",
+      },
+    ]);
+
+    expect(
+      parseProApiError(
+        422,
+        { code: "EVENT_CANCEL_REASON_REQUIRED", userMessageEs: "Motivo obligatorio." },
+        null,
+        "Err",
+      ).title,
+    ).toBe("Indica el motivo de cancelación");
+    expect(
+      parseProApiError(422, { missingChecklistItems: "not-array" }, null, "Err")
+        .missingChecklistItems,
+    ).toEqual([]);
+
+    expect(
+      parseProApiError(
+        409,
+        { code: "EVENT_UNPUBLISH_HAS_ACTIVE_OR_CONFIRMED_REGISTRATIONS" },
+        null,
+        "Err",
+      ).code,
+    ).toBe("EVENT_UNPUBLISH_HAS_ACTIVE_OR_CONFIRMED_REGISTRATIONS");
+    expect(
+      parseProApiError(409, { code: "EVENT_TERMINAL_STATE_IMMUTABLE" }, null, "Err").code,
+    ).toBe("EVENT_TERMINAL_STATE_IMMUTABLE");
+    expect(
+      parseProApiError(409, { code: "EVENT_INVALID_STATE_TRANSITION" }, null, "Err").code,
+    ).toBe("EVENT_INVALID_STATE_TRANSITION");
+    expect(parseProApiError(409, { code: "HTTP_ERROR" }, null, "Err").code).toBe("CONFLICT");
+
+    expect(parseEventLifecycleTransitionResponse(null)).toBeNull();
+    expect(parseEventLifecycleTransitionResponse({ eventId: "bad" })).toBeNull();
+    expect(
+      parseEventLifecycleTransitionResponse({
+        eventId: EVENT_1,
+        previousStatus: "DRAFT",
+        status: "PUBLISHED",
+        auditLogId: "90000000-0000-4000-8000-000000000001",
+        transitionedAtUtc: "2026-12-29T10:00:00Z",
+      }),
+    ).toEqual({
+      eventId: EVENT_1,
+      previousStatus: "DRAFT",
+      status: "PUBLISHED",
+      auditLogId: "90000000-0000-4000-8000-000000000001",
+      transitionedAtUtc: "2026-12-29T10:00:00Z",
+    });
   });
 });

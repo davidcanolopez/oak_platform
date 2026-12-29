@@ -671,7 +671,9 @@ test.describe("Organizer Workspace /pro/eventos E2E (@p5-pro-eventos)", () => {
     await expect(page.getByText(/26,50/).first()).toBeVisible();
 
     await page.goto(`${baseUrl}/pro/eventos/${newEventId}?vista=publicacion`);
-    await expect(page.getByText("Acciones de ciclo de vida en P5-006")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 3, name: "Acciones de ciclo de vida" }),
+    ).toBeVisible();
 
     const previewResponse = await page.goto(
       `${baseUrl}/pro/eventos/${newEventId}?vista=vista-previa`,
@@ -682,7 +684,7 @@ test.describe("Organizer Workspace /pro/eventos E2E (@p5-pro-eventos)", () => {
     expect(previewHtml).not.toContain("publishChecklist");
     expect(previewHtml).not.toContain(ORG_1_ID);
     await expect(page.getByText(/Vista previa de borrador/)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Inscribirme en este reto" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Inscripción no disponible" })).toBeDisabled();
     await page.screenshot({
       path: path.join(EVIDENCE_DIR, "pro-eventos-preview-1440.png"),
       fullPage: true,

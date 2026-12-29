@@ -1,6 +1,6 @@
 import type { SelectOption } from "@/components/ui/FormFields";
 import { formatEurCents } from "@/components/ui/PriceSummary";
-import type { StatusTone } from "@/components/ui/StatusBadge";
+import type { EventCapacityState, StatusTone } from "@/components/ui/StatusBadge";
 import {
   formatMadridMunicipalityLabel,
   MADRID_MUNICIPALITY_OPTIONS,
@@ -73,8 +73,17 @@ export const PRO_FALLBACK_EMAIL_NOTICE_ES =
 export const PRO_MODALITIES_READONLY_NOTICE_ES =
   "La edición de modalidades, cupos y tramos de tarifa tras crear el borrador se activará en la siguiente entrega (P5-003). En esta versión puedes consultar la configuración guardada en modo solo lectura.";
 
-export const PRO_PUBLISH_DEFERRED_NOTICE_ES =
-  "Las acciones de publicar, despublicar, cerrar o cancelar eventos pertenecerán a la siguiente entrega (P5-006). Usa esta lista de comprobación para dejar el borrador preparado.";
+export const PRO_VIEWER_LIFECYCLE_READONLY_NOTICE_ES =
+  "Tu rol en esta organización es de solo lectura. Puedes consultar el estado del evento y su lista de comprobación, pero no publicar, devolver a borrador, cerrar ni cancelar.";
+
+export const PRO_TERMINAL_LIFECYCLE_NOTICE_ES =
+  "Este evento se encuentra en estado terminal y no admite nuevas transiciones ni reapertura.";
+
+export const PRO_CANCEL_IRREVERSIBLE_WARNING_ES =
+  "Cancelar el evento es definitivo y no se puede deshacer. Esta operación no cancela automáticamente las inscripciones existentes ni ejecuta reembolsos automáticos: deberás gestionarlos aparte.";
+
+export const PRO_CLOSED_LIFECYCLE_NOTICE_ES =
+  "Las inscripciones están cerradas y el evento permanece visible en modo consulta en su ficha pública. Puedes cancelarlo con motivo obligatorio si fuera necesario; el marcado como finalizado se habilitará en una entrega posterior (P6-002).";
 
 export const PRO_VIEWER_READONLY_NOTICE_ES =
   "Tu rol en esta organización es de solo lectura. Puedes consultar los eventos, modalidades, lista de publicación y vista previa, pero no crear ni editar datos.";
@@ -521,6 +530,168 @@ export function formatEventStatusBadge(status: ProEventStatus): {
     case "COMPLETED":
       return { tone: "info", label: "Finalizada" };
   }
+}
+
+/**
+ * Athlete-facing status badge parity for /pro/eventos/[eventId]?vista=vista-previa (AMB-P506-03).
+ */
+export function formatPreviewEventStatusBadge(status: ProEventStatus): {
+  readonly tone: StatusTone;
+  readonly label: string;
+} {
+  switch (status) {
+    case "DRAFT":
+      return { tone: "warning", label: "Borrador" };
+    case "PUBLISHED":
+      return { tone: "success", label: "Publicada" };
+    case "CLOSED":
+      return { tone: "disabled", label: "Inscripciones cerradas" };
+    case "CANCELLED":
+      return { tone: "danger", label: "Prueba cancelada" };
+    case "COMPLETED":
+      return { tone: "info", label: "Prueba finalizada" };
+  }
+}
+
+export function resolvePreviewModalityCapacityBadgeState(
+  eventStatus: ProEventStatus,
+  availabilityState: ProEventModalityClient["availabilityState"],
+): EventCapacityState {
+  if (eventStatus === "CANCELLED") {
+    return "cancelled";
+  }
+  if (eventStatus === "CLOSED" || eventStatus === "COMPLETED") {
+    return "closed";
+  }
+  switch (availabilityState) {
+    case "AVAILABLE":
+      return "available";
+    case "LAST_SPOT":
+      return "last_spot";
+    case "SOLD_OUT":
+      return "sold_out";
+  }
+}
+
+/**
+ * Computes minimum starting price strictly from activePriceTier.totalCents (never falls back to priceTiers[0]).
+ */
+export function getPreviewStartingActivePriceCents(
+  modalities: readonly ProEventModalityClient[],
+): number | null {
+  let minCents: number | null = null;
+  for (const modality of modalities) {
+    if (!modality.activePriceTier) {
+      continue;
+    }
+    const tierTotal = modality.activePriceTier.totalCents;
+    if (minCents === null || tierTotal < minCents) {
+      minCents = tierTotal;
+    }
+  }
+  return minCents;
+}
+
+export function formatPreviewPriceHeadline(startingCents: number | null): string {
+  if (startingCents === null) {
+    return "Sin tramo activo";
+  }
+  if (startingCents === 0) {
+    return "Gratuita (0,00 EUR)";
+  }
+  return `Desde ${formatEurCents(startingCents)}`;
+}
+
+export function formatPreviewCtaBlockedCopy(status: ProEventStatus): {
+  readonly tone: "warning" | "danger" | "info";
+  readonly title: string;
+  readonly description: string;
+} {
+  switch (status) {
+    case "DRAFT":
+      return {
+        tone: "warning",
+        title: "Borrador no publicado",
+        description:
+          "Este evento sigue en borrador y todavía no es visible ni admite inscripciones públicas.",
+      };
+    case "CLOSED":
+      return {
+        tone: "warning",
+        title: "Inscripciones cerradas",
+        description:
+          "La organización ha cerrado el periodo de inscripciones para este reto. La ficha sigue visible solo para consulta.",
+      };
+    case "CANCELLED":
+      return {
+        tone: "danger",
+        title: "Prueba cancelada",
+        description:
+          "Este reto ha sido cancelado por la organización y no admite nuevas inscripciones.",
+      };
+    case "COMPLETED":
+      return {
+        tone: "info",
+        title: "Prueba finalizada",
+        description: "Esta prueba ya se ha celebrado y no admite nuevas inscripciones.",
+      };
+    case "PUBLISHED":
+      return {
+        tone: "info",
+        title: "Inscripción deshabilitada en vista previa",
+        description:
+          "En la ficha pública el deportista podrá iniciar su inscripción si hay plazas y plazo vigentes; en vista previa permanece bloqueada.",
+      };
+  }
+}
+
+export interface SafePreviewMediaItem {
+  readonly id: string;
+  readonly src: string;
+  readonly alt: string;
+  readonly widthPx: number;
+  readonly heightPx: number;
+}
+
+/**
+ * Returns same-origin-verified event media ordered strictly by sortOrder respecting decorative alt semantics.
+ */
+export function resolveSortedSafePreviewMediaList(
+  media: readonly ProEventMediaClient[],
+): readonly SafePreviewMediaItem[] {
+  const ordered = [...media].sort((a, b) => a.sortOrder - b.sortOrder);
+  const safeItems: SafePreviewMediaItem[] = [];
+  for (const item of ordered) {
+    const src = resolveSafeMediaSrc(item.storagePath);
+    if (!src) {
+      continue;
+    }
+    safeItems.push({
+      id: item.id,
+      src,
+      alt: item.isDecorative ? "" : item.altText,
+      widthPx: item.widthPx,
+      heightPx: item.heightPx,
+    });
+  }
+  return safeItems;
+}
+
+/**
+ * Mirrors server CancelEventRequestSchema: trimmed 5..500 chars with no '<', '>' or ASCII control chars.
+ */
+export function validateCancelReasonClient(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (trimmed.length < 5 || trimmed.length > 500) {
+    return "Indica un motivo explícito de cancelación de entre 5 y 500 caracteres.";
+  }
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const code = trimmed.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f || code === 0x3c || code === 0x3e) {
+      return "El motivo no puede contener etiquetas (< o >), saltos de línea ni caracteres de control.";
+    }
+  }
+  return null;
 }
 
 export function formatChecklistSectionLabel(section: string): string {
