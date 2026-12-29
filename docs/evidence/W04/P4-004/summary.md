@@ -37,24 +37,26 @@
   - `oak_release_expired_pending_registration(UUID, UUID)` está revocado de `PUBLIC`, `anon`, `authenticated` y `oak_app_runtime` (con `GRANT EXECUTE` condicional únicamente a `service_role` si existe el rol, más verificación interna `SYSTEM_COMPENSATION`).
 - **Atomicidad, idempotencia y outbox (`INV-03`, `INV-06`, `INV-09`, `D1-08`):**
   - `oak_reserve_registration_slot`: `DRAFT -> PENDING_PAYMENT` solo para pago (`total_cents > 0`), TTL fijo servidor `15 minutes`, verifica `capacity_limit` y `price_tier.max_quantity`, replay idempotente en hold vigente.
-  - `oak_confirm_free_registration`: solo `total_cents = 0` (`DRAFT` o `PENDING_PAYMENT` sin doble incremento de `reserved_count`), inserta outbox `communication_logs` (`idempotency_key = 'confirm:' || registration_id`, `REGISTRATION_CONFIRMATION`, `resend_sandbox`, `PENDING`, `confirm-es-v1.0.0`, `ON CONFLICT (idempotency_key) DO NOTHING`) **antes** de restaurar `request.jwt.claims` (con restauración en `EXCEPTION WHEN OTHERS`).
-  - `oak_cancel_registration`: `DRAFT -> CANCELLED` (sin tocar cupo), `PENDING_PAYMENT -> CANCELLED` (libera cupo y cierra pagos abiertos `FAILED`), `CONFIRMED` gratuita -> `CANCELLED` (libera cupo; rechaza evento `COMPLETED`), `CONFIRMED` de pago -> `409 REGISTRATION_PAID_CANCEL_REQUIRES_REFUND` (sin mutar `payments`, `registrations` ni `event_modalities`), terminales -> `409 REGISTRATION_TERMINAL_OR_INVALID_TRANSITION`.
+  - `oak_confirm_free_registration`: firma `(UUID, UUID DEFAULT NULL)` validando `p_known_price_tier_id` bajo Lock 4 (`registrations FOR UPDATE`), guardia `40001` ante `v_reg.status <> v_peek.status`, retorno `previous_status` usado en `audit_logs` sin TOCTOU, solo `total_cents = 0` (`DRAFT` o `PENDING_PAYMENT` sin doble incremento de `reserved_count`), inserta outbox `communication_logs` (`idempotency_key = 'confirm:' || registration_id`, `REGISTRATION_CONFIRMATION`, `resend_sandbox`, `PENDING`, `confirm-es-v1.0.0`, `ON CONFLICT (idempotency_key) DO NOTHING`) **antes** de restaurar `request.jwt.claims` (con restauración en `EXCEPTION WHEN OTHERS`).
+  - `oak_reserve_registration_slot`: guardia `40001` ante `v_reg.status <> v_peek.status`.
+  - `oak_cancel_registration`: `DRAFT -> CANCELLED` (sin tocar cupo), `PENDING_PAYMENT -> CANCELLED` (libera cupo y cierra pagos abiertos `FAILED`), `CONFIRMED` gratuita -> `CANCELLED` (libera cupo; rechaza pagos `SUCCEEDED`/`REFUNDED` y evento `COMPLETED`), `CONFIRMED` de pago -> `409 REGISTRATION_PAID_CANCEL_REQUIRES_REFUND` (sin mutar `payments`, `registrations` ni `event_modalities`), terminales -> `409 REGISTRATION_TERMINAL_OR_INVALID_TRANSITION`.
+- **Remediación `PEER_REVIEW b5b235c7` (`P1`, `P2`, `P3`):** corregidos `OR v_reg.status <> v_peek.status` (`40001`) en `oak_reserve_registration_slot` y `oak_confirm_free_registration`; `p_known_price_tier_id UUID DEFAULT NULL` + `previous_status TEXT` en `oak_confirm_free_registration` y `registration-repository.ts`; comprobación `p.status IN ('SUCCEEDED', 'REFUNDED')` en rama `CONFIRMED` gratuita de `oak_cancel_registration`.
 - **Capa HTTP y `FORCE RLS`:** `0` `admin-client` / `withSystemBypassTx` en `src/modules/registration/**` y `src/app/api/**`; `domain/**` puro; `POST /confirm-free` (`checkout-10rpm-user`) y `POST /cancel` (`registration-write-20rpm`) con RBAC `ATHLETE`, anti-IDOR, CSRF `assertSameOriginMutation`, `Cache-Control: no-store`, `X-Correlation-Id` y `AuditLog` sin PII.
 
-## 3. Métricas reales de verificación local
+## 3. Métricas reales de verificación local (post-remediación `b5b235c7`)
 
-- `corepack pnpm run format:check`: `PASS` _(verificación final ejecutada tras redactar evidencia)_
+- `corepack pnpm run format:check`: `PASS` (`All matched files use Prettier code style!`)
 - `corepack pnpm run lint`: `PASS` (`exit 0`, `files=258`, `errors=0`, `warnings=0`)
 - `corepack pnpm run typecheck`: `PASS` (`exit 0`)
 - `corepack pnpm run test:contract`: `PASS` (`11/11`, hashes congelados `oak-api.v1.json`, `oak-events.v1.json`, `API_AND_EVENT_CONTRACTS.md` intactos)
 - `corepack pnpm run security:sca`: `PASS` (`high=0`, `critical=0`, `moderate=5`, `low=1`)
 - `corepack pnpm run security:sast`: `PASS` (`6/6`, `files=258`, `errors=0`, `warnings=0`)
-- `corepack pnpm run security:secrets`: `PASS` (`files=649`, `findings=0`, `gitleaks=NOT_INSTALLED_IN_LOCAL_PATH`)
+- `corepack pnpm run security:secrets`: `PASS` (`files=651`, `findings=0`, `gitleaks=NOT_INSTALLED_IN_LOCAL_PATH`)
 - `corepack pnpm run db:migrate:fresh`: `PASS` (`mode=pglite-dev`, `appliedVersions=6` incl. `20261228000002`, `tables=17/17`, `forceRls=17/17`)
 - `corepack pnpm run db:migrate:previous`: `PASS` (`mode=pglite-dev`, `appliedFromPreviousVersions=["20261228000002"]`, `tables=17/17`, `forceRls=17/17`, `referentialIntegrityErrors=0`)
 - `corepack pnpm run db:seed:check`: `PASS` (`mode=pglite-dev`, `datasetId=oak-seed.v1`, `tables=17/17`, `forceRls=17/17`, `regCents=18650`, `payCents=17050`, `priceTiersTotalCents=37000`, `duplicateCount=0`, `capacityViolations=0`, `nonInvalidEmails=0`)
-- `corepack pnpm run test:coverage` (**unit + v8 coverage**): `PASS` (`31/31` archivos, `308/308` tests, `68.51s`; `junit.xml` `tests="308" failures="0" errors="0"`)
-  - **Global:** `lines=98.71%` (`6834/6923`), `statements=98.67%` (`6914/7007`), `functions=99.25%` (`1197/1206`), `branches=95.84%` (`5215/5441`)
+- `corepack pnpm run test:coverage` (**unit + v8 coverage**): `PASS` (`31/31` archivos, `308/308` tests, `49.42s`)
+  - **Global:** `lines=98.71%` (`6835/6924`), `statements=98.67%` (`6915/7008`), `functions=99.25%` (`1197/1206`), `branches=95.84%` (`5215/5441`)
   - **Por archivo `src/` nuevo/modificado (todos `>= 95.45%` L y B):**
     - `src/app/api/v1/registrations/[registrationId]/cancel/route.ts`: `L 4/4 (100%)`, `B 0/0 (100%)`, `F 1/1 (100%)`, `S 4/4 (100%)`
     - `src/app/api/v1/registrations/[registrationId]/confirm-free/route.ts`: `L 4/4 (100%)`, `B 0/0 (100%)`, `F 1/1 (100%)`, `S 4/4 (100%)`
@@ -66,11 +68,11 @@
     - `src/modules/registration/domain/registration.ts`: `L 108/108 (100%)`, `B 105/105 (100%)`, `F 13/13 (100%)`, `S 110/110 (100%)`
     - `src/modules/registration/index.ts`: `L 119/119 (100%)`, `B 63/66 (95.45%)`, `F 13/13 (100%)`, `S 119/119 (100%)`
     - `src/modules/registration/infrastructure/registration-rate-limiter.ts`: `L 13/13 (100%)`, `B 6/6 (100%)`, `F 5/5 (100%)`, `S 13/13 (100%)`
-    - `src/modules/registration/infrastructure/registration-repository.ts`: `L 415/416 (99.75%)`, `B 249/254 (98.03%)`, `F 38/38 (100%)`, `S 417/418 (99.76%)`
+    - `src/modules/registration/infrastructure/registration-repository.ts`: `L 416/417 (99.76%)`, `B 249/254 (98.03%)`, `F 38/38 (100%)`, `S 418/419 (99.76%)`
     - `src/shared/contracts/registration.ts`: `L 51/51 (100%)`, `B 28/28 (100%)`, `F 25/25 (100%)`, `S 51/51 (100%)`
   - **Diff exacto sobre `src/` vs `91887f236aa8f0082cb33a5b1a9d4c342c4a6fc2`:**
-    - **TOTAL DIFF:** **`lines=319/319 (100.00%)`**, **`branches=210/213 (98.59%)`** _(11 de 12 archivos en `100.00%` L y B; las 3 ramas sin cubrir en `index.ts` líneas `549,557,558` corresponden a los fallbacks `??` por defecto de `executeConfirmFreeRegistrationRoute` cuando no se pasan `overrides`)_.
-- `corepack pnpm exec vitest run --project integration --no-file-parallelism`: `PASS` (`14/14` archivos, `70/70` tests, `138.05s`)
+    - **TOTAL DIFF:** **`lines=320/320 (100.00%)`**, **`branches=210/213 (98.59%)`** _(11 de 12 archivos en `100.00%` L y B; las 3 ramas sin cubrir en `index.ts` líneas `549,557,558` corresponden a los fallbacks `??` por defecto de `executeConfirmFreeRegistrationRoute` cuando no se pasan `overrides`)_.
+- `corepack pnpm exec vitest run --project integration --no-file-parallelism`: `PASS` (`14/14` archivos, `70/70` tests, `174.27s`; primer intento sufrió `HookTimeoutError` puntual de `30s` en `beforeEach` PGlite bajo carga, re-ejecución inmediata limpia en `PASS`)
 - `corepack pnpm run build`: `PASS` (Next.js 16.4.6 Turbopack; `/api/v1/registrations/[registrationId]/confirm-free` y `/api/v1/registrations/[registrationId]/cancel` compiladas como rutas dinámicas `ƒ`)
 
 ## 4. Rollback y limitaciones conocidas

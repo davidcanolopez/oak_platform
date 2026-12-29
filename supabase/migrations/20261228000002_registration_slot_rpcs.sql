@@ -197,6 +197,7 @@ BEGIN
   IF v_reg.event_id <> v_peek.event_id
     OR v_reg.event_modality_id <> v_peek.event_modality_id
     OR v_reg.price_tier_id <> v_peek.price_tier_id
+    OR v_reg.status <> v_peek.status
   THEN
     RAISE EXCEPTION 'OAK_CONCURRENT_MODIFICATION: Registration changed concurrently; retry request.'
       USING ERRCODE = '40001';
@@ -385,7 +386,8 @@ $$;
 -- =============================================================================
 
 CREATE OR REPLACE FUNCTION public.oak_confirm_free_registration(
-  p_registration_id UUID
+  p_registration_id UUID,
+  p_known_price_tier_id UUID DEFAULT NULL
 )
 RETURNS TABLE (
   id UUID,
@@ -394,6 +396,7 @@ RETURNS TABLE (
   event_id UUID,
   event_modality_id UUID,
   price_tier_id UUID,
+  previous_status TEXT,
   status TEXT,
   unit_amount_cents INTEGER,
   fee_cents INTEGER,
@@ -561,6 +564,7 @@ BEGIN
   IF v_reg.event_id <> v_peek.event_id
     OR v_reg.event_modality_id <> v_peek.event_modality_id
     OR v_reg.price_tier_id <> v_peek.price_tier_id
+    OR v_reg.status <> v_peek.status
   THEN
     RAISE EXCEPTION 'OAK_CONCURRENT_MODIFICATION: Registration changed concurrently; retry request.'
       USING ERRCODE = '40001';
@@ -580,6 +584,7 @@ BEGIN
     event_id := v_reg.event_id;
     event_modality_id := v_reg.event_modality_id;
     price_tier_id := v_reg.price_tier_id;
+    previous_status := v_reg.status;
     status := v_reg.status;
     unit_amount_cents := v_reg.unit_amount_cents;
     fee_cents := v_reg.fee_cents;
@@ -599,6 +604,11 @@ BEGIN
   IF v_reg.status NOT IN ('DRAFT', 'PENDING_PAYMENT') THEN
     RAISE EXCEPTION 'OAK_TERMINAL_OR_INVALID_TRANSITION: Registration cannot be confirmed from its current state.'
       USING ERRCODE = '23514';
+  END IF;
+
+  IF p_known_price_tier_id IS NOT NULL AND p_known_price_tier_id <> v_reg.price_tier_id THEN
+    RAISE EXCEPTION 'OAK_PRICE_TIER_CHANGED: Active price tier changed since draft creation.'
+      USING ERRCODE = 'P0001';
   END IF;
 
   IF v_reg.status = 'DRAFT' AND (v_reg.draft_expires_at_utc IS NULL OR v_reg.draft_expires_at_utc <= v_now_utc) THEN
@@ -792,6 +802,7 @@ BEGIN
   event_id := v_updated.event_id;
   event_modality_id := v_updated.event_modality_id;
   price_tier_id := v_updated.price_tier_id;
+  previous_status := v_reg.status;
   status := v_updated.status;
   unit_amount_cents := v_updated.unit_amount_cents;
   fee_cents := v_updated.fee_cents;
@@ -1469,10 +1480,10 @@ BEGIN
     PERFORM 1
        FROM public.payments AS p
       WHERE p.registration_id = v_reg.id
-        AND p.status = 'SUCCEEDED'
+        AND p.status IN ('SUCCEEDED', 'REFUNDED')
       LIMIT 1;
     IF FOUND THEN
-      RAISE EXCEPTION 'OAK_PAID_CANCEL_REQUIRES_REFUND: Registration with succeeded payment requires refund flow.'
+      RAISE EXCEPTION 'OAK_PAID_CANCEL_REQUIRES_REFUND: Registration with settled payment requires refund flow.'
         USING ERRCODE = '23514';
     END IF;
 
@@ -1550,7 +1561,7 @@ $$;
 -- =============================================================================
 
 REVOKE ALL ON FUNCTION public.oak_reserve_registration_slot(UUID, UUID) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.oak_confirm_free_registration(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.oak_confirm_free_registration(UUID, UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.oak_release_expired_pending_registration(UUID, UUID) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.oak_release_own_expired_pending_registration(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.oak_cancel_registration(UUID) FROM PUBLIC, anon;
@@ -1559,7 +1570,7 @@ DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'oak_app_runtime') THEN
     REVOKE ALL ON FUNCTION public.oak_reserve_registration_slot(UUID, UUID) FROM oak_app_runtime;
-    REVOKE ALL ON FUNCTION public.oak_confirm_free_registration(UUID) FROM oak_app_runtime;
+    REVOKE ALL ON FUNCTION public.oak_confirm_free_registration(UUID, UUID) FROM oak_app_runtime;
     REVOKE ALL ON FUNCTION public.oak_release_expired_pending_registration(UUID, UUID) FROM oak_app_runtime;
     REVOKE ALL ON FUNCTION public.oak_release_own_expired_pending_registration(UUID) FROM oak_app_runtime;
     REVOKE ALL ON FUNCTION public.oak_cancel_registration(UUID) FROM oak_app_runtime;
@@ -1572,6 +1583,6 @@ END
 $$;
 
 GRANT EXECUTE ON FUNCTION public.oak_reserve_registration_slot(UUID, UUID) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.oak_confirm_free_registration(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.oak_confirm_free_registration(UUID, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.oak_release_own_expired_pending_registration(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.oak_cancel_registration(UUID) TO authenticated;

@@ -1760,8 +1760,8 @@ export function createPgRegistrationRepository(
             }
 
             const rpcResult = await tx.query<Record<string, unknown>>(
-              `SELECT * FROM public.oak_confirm_free_registration($1::uuid)`,
-              [input.registrationId],
+              `SELECT * FROM public.oak_confirm_free_registration($1::uuid, $2::uuid)`,
+              [input.registrationId, input.knownPriceTierId],
             );
             const rawRow = rpcResult.rows[0];
             if (!rawRow) {
@@ -1771,6 +1771,7 @@ export function createPgRegistrationRepository(
             const alreadyConfirmed = Boolean(rawRow.already_confirmed);
             const slotConsumed = Boolean(rawRow.slot_consumed);
             const outboxEnqueued = Boolean(rawRow.outbox_enqueued);
+            const previousStatus = String(rawRow.previous_status);
             const registrationId = String(rawRow.id).toLowerCase();
             const validatedPricing = recomputePricingBreakdown({
               id: String(rawRow.price_tier_id),
@@ -1791,7 +1792,7 @@ export function createPgRegistrationRepository(
                 reason: null,
                 metadataSafe: {
                   flow: "registration_confirm_free",
-                  previousStatus: existing.status,
+                  previousStatus,
                   newStatus: "CONFIRMED",
                   priceTierId: validatedPricing.priceTierId,
                   totalCents: validatedPricing.totalCents,

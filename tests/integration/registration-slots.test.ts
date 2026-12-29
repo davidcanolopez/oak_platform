@@ -386,7 +386,7 @@ describe("P4-004 slot RPC metadata, grants, revocations & auth guards", () => {
         proname: "oak_confirm_free_registration",
         prosecdef: true,
         proconfig: ["search_path=public, pg_temp"],
-        nargs: 1,
+        nargs: 2,
       },
       {
         proname: "oak_release_expired_pending_registration",
@@ -407,6 +407,24 @@ describe("P4-004 slot RPC metadata, grants, revocations & auth guards", () => {
         nargs: 2,
       },
     ]);
+
+    // P1: verify stale-peek status guard (40001 OAK_CONCURRENT_MODIFICATION) is present in both RPCs
+    // (real multi-session interleaving between peek and FOR UPDATE requires G3_DB_MODE=ephemeral-pg-url in staging/G6).
+    const fnDefs = await executor.query<{ proname: string; def: string }>(
+      `SELECT p.proname, pg_get_functiondef(p.oid) AS def
+       FROM pg_proc p
+       JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public'
+         AND p.proname = ANY($1::text[])
+       ORDER BY p.proname`,
+      [["oak_confirm_free_registration", "oak_reserve_registration_slot"]],
+    );
+    expect(fnDefs.rows).toHaveLength(2);
+    for (const row of fnDefs.rows) {
+      expect(row.def).toContain("v_reg.status <> v_peek.status");
+      expect(row.def).toContain("OAK_CONCURRENT_MODIFICATION");
+      expect(row.def).toContain("40001");
+    }
 
     const regId = "65000000-0000-4000-8000-000000000001";
     await seedReadyRegistration({
@@ -698,6 +716,29 @@ describe("P4-004 confirm-free, slot reserve, outbox idempotency & claims restora
     expect(mismatch.status).toBe(409);
     expect(OakErrorEnvelopeSchema.parse(mismatch.body).code).toBe("PRICE_TIER_CHANGED");
 
+    // P2: direct RPC rejects stale knownPriceTierId on DRAFT and PENDING_PAYMENT (under FOR UPDATE)
+    for (const [uid, rid] of [
+      [IDS.athleteA, regFreeDraft],
+      [IDS.athleteB, regFreePending],
+    ] as const) {
+      let tierErr = { code: "", message: "" };
+      try {
+        await withRlsContext(
+          { kind: "authenticated", userId: uid },
+          (tx) =>
+            tx.query("SELECT * FROM public.oak_confirm_free_registration($1::uuid, $2::uuid)", [
+              rid,
+              IDS.tierPaid,
+            ]),
+          executor,
+        );
+      } catch (error) {
+        tierErr = getPgError(error);
+      }
+      expect(tierErr.code).toBe("P0001");
+      expect(tierErr.message).toContain("OAK_PRICE_TIER_CHANGED");
+    }
+
     // 4. Confirm DRAFT (0 EUR) -> CONFIRMED + reserved_count 1->2 + outbox confirm:<id>
     const ok1 = await executeConfirmFreeRegistrationRoute(
       mutReq(
@@ -740,6 +781,22 @@ describe("P4-004 confirm-free, slot reserve, outbox idempotency & claims restora
       },
     );
     expect(ok2.status).toBe(200);
+
+    // P2: direct idempotent replay returns previous_status = 'CONFIRMED' even with a different knownPriceTierId
+    const replayRow = await withRlsContext(
+      { kind: "authenticated", userId: IDS.athleteA },
+      (tx) =>
+        tx.query<{ previous_status: string; status: string; already_confirmed: boolean }>(
+          "SELECT previous_status, status, already_confirmed FROM public.oak_confirm_free_registration($1::uuid, $2::uuid)",
+          [regFreeDraft, IDS.tierPaid],
+        ),
+      executor,
+    );
+    expect(replayRow.rows[0]).toEqual({
+      previous_status: "CONFIRMED",
+      status: "CONFIRMED",
+      already_confirmed: true,
+    });
 
     // 6. Confirm PENDING_PAYMENT (0 EUR, valid hold) -> CONFIRMED WITHOUT double-incrementing reserved_count
     const pendingOk = await executeConfirmFreeRegistrationRoute(
@@ -784,7 +841,16 @@ describe("P4-004 confirm-free, slot reserve, outbox idempotency & claims restora
           "SELECT action, metadata_safe FROM public.audit_logs WHERE resource_id = $1::uuid",
           [regFreeDraft],
         );
-        return { mod: mod.rows[0], outbox: outbox.rows, audits: audits.rows };
+        const pendingAudits = await tx.query<{ metadata_safe: Record<string, unknown> }>(
+          "SELECT metadata_safe FROM public.audit_logs WHERE resource_id = $1::uuid",
+          [regFreePending],
+        );
+        return {
+          mod: mod.rows[0],
+          outbox: outbox.rows,
+          audits: audits.rows,
+          pendingAudits: pendingAudits.rows,
+        };
       },
       executor,
     );
@@ -800,6 +866,9 @@ describe("P4-004 confirm-free, slot reserve, outbox idempotency & claims restora
     ]);
     expect(modAndOutbox.audits).toHaveLength(1);
     expect(modAndOutbox.audits[0]?.action).toBe("REGISTRATION_CONFIRMED_FREE");
+    expect(modAndOutbox.audits[0]?.metadata_safe.previousStatus).toBe("DRAFT");
+    expect(modAndOutbox.pendingAudits).toHaveLength(1);
+    expect(modAndOutbox.pendingAudits[0]?.metadata_safe.previousStatus).toBe("PENDING_PAYMENT");
     expect(JSON.stringify(modAndOutbox.audits[0]?.metadata_safe)).not.toContain(
       "secret-client-idem-key",
     );
@@ -1536,6 +1605,42 @@ describe("P4-004 NT-04 25x oversell contention, hold expiration separation & D1-
       "REGISTRATION_TERMINAL_OR_INVALID_TRANSITION",
     );
 
+    // 6e-bis (P3). Free CONFIRMED with a REFUNDED payment row -> 409 REGISTRATION_PAID_CANCEL_REQUIRES_REFUND
+    await withSystemBypassTx(
+      {
+        scope: "MIGRATION_OR_SEED",
+        correlationId: "99000000-0000-4000-8000-000000000214",
+        reason: "Seed REFUNDED payment on free CONFIRMED registration for P3 check",
+      },
+      (tx) =>
+        tx.query(
+          `INSERT INTO public.payments
+             (registration_id, status, amount_cents, idempotency_key, provider_payment_intent_id, refunded_at_utc)
+           VALUES ($1::uuid, 'REFUNDED', 0, 'slot:test:fcmp-ref', 'pi_fcmp_ref_1', $2::timestamptz)`,
+          [regFreeCompleted, isoOffsetMs(-30_000)],
+        ),
+      executor,
+    );
+    const cancelFreeRefunded = await executeCancelRegistrationRoute(
+      mutReq(
+        `/api/v1/registrations/${regFreeCompleted}/cancel`,
+        {},
+        "e4000000-0000-4000-8000-000000000015",
+      ),
+      regFreeCompleted,
+      {
+        actor: actorA,
+        registrationRepository: repo,
+        rateLimiter: createInMemoryRateLimiter(),
+        appUrl: APP_URL,
+        nowUtc,
+      },
+    );
+    expect(cancelFreeRefunded.status).toBe(409);
+    expect(OakErrorEnvelopeSchema.parse(cancelFreeRefunded.body).code).toBe(
+      "REGISTRATION_PAID_CANCEL_REQUIRES_REFUND",
+    );
+
     // 6f. Paid CONFIRMED -> 409 REGISTRATION_PAID_CANCEL_REQUIRES_REFUND (no mutation to registration/slot/payment!)
     const cancelPaidConf = await executeCancelRegistrationRoute(
       mutReq(
@@ -1633,6 +1738,11 @@ describe("P4-004 NT-04 25x oversell contention, hold expiration separation & D1-
         registration_id: regSettledPending,
         status: "SUCCEEDED",
         provider_payment_intent_id: "pi_setp_1",
+      },
+      {
+        registration_id: regFreeCompleted,
+        status: "REFUNDED",
+        provider_payment_intent_id: "pi_fcmp_ref_1",
       },
       {
         registration_id: regPaidConfirmed,

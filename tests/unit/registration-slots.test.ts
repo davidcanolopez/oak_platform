@@ -742,9 +742,10 @@ describe("P4-004 application use cases & HTTP route handlers (unit)", () => {
       slot_reserved: slotReserved,
     });
 
-    const confirmRow = (alreadyConfirmed: boolean) => ({
+    const confirmRow = (alreadyConfirmed: boolean, previousStatus = "DRAFT") => ({
       id: REG_ID,
       price_tier_id: TIER_ID,
+      previous_status: previousStatus,
       unit_amount_cents: 0,
       fee_cents: 0,
       total_cents: 0,
@@ -890,21 +891,60 @@ describe("P4-004 application use cases & HTTP route handlers (unit)", () => {
         }),
       ).confirmFreeRegistration?.(confirmIn),
     ).rejects.toThrow(/could not be reloaded/);
-    const confirmAudits: string[] = [];
+    const confirmAudits: Array<{ sql: string; params?: readonly unknown[] }> = [];
+    const confirmCalls: Array<{ sql: string; params?: readonly unknown[] }> = [];
     const confirmOk = await createPgRegistrationRepository(
-      fakeExec((s) => {
+      fakeExec((s, params) => {
         if (s.includes("INSERT INTO public.audit_logs")) {
-          confirmAudits.push(s);
+          confirmAudits.push({ sql: s, params });
           return rows([]);
         }
-        if (s.includes("oak_confirm_free_registration")) return rows([confirmRow(false)]);
+        if (s.includes("oak_confirm_free_registration")) {
+          confirmCalls.push({ sql: s, params });
+          // Simulate concurrent status transition between unlocked peek (DRAFT) and FOR UPDATE (PENDING_PAYMENT).
+          return rows([confirmRow(false, "PENDING_PAYMENT")]);
+        }
         if (s.includes("event_slug")) return rows([detailRow()]);
-        if (s.includes("WHERE r.id = $1::uuid")) return rows([ownRegRow()]);
+        if (s.includes("WHERE r.id = $1::uuid")) return rows([ownRegRow({ status: "DRAFT" })]);
         return rows([]);
       }),
     ).confirmFreeRegistration?.(confirmIn);
     expect(confirmOk?.kind).toBe("confirmed");
+    expect(confirmCalls).toHaveLength(1);
+    expect(confirmCalls[0]?.sql).toContain("oak_confirm_free_registration($1::uuid, $2::uuid)");
+    expect(confirmCalls[0]?.params).toEqual([REG_ID, TIER_ID]);
     expect(confirmAudits).toHaveLength(1);
+    expect(JSON.parse(String(confirmAudits[0]?.params?.[7]))).toMatchObject({
+      previousStatus: "PENDING_PAYMENT",
+      newStatus: "CONFIRMED",
+    });
+
+    // P1: 40001 OAK_CONCURRENT_MODIFICATION (stale peek status/fields) maps to 409 CONFLICT
+    for (const op of [
+      () =>
+        createPgRegistrationRepository(
+          fakeExec((s) => {
+            if (s.includes("WHERE r.id = $1::uuid"))
+              return rows([ownRegRow({ total_cents: 2150 })]);
+            throw Object.assign(
+              new Error("OAK_CONCURRENT_MODIFICATION: Registration changed concurrently."),
+              { code: "40001" },
+            );
+          }),
+        ).reserveRegistrationSlot?.(reserveIn),
+      () =>
+        createPgRegistrationRepository(
+          fakeExec((s) => {
+            if (s.includes("WHERE r.id = $1::uuid")) return rows([ownRegRow()]);
+            throw Object.assign(
+              new Error("OAK_CONCURRENT_MODIFICATION: Registration changed concurrently."),
+              { code: "40001" },
+            );
+          }),
+        ).confirmFreeRegistration?.(confirmIn),
+    ]) {
+      await expect(op()).rejects.toMatchObject({ httpStatus: 409, code: "CONFLICT" });
+    }
 
     // releaseOwnExpiredPendingRegistration branches
     expect(

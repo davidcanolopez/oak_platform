@@ -15,7 +15,7 @@ SET lock_timeout = '5s';
 SET statement_timeout = '30s';
 
 DROP FUNCTION IF EXISTS public.oak_reserve_registration_slot(UUID, UUID);
-DROP FUNCTION IF EXISTS public.oak_confirm_free_registration(UUID);
+DROP FUNCTION IF EXISTS public.oak_confirm_free_registration(UUID, UUID);
 DROP FUNCTION IF EXISTS public.oak_release_expired_pending_registration(UUID, UUID);
 DROP FUNCTION IF EXISTS public.oak_release_own_expired_pending_registration(UUID);
 DROP FUNCTION IF EXISTS public.oak_cancel_registration(UUID);
