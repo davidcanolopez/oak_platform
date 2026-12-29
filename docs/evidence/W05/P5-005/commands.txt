@@ -1,0 +1,32 @@
+# Comandos ejecutados — P5-005 (base_sha: 8e72eed780cbd762252e98866876cd76915dbd71)
+
+git checkout -b feat/p5-005-pro-event-editor-ui 8e72eed780cbd762252e98866876cd76915dbd71            # exit 0
+corepack pnpm install --frozen-lockfile --prefer-offline                                             # exit 0 (976 packages)
+
+# Ajuste 768px (ProHeaderNav.tsx + ProEventsListClient.tsx) y build
+corepack pnpm exec prettier --write src/components/pro/ProHeaderNav.tsx src/components/pro/ProEventsListClient.tsx  # exit 0
+corepack pnpm run build                                                                              # exit 0 (Next.js 16.4.6 Turbopack; f /pro/eventos, f /pro/eventos/[eventId], f /pro/eventos/nuevo)
+
+# Generación de evidencia visual y axe-core (5 viewports x 4 rutas = 20 checks)
+OAK_UPDATE_EVIDENCE=1 corepack pnpm exec playwright test tests/e2e/pro-eventos-workspace.spec.ts --project=chromium-desktop --retries=0  # exit 0 (2/2 passed in 1.8m, engine=system-chrome, axe 20/20 0 violations)
+
+# Verificación estática, seguridad, unit/coverage y regresiones
+corepack pnpm exec prettier --write tests/e2e/pro-eventos-workspace.spec.ts                          # exit 0
+corepack pnpm run format:check                                                                       # exit 0 (All matched files use Prettier code style!)
+corepack pnpm run lint                                                                               # exit 0 (eslint . --max-warnings=0; files=270 errors=0 warnings=0)
+corepack pnpm run typecheck                                                                          # exit 0 (tsc --noEmit)
+corepack pnpm run security:sca                                                                       # exit 0 (PASS high=0, critical=0, moderate=5, low=1)
+corepack pnpm run security:sast                                                                      # exit 0 (PASS 6/6)
+corepack pnpm run security:secrets                                                                   # exit 0 (PASS files=650, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH)
+
+# Timeout 15000ms en los 3 primeros tests de pro-eventos-forms.test.tsx (tras timeout 5000ms bajo carga paralela)
+corepack pnpm exec prettier --write tests/unit/pro-eventos-forms.test.tsx                            # exit 0
+corepack pnpm run format:check                                                                       # exit 0 (All matched files use Prettier code style!)
+corepack pnpm run lint                                                                               # exit 0 (eslint . --max-warnings=0)
+corepack pnpm run test:unit                                                                          # exit 0 (PASS 31/31 suites, 303/303 tests)
+corepack pnpm run test:coverage                                                                      # exit 0 (Global: L 98.74% [7163/7254] / S 98.71% [7301/7396] / F 99.34% [1367/1376] / B 95.39% [5692/5967]; Scoped P5-005 [22 files]: L 98.46% [956/971] / S 98.55% [1017/1032] / F 99.15% [234/236] / B 93.23% [881/945])
+
+# Regresiones E2E críticas, A11y y verificación limpia de spec formateado (sin OAK_UPDATE_EVIDENCE)
+corepack pnpm run test:e2e:critical                                                                  # exit 0 (PASS expected=24 unexpected=0 flaky=0 skipped=0 engine=system-chrome)
+corepack pnpm run test:a11y                                                                          # exit 0 (PASS tests=8 matrix=30/30 blockingCriticalSerious=0 engine=system-chrome)
+corepack pnpm exec playwright test tests/e2e/pro-eventos-workspace.spec.ts --project=chromium-desktop --retries=0  # exit 0 (2/2 passed in 1.9m, engine=system-chrome, salida -> reports/e2e/pro-eventos-evidence/)
