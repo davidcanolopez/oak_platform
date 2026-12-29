@@ -1,3 +1,6 @@
+import type { EventStatus } from "@/modules/catalog/domain/catalog";
+import type { MissingChecklistItem } from "@/shared/contracts/http-errors";
+
 export interface OrganizerOpsFieldError {
   readonly field: string;
   readonly code: string;
@@ -11,6 +14,7 @@ export interface OrganizerOpsDomainErrorOptions {
   readonly messageKey: string;
   readonly userMessageEs: string;
   readonly fieldErrors?: readonly OrganizerOpsFieldError[];
+  readonly missingChecklistItems?: readonly MissingChecklistItem[];
   readonly retryAfterSeconds?: number;
 }
 
@@ -20,6 +24,7 @@ export class OrganizerOpsDomainError extends Error {
   readonly messageKey: string;
   readonly userMessageEs: string;
   readonly fieldErrors?: readonly OrganizerOpsFieldError[];
+  readonly missingChecklistItems?: readonly MissingChecklistItem[];
   readonly retryAfterSeconds?: number;
 
   constructor(options: OrganizerOpsDomainErrorOptions) {
@@ -30,6 +35,7 @@ export class OrganizerOpsDomainError extends Error {
     this.messageKey = options.messageKey;
     this.userMessageEs = options.userMessageEs;
     this.fieldErrors = options.fieldErrors;
+    this.missingChecklistItems = options.missingChecklistItems;
     this.retryAfterSeconds = options.retryAfterSeconds;
   }
 }
@@ -213,5 +219,65 @@ export function organizerOpsRateLimitExceededError(
     userMessageEs:
       "Has realizado demasiadas solicitudes seguidas. Espera unos segundos antes de volver a intentarlo.",
     retryAfterSeconds: Math.max(1, Math.ceil(retryAfterSeconds)),
+  });
+}
+
+export function eventPublishChecklistIncompleteError(
+  missingChecklistItems: readonly MissingChecklistItem[],
+): OrganizerOpsDomainError {
+  return new OrganizerOpsDomainError({
+    code: "EVENT_PUBLISH_CHECKLIST_INCOMPLETE",
+    httpStatus: 422,
+    messageKey: "oak.errors.organizer.publishChecklistIncomplete",
+    userMessageEs: "Faltan requisitos obligatorios antes de publicar este evento.",
+    missingChecklistItems: [...missingChecklistItems],
+  });
+}
+
+export function eventCancelReasonRequiredError(): OrganizerOpsDomainError {
+  return new OrganizerOpsDomainError({
+    code: "EVENT_CANCEL_REASON_REQUIRED",
+    httpStatus: 422,
+    messageKey: "oak.errors.organizer.cancelReasonRequired",
+    userMessageEs: "Debes indicar un motivo explícito de cancelación de entre 5 y 500 caracteres.",
+    fieldErrors: [
+      {
+        field: "reason",
+        code: "CANCEL_REASON_REQUIRED",
+        messageKey: "oak.errors.fields.cancelReasonRequired",
+        userMessageEs: "Indica un motivo de cancelación de entre 5 y 500 caracteres.",
+      },
+    ],
+  });
+}
+
+export function eventUnpublishHasActiveOrConfirmedRegistrationsError(): OrganizerOpsDomainError {
+  return new OrganizerOpsDomainError({
+    code: "EVENT_UNPUBLISH_HAS_ACTIVE_OR_CONFIRMED_REGISTRATIONS",
+    httpStatus: 409,
+    messageKey: "oak.errors.organizer.unpublishHasActiveOrConfirmedRegistrations",
+    userMessageEs:
+      "No puedes devolver a borrador un evento con plazas reservadas o inscripciones pendientes o confirmadas.",
+  });
+}
+
+export function eventTerminalStateImmutableError(): OrganizerOpsDomainError {
+  return new OrganizerOpsDomainError({
+    code: "EVENT_TERMINAL_STATE_IMMUTABLE",
+    httpStatus: 409,
+    messageKey: "oak.errors.organizer.eventTerminalStateImmutable",
+    userMessageEs: "No se puede cambiar el estado de un evento cancelado o completado.",
+  });
+}
+
+export function eventInvalidStateTransitionError(
+  fromStatus: EventStatus,
+  toStatus: EventStatus,
+): OrganizerOpsDomainError {
+  return new OrganizerOpsDomainError({
+    code: "EVENT_INVALID_STATE_TRANSITION",
+    httpStatus: 409,
+    messageKey: "oak.errors.organizer.invalidStateTransition",
+    userMessageEs: `No se permite cambiar el estado del evento de ${fromStatus} a ${toStatus}.`,
   });
 }

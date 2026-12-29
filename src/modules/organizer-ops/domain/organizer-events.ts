@@ -1,6 +1,7 @@
 import {
   CURRENCY_EUR,
   EVENT_TIMEZONE,
+  isPriceTierActiveAt,
   isStrictUtcTimestamp,
   isValidKebabSlug,
   REGION_MADRID,
@@ -118,9 +119,37 @@ export function toNullableTrimmedText(value: string | null | undefined): string 
   return value.trim().length > 0 ? value : null;
 }
 
+export interface PublishChecklistPriceTierInput {
+  readonly currency: string;
+  readonly validFromUtc: string;
+  readonly validUntilUtc: string;
+  readonly amountCents?: number;
+  readonly managementFeeCents?: number;
+  readonly totalCents?: number;
+}
+
 export interface PublishChecklistModalityInput {
   readonly capacityLimit: number;
-  readonly priceTiers: readonly { readonly currency: string }[];
+  readonly priceTiers: readonly PublishChecklistPriceTierInput[];
+}
+
+function hasValidChecklistTierAmounts(tier: PublishChecklistPriceTierInput): boolean {
+  const hasAnyAmount =
+    tier.amountCents !== undefined ||
+    tier.managementFeeCents !== undefined ||
+    tier.totalCents !== undefined;
+  if (!hasAnyAmount) {
+    return true;
+  }
+  if (
+    tier.amountCents === undefined ||
+    tier.managementFeeCents === undefined ||
+    tier.totalCents === undefined
+  ) {
+    return false;
+  }
+  const expectedTotal = computePriceTierTotalCents(tier.amountCents, tier.managementFeeCents);
+  return expectedTotal !== null && expectedTotal === tier.totalCents;
 }
 
 export interface PublishChecklistMediaInput {
@@ -196,11 +225,15 @@ export function evaluatePublishChecklist(
     });
   }
 
-  if (!validateEventScheduleWindow(input.registrationClosesAtUtc, input.startsAtUtc)) {
+  if (
+    !validateEventScheduleWindow(input.registrationClosesAtUtc, input.startsAtUtc) ||
+    Date.parse(input.registrationClosesAtUtc) <= referenceNowUtc.getTime()
+  ) {
     missing.push({
       itemKey: "registration_window",
       section: "fechas",
-      userMessageEs: "El cierre de inscripciones debe ser anterior o igual al inicio del evento.",
+      userMessageEs:
+        "El cierre de inscripciones debe estar en el futuro y ser anterior o igual al inicio del evento.",
     });
   }
 
@@ -245,16 +278,29 @@ export function evaluatePublishChecklist(
 
   if (
     input.modalities.length === 0 ||
-    input.modalities.some(
-      (modality) =>
-        modality.priceTiers.length === 0 ||
-        modality.priceTiers.some((tier) => tier.currency !== CURRENCY_EUR),
-    )
+    input.modalities.some((modality) => {
+      if (modality.priceTiers.length === 0) {
+        return true;
+      }
+      const hasAllEurAndValidAmounts = modality.priceTiers.every(
+        (tier) => tier.currency === CURRENCY_EUR && hasValidChecklistTierAmounts(tier),
+      );
+      if (!hasAllEurAndValidAmounts) {
+        return true;
+      }
+      return !modality.priceTiers.some(
+        (tier) =>
+          isStrictUtcTimestamp(tier.validFromUtc) &&
+          isStrictUtcTimestamp(tier.validUntilUtc) &&
+          isPriceTierActiveAt(tier, referenceNowUtc),
+      );
+    })
   ) {
     missing.push({
       itemKey: "price_tiers_required",
       section: "tarifas",
-      userMessageEs: "Asigna al menos una tarifa en EUR a cada modalidad.",
+      userMessageEs:
+        "Asigna al menos una tarifa vigente en EUR con importes válidos a cada modalidad.",
     });
   }
 
