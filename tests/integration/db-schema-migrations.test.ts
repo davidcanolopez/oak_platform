@@ -266,13 +266,14 @@ describe("P2-002 Initial Schema, Migrations, FORCE RLS & Security Controls", () 
     expect(report.token).toBe("DB_MIGRATE_FROM_PREVIOUS");
     expect(report.status).toBe("PASS");
     expect(report.baselineMarkerCount).toBe(1);
-    expect(report.appliedFromPreviousVersions).toEqual(expect.arrayContaining(["20261227000001"]));
+    expect(report.appliedFromPreviousVersions).toEqual(expect.arrayContaining(["20261228000001"]));
     expect(report.idempotentRetrySkippedVersions).toEqual(
       expect.arrayContaining([
         "20261217000001",
         "20261219000001",
         "20261220000001",
         "20261227000001",
+        "20261228000001",
       ]),
     );
     expect(report.referentialIntegrityErrors).toBe(0);

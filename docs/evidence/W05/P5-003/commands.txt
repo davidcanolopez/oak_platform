@@ -1,0 +1,45 @@
+# Comandos ejecutados y resultados verificados — P5-003
+# Base SHA: 8e72eed780cbd762252e98866876cd76915dbd71
+# Rama: feat/p5-003-modalities-tiers
+
+corepack pnpm install --frozen-lockfile --prefer-offline
+# EXIT=0 (Lockfile up to date, +976 packages)
+
+corepack pnpm run test:contract
+# EXIT=0 ([CONTRACT] PASS (11/11) -> reports/contract/fail-closed.json)
+
+corepack pnpm run security:sca
+# EXIT=0 ([SCA] PASS (high=0, critical=0, moderate=5, low=1) -> reports/security/sca-audit.json)
+
+corepack pnpm run security:secrets
+# EXIT=0 ([SECRET_SCAN] PASS (files=626, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH) -> reports/security/secret-scan.json)
+
+# Corrección post-primer pase de integración/lint/typecheck:
+# - PGlite/PG17 lanzó SQLSTATE 23001 (restrict_violation) en DELETE price_tiers con ON DELETE RESTRICT -> isPgForeignKeyViolation captura 23503 || 23001.
+# - Eliminados warnings ESLint security/detect-non-literal-fs-filename en tests/integration/organizer-modalities-tiers.test.ts y tipado baseMods(): ModalityInput[].
+
+corepack pnpm run format:check
+# EXIT=0 (All matched files use Prettier code style!)
+
+corepack pnpm run lint
+# EXIT=0 (eslint . --max-warnings=0: files=247, errors=0, warnings=0)
+
+corepack pnpm run typecheck
+# EXIT=0 (tsc --noEmit)
+
+corepack pnpm run security:sast
+# EXIT=0 ([SAST] PASS (6/6) -> reports/security/sast-fail-closed.json)
+
+corepack pnpm run test:unit
+# EXIT=0 (Test Files 29 passed (29), Tests 297 passed (297), 39.43s)
+
+corepack pnpm run test:coverage
+# EXIT=0 (Test Files 29 passed (29), Tests 297 passed (297), 63.34s)
+# Global: 98.71% L (6385/6468) / 95.76% B (4904/5121) / 99.31% F (1153/1161) / 98.67% S (6464/6551)
+# Diff P5-003 (src/**): DIFF_LINES=198/205 (96.59%), DIFF_BRANCHES=108/110 (98.18%)
+
+corepack pnpm exec vitest run --project integration --no-file-parallelism --reporter=default
+# EXIT=0 (Test Files 12 passed (12), Tests 64 passed (64), 178.08s)
+
+corepack pnpm run build
+# EXIT=0 (next build, compiled cleanly, routes /api/v1/pro/events/[eventId] y /preview y /organizations/[organizationId]/events presentes)

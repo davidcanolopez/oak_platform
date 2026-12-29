@@ -560,16 +560,18 @@ describe("organizer-events route executors and security guards", () => {
       "EVENT_STATUS_MUTATION_REQUIRES_TRANSITION_COMMAND",
     );
 
+    const patchModalitiesRepo = makeEventsRepo();
     const patchModalities = await executeUpdateEventDraftRoute(
       jsonMutation(patchUrl, "PATCH", { modalities: VALID_BODY.modalities }),
       EVENT_1,
       {
         ...base,
-        organizerEventsRepository: makeEventsRepo(),
+        organizerEventsRepository: patchModalitiesRepo,
         rateLimiter: createInMemoryRateLimiter(),
       },
     );
-    expect(patchModalities.status).toBe(409);
+    expect(patchModalities.status).toBe(200);
+    expect(patchModalitiesRepo.updateEventEditableFields).toHaveBeenCalledTimes(1);
 
     const patchOk = await executeUpdateEventDraftRoute(
       jsonMutation(patchUrl, "PATCH", { title: "Editado" }),

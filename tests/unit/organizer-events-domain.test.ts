@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  assertPatchPayloadDoesNotMutateModalities,
   assertPatchPayloadDoesNotMutateStatus,
   buildEventPreviewFromProjection,
   canonicalizeMadridMunicipality,
@@ -123,7 +122,7 @@ describe("organizer-events domain helpers", () => {
     expect(validateEventScheduleWindow("not-a-date", "2027-05-10T00:00:00Z")).toBe(false);
   });
 
-  it("blocks PATCH status mutation (AMB-P502-03) and PATCH modalities mutation", () => {
+  it("blocks PATCH status mutation (AMB-P502-03)", () => {
     expect(() => assertPatchPayloadDoesNotMutateStatus({ title: "OK" })).not.toThrow();
     expect(() => assertPatchPayloadDoesNotMutateStatus(["status"])).not.toThrow();
     for (const badPayload of [
@@ -141,15 +140,6 @@ describe("organizer-events domain helpers", () => {
         expect(domainError.httpStatus).toBe(422);
         expect(domainError.code).toBe("EVENT_STATUS_MUTATION_REQUIRES_TRANSITION_COMMAND");
       }
-    }
-
-    expect(() => assertPatchPayloadDoesNotMutateModalities({})).not.toThrow();
-    try {
-      assertPatchPayloadDoesNotMutateModalities({ modalities: [] });
-      expect.unreachable("Should have thrown modalities conflict error");
-    } catch (error) {
-      expect(error).toBeInstanceOf(OrganizerOpsDomainError);
-      expect((error as OrganizerOpsDomainError).httpStatus).toBe(409);
     }
   });
 
@@ -276,12 +266,14 @@ describe("organizer-events domain helpers", () => {
   it("collects changed field keys without leaking field values", () => {
     expect(collectPatchedFieldKeys({})).toEqual({
       hasPublicEventFields: false,
+      hasModalitiesField: false,
       hasPrivateOpsFields: false,
       changedFieldKeys: [],
     });
     expect(
       collectPatchedFieldKeys({
         title: "Nuevo Título",
+        modalities: [],
         privateOps: {
           internalNotes: "Secret note",
           privateOpsContactEmail: null,
@@ -289,8 +281,14 @@ describe("organizer-events domain helpers", () => {
       }),
     ).toEqual({
       hasPublicEventFields: true,
+      hasModalitiesField: true,
       hasPrivateOpsFields: true,
-      changedFieldKeys: ["title", "privateOps.internalNotes", "privateOps.privateOpsContactEmail"],
+      changedFieldKeys: [
+        "title",
+        "modalities",
+        "privateOps.internalNotes",
+        "privateOps.privateOpsContactEmail",
+      ],
     });
   });
 });

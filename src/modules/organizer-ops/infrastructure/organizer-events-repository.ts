@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { assertAuditMetadataSafe, scrubAuditMetadata } from "@/modules/audit-observability";
 import {
   CURRENCY_EUR,
@@ -21,18 +22,25 @@ import {
   type CreateEventDraftRequest,
   type EventPrivateOpsDto,
   type EventPrivateOpsInput,
+  type ModalityInput,
   type OrganizerEventListItem,
   type OrganizerEventListResponse,
   type OrganizerEventPreview,
   type OrganizerEventPrivateDetail,
+  type PriceTierInput,
   type UpdateEventDraftRequest,
 } from "@/shared/contracts/organizer-ops";
 import { withRlsContext, type DbExecutor, type DbTransaction } from "@/shared/infrastructure/db";
 import {
+  planModalitiesAndTiersSync,
+  requireValidPriceTierTotalCents,
+  type ExistingModalityState,
+  type ExistingPriceTierState,
+} from "../domain/modalities-sync";
+import {
   buildEventPreviewFromProjection,
   canonicalizeMadridMunicipality,
   collectPatchedFieldKeys,
-  computePriceTierTotalCents,
   evaluatePublishChecklist,
   EVENT_TIMEZONE,
   REGION_MADRID,
@@ -41,6 +49,8 @@ import {
   validateEventScheduleWindow,
 } from "../domain/organizer-events";
 import {
+  eventEditIncompatibleWithRegistrationsError,
+  eventModalityOrTierConflictError,
   eventNotFoundError,
   eventOrganizationInactiveError,
   eventOrganizationMissingContactEmailError,
@@ -221,11 +231,103 @@ function toUtcIsoString(value: Date | string): string {
   return new Date(value).toISOString();
 }
 
-function isPgUniqueViolation(error: unknown): boolean {
+function getPgErrorCode(error: unknown): string | undefined {
   if (!error || typeof error !== "object") {
-    return false;
+    return undefined;
   }
-  return (error as { readonly code?: unknown }).code === "23505";
+  const code = (error as { readonly code?: unknown }).code;
+  return typeof code === "string" ? code : undefined;
+}
+
+function isPgUniqueViolation(error: unknown): boolean {
+  return getPgErrorCode(error) === "23505";
+}
+
+function isPgForeignKeyViolation(error: unknown): boolean {
+  const code = getPgErrorCode(error);
+  return code === "23503" || code === "23001";
+}
+
+interface ModalitiesSyncAuditSummary {
+  readonly createdModalityIds: string[];
+  readonly updatedModalityIds: string[];
+  readonly deletedModalityIds: string[];
+  readonly createdPriceTierCount: number;
+  readonly updatedPriceTierCount: number;
+  readonly deletedPriceTierCount: number;
+  readonly totalCapacityBefore: number;
+  readonly totalCapacityAfter: number;
+}
+
+async function insertModalityRow(
+  tx: DbTransaction,
+  eventId: string,
+  modality: ModalityInput,
+  nowIso: string,
+): Promise<string> {
+  const modInsert = await tx.query<{ readonly id: string }>(
+    `INSERT INTO public.event_modalities (
+       event_id,
+       name,
+       distance_meters,
+       elevation_gain_meters,
+       level,
+       time_limit_minutes,
+       capacity_limit,
+       reserved_count,
+       created_at_utc,
+       updated_at_utc
+     )
+     VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, 0, $8::timestamptz, $8::timestamptz)
+     RETURNING id`,
+    [
+      eventId,
+      modality.name,
+      modality.distanceMeters,
+      modality.elevationGainMeters,
+      modality.level,
+      modality.timeLimitMinutes,
+      modality.capacityLimit,
+      nowIso,
+    ],
+  );
+  return String(modInsert.rows[0]!.id);
+}
+
+async function insertPriceTierRow(
+  tx: DbTransaction,
+  modalityId: string,
+  tier: PriceTierInput,
+  totalCents: number,
+  nowIso: string,
+): Promise<void> {
+  await tx.query(
+    `INSERT INTO public.price_tiers (
+       event_modality_id,
+       label,
+       amount_cents,
+       management_fee_cents,
+       total_cents,
+       currency,
+       valid_from_utc,
+       valid_until_utc,
+       max_quantity,
+       created_at_utc,
+       updated_at_utc
+     )
+     VALUES ($1::uuid, $2, $3, $4, $5, 'EUR', $6::timestamptz, $7::timestamptz, $8, $9::timestamptz, $9::timestamptz)`,
+    [
+      modalityId,
+      tier.label,
+      tier.amountCents,
+      tier.managementFeeCents,
+      totalCents,
+      tier.validFromUtc,
+      tier.validUntilUtc,
+      tier.maxQuantity,
+      nowIso,
+    ],
+  );
 }
 
 async function insertEventAuditLog(
@@ -236,7 +338,7 @@ async function insertEventAuditLog(
     readonly actorId: string;
     readonly actorRole: Extract<OrgRole, "ORG_OWNER" | "ORG_MANAGER">;
     readonly organizationId: string;
-    readonly action: "EVENT_DRAFT_CREATED" | "EVENT_UPDATED";
+    readonly action: "EVENT_DRAFT_CREATED" | "EVENT_UPDATED" | "EVENT_CAPACITY_UPDATED";
     readonly resourceId: string;
     readonly metadataSafe: Record<string, unknown>;
   },
@@ -580,6 +682,290 @@ async function applyPrivateOpsPatch(
   );
 }
 
+async function applyModalitiesAndTiersSync(
+  tx: DbTransaction,
+  eventId: string,
+  incomingModalities: readonly ModalityInput[],
+  nowIso: string,
+): Promise<ModalitiesSyncAuditSummary> {
+  // Deadlock-free lock order (events FOR UPDATE is already held by caller):
+  // 1) event_modalities FOR UPDATE ORDER BY id ASC
+  // 2) price_tiers FOR UPDATE ORDER BY id ASC
+  const modLockResult = await tx.query<Record<string, unknown>>(
+    `SELECT
+       id,
+       name,
+       distance_meters,
+       elevation_gain_meters,
+       level,
+       time_limit_minutes,
+       capacity_limit,
+       reserved_count
+     FROM public.event_modalities
+     WHERE event_id = $1::uuid
+     ORDER BY id ASC
+     FOR UPDATE`,
+    [eventId],
+  );
+  const existingModalities: ExistingModalityState[] = (
+    modLockResult.rows as unknown as readonly ModalityRow[]
+  ).map((row) => ({
+    id: row.id,
+    name: row.name,
+    distanceMeters: Number(row.distance_meters),
+    elevationGainMeters: Number(row.elevation_gain_meters),
+    level: row.level,
+    timeLimitMinutes: Number(row.time_limit_minutes),
+    capacityLimit: Number(row.capacity_limit),
+    reservedCount: Number(row.reserved_count),
+  }));
+
+  const existingPriceTiers: ExistingPriceTierState[] = [];
+  const activeByModality = new Map<string, number>();
+  const activeByTier = new Map<string, number>();
+
+  if (existingModalities.length > 0) {
+    const existingModalityIds = existingModalities.map((row) => row.id);
+    const tierLockResult = await tx.query<Record<string, unknown>>(
+      `SELECT
+         id,
+         event_modality_id,
+         label,
+         amount_cents,
+         management_fee_cents,
+         total_cents,
+         currency,
+         valid_from_utc,
+         valid_until_utc,
+         max_quantity
+       FROM public.price_tiers
+       WHERE event_modality_id = ANY($1::uuid[])
+       ORDER BY id ASC
+       FOR UPDATE`,
+      [existingModalityIds],
+    );
+    for (const rawTier of tierLockResult.rows as unknown as readonly PriceTierRow[]) {
+      existingPriceTiers.push({
+        id: rawTier.id,
+        eventModalityId: rawTier.event_modality_id,
+        label: rawTier.label,
+        amountCents: Number(rawTier.amount_cents),
+        managementFeeCents: Number(rawTier.management_fee_cents),
+        totalCents: Number(rawTier.total_cents),
+        currency: rawTier.currency,
+        validFromUtc: toUtcIsoString(rawTier.valid_from_utc),
+        validUntilUtc: toUtcIsoString(rawTier.valid_until_utc),
+        maxQuantity: Number(rawTier.max_quantity),
+      });
+    }
+
+    const activeCountsResult = await tx.query<{
+      readonly event_modality_id: string;
+      readonly price_tier_id: string;
+      readonly active_count: number | string;
+    }>(
+      `SELECT
+         event_modality_id,
+         price_tier_id,
+         COUNT(*)::int AS active_count
+       FROM public.registrations
+       WHERE event_id = $1::uuid
+         AND status IN ('PENDING_PAYMENT', 'CONFIRMED')
+       GROUP BY event_modality_id, price_tier_id`,
+      [eventId],
+    );
+    for (const row of activeCountsResult.rows) {
+      const count = Number(row.active_count);
+      activeByModality.set(
+        row.event_modality_id,
+        (activeByModality.get(row.event_modality_id) ?? 0) + count,
+      );
+      activeByTier.set(row.price_tier_id, (activeByTier.get(row.price_tier_id) ?? 0) + count);
+    }
+  }
+
+  const plan = planModalitiesAndTiersSync({
+    existingModalities,
+    existingPriceTiers,
+    activeRegistrationCountsByModality: activeByModality,
+    activeRegistrationCountsByTier: activeByTier,
+    incomingModalities,
+  });
+
+  let deletedPriceTierCount = 0;
+  try {
+    for (const modUpdate of plan.modalitiesToUpdate) {
+      if (modUpdate.priceTiersToDeleteIds.length > 0) {
+        await tx.query(
+          `DELETE FROM public.price_tiers
+            WHERE event_modality_id = $1::uuid
+              AND id = ANY($2::uuid[])`,
+          [modUpdate.existing.id, modUpdate.priceTiersToDeleteIds],
+        );
+        deletedPriceTierCount += modUpdate.priceTiersToDeleteIds.length;
+      }
+    }
+
+    if (plan.modalitiesToDeleteIds.length > 0) {
+      await tx.query(
+        `DELETE FROM public.price_tiers
+          WHERE event_modality_id = ANY($1::uuid[])`,
+        [plan.modalitiesToDeleteIds],
+      );
+      deletedPriceTierCount += existingPriceTiers.filter((tier) =>
+        plan.modalitiesToDeleteIds.includes(tier.eventModalityId),
+      ).length;
+      await tx.query(
+        `DELETE FROM public.event_modalities
+          WHERE event_id = $1::uuid
+            AND id = ANY($2::uuid[])`,
+        [eventId, plan.modalitiesToDeleteIds],
+      );
+    }
+  } catch (error) {
+    if (isPgForeignKeyViolation(error)) {
+      throw eventEditIncompatibleWithRegistrationsError(
+        "No puedes eliminar una modalidad o un tramo de precio vinculado a inscripciones existentes.",
+      );
+    }
+    throw error;
+  }
+
+  const createdModalityIds: string[] = [];
+  const updatedModalityIds: string[] = [];
+  let createdPriceTierCount = 0;
+  let updatedPriceTierCount = 0;
+
+  try {
+    const survivingOldModNames = new Set(plan.modalitiesToUpdate.map((item) => item.existing.name));
+    for (const modUpdate of plan.modalitiesToUpdate) {
+      if (
+        modUpdate.input.name !== modUpdate.existing.name &&
+        survivingOldModNames.has(modUpdate.input.name)
+      ) {
+        await tx.query(
+          `UPDATE public.event_modalities
+              SET name = $3
+            WHERE id = $1::uuid
+              AND event_id = $2::uuid`,
+          [modUpdate.existing.id, eventId, `__oak_tmp_${randomUUID()}`],
+        );
+      }
+    }
+
+    for (const modUpdate of plan.modalitiesToUpdate) {
+      await tx.query(
+        `UPDATE public.event_modalities
+            SET name = $3,
+                distance_meters = $4,
+                elevation_gain_meters = $5,
+                level = $6,
+                time_limit_minutes = $7,
+                capacity_limit = $8,
+                updated_at_utc = $9::timestamptz
+          WHERE id = $1::uuid
+            AND event_id = $2::uuid`,
+        [
+          modUpdate.existing.id,
+          eventId,
+          modUpdate.input.name,
+          modUpdate.input.distanceMeters,
+          modUpdate.input.elevationGainMeters,
+          modUpdate.input.level,
+          modUpdate.input.timeLimitMinutes,
+          modUpdate.input.capacityLimit,
+          nowIso,
+        ],
+      );
+      updatedModalityIds.push(modUpdate.existing.id);
+
+      const survivingOldTierLabels = new Set(
+        modUpdate.priceTiersToUpdate.map((item) => item.existing.label),
+      );
+      for (const tierUpdate of modUpdate.priceTiersToUpdate) {
+        if (
+          tierUpdate.input.label !== tierUpdate.existing.label &&
+          survivingOldTierLabels.has(tierUpdate.input.label)
+        ) {
+          await tx.query(
+            `UPDATE public.price_tiers
+                SET label = $3
+              WHERE id = $1::uuid
+                AND event_modality_id = $2::uuid`,
+            [tierUpdate.existing.id, modUpdate.existing.id, `__oak_tmp_${randomUUID()}`],
+          );
+        }
+      }
+
+      for (const tierUpdate of modUpdate.priceTiersToUpdate) {
+        await tx.query(
+          `UPDATE public.price_tiers
+              SET label = $3,
+                  amount_cents = $4,
+                  management_fee_cents = $5,
+                  total_cents = $6,
+                  currency = 'EUR',
+                  valid_from_utc = $7::timestamptz,
+                  valid_until_utc = $8::timestamptz,
+                  max_quantity = $9,
+                  updated_at_utc = $10::timestamptz
+            WHERE id = $1::uuid
+              AND event_modality_id = $2::uuid`,
+          [
+            tierUpdate.existing.id,
+            modUpdate.existing.id,
+            tierUpdate.input.label,
+            tierUpdate.input.amountCents,
+            tierUpdate.input.managementFeeCents,
+            tierUpdate.totalCents,
+            tierUpdate.input.validFromUtc,
+            tierUpdate.input.validUntilUtc,
+            tierUpdate.input.maxQuantity,
+            nowIso,
+          ],
+        );
+        updatedPriceTierCount += 1;
+      }
+
+      for (const tierCreate of modUpdate.priceTiersToCreate) {
+        await insertPriceTierRow(
+          tx,
+          modUpdate.existing.id,
+          tierCreate.input,
+          tierCreate.totalCents,
+          nowIso,
+        );
+        createdPriceTierCount += 1;
+      }
+    }
+
+    for (const modCreate of plan.modalitiesToCreate) {
+      const modalityId = await insertModalityRow(tx, eventId, modCreate.input, nowIso);
+      createdModalityIds.push(modalityId);
+      for (const tierCreate of modCreate.priceTiers) {
+        await insertPriceTierRow(tx, modalityId, tierCreate.input, tierCreate.totalCents, nowIso);
+        createdPriceTierCount += 1;
+      }
+    }
+  } catch (error) {
+    if (isPgUniqueViolation(error)) {
+      throw eventModalityOrTierConflictError();
+    }
+    throw error;
+  }
+
+  return {
+    createdModalityIds,
+    updatedModalityIds,
+    deletedModalityIds: [...plan.modalitiesToDeleteIds],
+    createdPriceTierCount,
+    updatedPriceTierCount,
+    deletedPriceTierCount,
+    totalCapacityBefore: plan.totalCapacityBefore,
+    totalCapacityAfter: plan.totalCapacityAfter,
+  };
+}
+
 export function createPgOrganizerEventsRepository(
   executor?: DbExecutor,
 ): OrganizerEventsRepository {
@@ -804,76 +1190,14 @@ export function createPgOrganizerEventsRepository(
 
           let priceTierCount = 0;
           for (const modality of input.payload.modalities) {
-            const modInsert = await tx.query<{ readonly id: string }>(
-              `INSERT INTO public.event_modalities (
-                 event_id,
-                 name,
-                 distance_meters,
-                 elevation_gain_meters,
-                 level,
-                 time_limit_minutes,
-                 capacity_limit,
-                 reserved_count,
-                 created_at_utc,
-                 updated_at_utc
-               )
-               VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, 0, $8::timestamptz, $8::timestamptz)
-               RETURNING id`,
-              [
-                insertedEventId,
-                modality.name,
-                modality.distanceMeters,
-                modality.elevationGainMeters,
-                modality.level,
-                modality.timeLimitMinutes,
-                modality.capacityLimit,
-                nowIso,
-              ],
-            );
-            const modalityId = String(modInsert.rows[0]!.id);
+            const modalityId = await insertModalityRow(tx, insertedEventId, modality, nowIso);
 
             for (const tier of modality.priceTiers) {
-              const totalCents = computePriceTierTotalCents(
+              const totalCents = requireValidPriceTierTotalCents(
                 tier.amountCents,
                 tier.managementFeeCents,
               );
-              if (totalCents === null) {
-                throw organizerOpsValidationError([
-                  {
-                    field: "priceTiers",
-                    code: "INVALID_AMOUNT_RANGE",
-                    messageKey: "oak.errors.fields.invalid",
-                    userMessageEs: "El importe total de la tarifa no es válido.",
-                  },
-                ]);
-              }
-              await tx.query(
-                `INSERT INTO public.price_tiers (
-                   event_modality_id,
-                   label,
-                   amount_cents,
-                   management_fee_cents,
-                   total_cents,
-                   currency,
-                   valid_from_utc,
-                   valid_until_utc,
-                   max_quantity,
-                   created_at_utc,
-                   updated_at_utc
-                 )
-                 VALUES ($1::uuid, $2, $3, $4, $5, 'EUR', $6::timestamptz, $7::timestamptz, $8, $9::timestamptz, $9::timestamptz)`,
-                [
-                  modalityId,
-                  tier.label,
-                  tier.amountCents,
-                  tier.managementFeeCents,
-                  totalCents,
-                  tier.validFromUtc,
-                  tier.validUntilUtc,
-                  tier.maxQuantity,
-                  nowIso,
-                ],
-              );
+              await insertPriceTierRow(tx, modalityId, tier, totalCents, nowIso);
               priceTierCount += 1;
             }
           }
@@ -1039,7 +1363,7 @@ export function createPgOrganizerEventsRepository(
           }
 
           if (
-            patchFlags.hasPublicEventFields &&
+            (patchFlags.hasPublicEventFields || patchFlags.hasModalitiesField) &&
             (existing.status === "CANCELLED" || existing.status === "COMPLETED")
           ) {
             throw eventTerminalStateEditConflictError();
@@ -1061,6 +1385,16 @@ export function createPgOrganizerEventsRepository(
                   "El cierre de inscripciones debe ser anterior o igual a la fecha de inicio.",
               },
             ]);
+          }
+
+          let modalitiesAuditSummary: ModalitiesSyncAuditSummary | null = null;
+          if (patchFlags.hasModalitiesField && input.payload.modalities !== undefined) {
+            modalitiesAuditSummary = await applyModalitiesAndTiersSync(
+              tx,
+              input.eventId,
+              input.payload.modalities,
+              nowIso,
+            );
           }
 
           if (patchFlags.hasPublicEventFields) {
@@ -1093,6 +1427,14 @@ export function createPgOrganizerEventsRepository(
                 nowIso,
               ],
             );
+          } else if (patchFlags.hasModalitiesField) {
+            await tx.query(
+              `UPDATE public.events
+                  SET updated_at_utc = $3::timestamptz
+                WHERE id = $1::uuid
+                  AND organization_id = $2::uuid`,
+              [input.eventId, input.organizationId, nowIso],
+            );
           }
 
           if (patchFlags.hasPrivateOpsFields && input.payload.privateOps !== undefined) {
@@ -1105,19 +1447,47 @@ export function createPgOrganizerEventsRepository(
             );
           }
 
-          await insertEventAuditLog(tx, {
-            createdAtUtc: nowIso,
-            correlationId: input.correlationId,
-            actorId: input.actorUserId,
-            actorRole: input.actorRole,
-            organizationId: input.organizationId,
-            action: "EVENT_UPDATED",
-            resourceId: input.eventId,
-            metadataSafe: {
-              status: existing.status,
-              changedFields: patchFlags.changedFieldKeys,
-            },
-          });
+          if (patchFlags.hasPublicEventFields || patchFlags.hasPrivateOpsFields) {
+            await insertEventAuditLog(tx, {
+              createdAtUtc: nowIso,
+              correlationId: input.correlationId,
+              actorId: input.actorUserId,
+              actorRole: input.actorRole,
+              organizationId: input.organizationId,
+              action: "EVENT_UPDATED",
+              resourceId: input.eventId,
+              metadataSafe: {
+                status: existing.status,
+                changedFields: patchFlags.changedFieldKeys,
+              },
+            });
+          }
+
+          if (modalitiesAuditSummary !== null) {
+            await insertEventAuditLog(tx, {
+              createdAtUtc: nowIso,
+              correlationId: input.correlationId,
+              actorId: input.actorUserId,
+              actorRole: input.actorRole,
+              organizationId: input.organizationId,
+              action: "EVENT_CAPACITY_UPDATED",
+              resourceId: input.eventId,
+              metadataSafe: {
+                status: existing.status,
+                createdModalityIds: modalitiesAuditSummary.createdModalityIds,
+                updatedModalityIds: modalitiesAuditSummary.updatedModalityIds,
+                deletedModalityIds: modalitiesAuditSummary.deletedModalityIds,
+                createdModalityCount: modalitiesAuditSummary.createdModalityIds.length,
+                updatedModalityCount: modalitiesAuditSummary.updatedModalityIds.length,
+                deletedModalityCount: modalitiesAuditSummary.deletedModalityIds.length,
+                createdPriceTierCount: modalitiesAuditSummary.createdPriceTierCount,
+                updatedPriceTierCount: modalitiesAuditSummary.updatedPriceTierCount,
+                deletedPriceTierCount: modalitiesAuditSummary.deletedPriceTierCount,
+                totalCapacityBefore: modalitiesAuditSummary.totalCapacityBefore,
+                totalCapacityAfter: modalitiesAuditSummary.totalCapacityAfter,
+              },
+            });
+          }
 
           const detail = await loadOrganizerEventPrivateDetailInTx(
             tx,

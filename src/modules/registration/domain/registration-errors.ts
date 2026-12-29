@@ -193,6 +193,15 @@ export function registrationPriceTierChangedError(): RegistrationDomainError {
   });
 }
 
+export function registrationConcurrentModificationError(): RegistrationDomainError {
+  return new RegistrationDomainError({
+    code: "CONFLICT",
+    httpStatus: 409,
+    messageKey: "oak.errors.registration.concurrentModification",
+    userMessageEs: "Tu borrador ha cambiado en paralelo. Actualiza los datos e inténtalo de nuevo.",
+  });
+}
+
 export function registrationStageIncompleteError(
   fieldErrors?: readonly RegistrationFieldError[],
 ): RegistrationDomainError {
@@ -349,6 +358,9 @@ export function mapDraftModalityRpcError(error: unknown): RegistrationDomainErro
   }
   if (details.code === "23505" && token === "OAK_DUPLICATE_DRAFT_MODALITY") {
     return registrationDuplicateDraftError();
+  }
+  if (details.code === "40001" && token === "OAK_CONCURRENT_MODIFICATION") {
+    return registrationConcurrentModificationError();
   }
   if (isUniqueConstraintViolation(details, "registrations_draft_user_modality_uidx")) {
     return registrationDuplicateDraftError();

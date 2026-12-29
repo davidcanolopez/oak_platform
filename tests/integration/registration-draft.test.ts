@@ -1307,6 +1307,18 @@ describe("registration draft backend integration under FORCE RLS (PGlite)", () =
           "UPDATE public.registrations SET draft_expires_at_utc = '2027-02-10T00:00:00Z' WHERE id = $1::uuid",
           [draftA28k.id],
         );
+        await tx.query(
+          `UPDATE public.price_tiers
+              SET valid_until_utc = timezone('utc', now()) - interval '1 hour'
+            WHERE id = $1::uuid`,
+          [IDS.event1Mod28kTierEarly],
+        );
+        await tx.query(
+          `UPDATE public.price_tiers
+              SET valid_from_utc = timezone('utc', now()) - interval '30 minutes'
+            WHERE id = $1::uuid`,
+          [IDS.event1Mod28kTierRegular],
+        );
       },
       sharedExecutor!,
     );

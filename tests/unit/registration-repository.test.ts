@@ -271,7 +271,7 @@ describe("createPgRegistrationRepository startOrResumeDraft (unit)", () => {
             if (s.includes("FROM public.events AS e")) return rows([eventRow()]);
             if (s.includes("FROM public.event_modalities AS em")) return rows([modRow()]);
             if (s.includes("status IN ('DRAFT'")) return rows([expiredDraft]);
-            if (s.includes("FROM public.price_tiers AS pt")) return rows([tierRow()]);
+            if (s.includes("oak_select_active_price_tier")) return rows([tierRow()]);
             if (s.includes("UPDATE public.registrations")) return rows([]);
             return rows([]);
           }),
@@ -284,7 +284,7 @@ describe("createPgRegistrationRepository startOrResumeDraft (unit)", () => {
         if (s.includes("FROM public.events AS e")) return rows([eventRow()]);
         if (s.includes("FROM public.event_modalities AS em")) return rows([modRow()]);
         if (s.includes("status IN ('DRAFT'")) return rows([expiredDraft]);
-        if (s.includes("FROM public.price_tiers AS pt")) return rows([tierRow()]);
+        if (s.includes("oak_select_active_price_tier")) return rows([tierRow()]);
         if (s.includes("UPDATE public.registrations")) return rows([{ id: EXPIRED_REG_ID }]);
         if (s.includes("INSERT INTO public.registrations")) return rows([{ id: REG_ID }]);
         if (s.includes("FROM public.registrations AS r")) {
@@ -338,7 +338,7 @@ describe("createPgRegistrationRepository startOrResumeDraft (unit)", () => {
         fakeExec((s) => {
           if (s.includes("FROM public.events AS e")) return rows([eventRow()]);
           if (s.includes("FROM public.event_modalities AS em")) return rows([modRow()]);
-          if (s.includes("FROM public.price_tiers AS pt")) return rows([tierRow()]);
+          if (s.includes("oak_select_active_price_tier")) return rows([tierRow()]);
           return rows([]);
         }),
       ).startOrResumeDraft(base),
@@ -349,7 +349,7 @@ describe("createPgRegistrationRepository startOrResumeDraft (unit)", () => {
         fakeExec((s) => {
           if (s.includes("FROM public.events AS e")) return rows([eventRow()]);
           if (s.includes("FROM public.event_modalities AS em")) return rows([modRow()]);
-          if (s.includes("FROM public.price_tiers AS pt")) return rows([tierRow()]);
+          if (s.includes("oak_select_active_price_tier")) return rows([tierRow()]);
           if (s.includes("INSERT INTO public.registrations")) return rows([{ id: REG_ID }]);
           return rows([]);
         }),
@@ -362,7 +362,7 @@ describe("createPgRegistrationRepository startOrResumeDraft (unit)", () => {
       fakeExec((s) => {
         if (s.includes("FROM public.events AS e")) return rows([eventRow()]);
         if (s.includes("FROM public.event_modalities AS em")) return rows([modRow()]);
-        if (s.includes("FROM public.price_tiers AS pt")) return rows([tierRow()]);
+        if (s.includes("oak_select_active_price_tier")) return rows([tierRow()]);
         if (s.includes("INSERT INTO public.registrations")) {
           codeAttempts += 1;
           if (codeAttempts === 1)
@@ -385,7 +385,7 @@ describe("createPgRegistrationRepository startOrResumeDraft (unit)", () => {
         fakeExec((s) => {
           if (s.includes("FROM public.events AS e")) return rows([eventRow()]);
           if (s.includes("FROM public.event_modalities AS em")) return rows([modRow()]);
-          if (s.includes("FROM public.price_tiers AS pt")) return rows([tierRow()]);
+          if (s.includes("oak_select_active_price_tier")) return rows([tierRow()]);
           if (s.includes("INSERT INTO public.registrations")) {
             throw Object.assign(new Error("dup"), {
               code: "23505",
@@ -403,7 +403,7 @@ describe("createPgRegistrationRepository startOrResumeDraft (unit)", () => {
         fakeExec((s) => {
           if (s.includes("FROM public.events AS e")) return rows([eventRow()]);
           if (s.includes("FROM public.event_modalities AS em")) return rows([modRow()]);
-          if (s.includes("FROM public.price_tiers AS pt")) return rows([tierRow()]);
+          if (s.includes("oak_select_active_price_tier")) return rows([tierRow()]);
           if (s.includes("INSERT INTO public.registrations")) throw new Error("boom");
           return rows([]);
         }),
@@ -414,7 +414,7 @@ describe("createPgRegistrationRepository startOrResumeDraft (unit)", () => {
       fakeExec((s) => {
         if (s.includes("FROM public.events AS e")) return rows([eventRow()]);
         if (s.includes("FROM public.event_modalities AS em")) return rows([modRow()]);
-        if (s.includes("FROM public.price_tiers AS pt")) return rows([tierRow()]);
+        if (s.includes("oak_select_active_price_tier")) return rows([tierRow()]);
         if (s.includes("INSERT INTO public.registrations")) {
           throw Object.assign(new Error("dup"), {
             code: "23505",
@@ -435,7 +435,7 @@ describe("createPgRegistrationRepository startOrResumeDraft (unit)", () => {
         fakeExec((s) => {
           if (s.includes("FROM public.events AS e")) return rows([eventRow()]);
           if (s.includes("FROM public.event_modalities AS em")) return rows([modRow()]);
-          if (s.includes("FROM public.price_tiers AS pt")) return rows([tierRow()]);
+          if (s.includes("oak_select_active_price_tier")) return rows([tierRow()]);
           if (s.includes("INSERT INTO public.registrations")) {
             throw Object.assign(new Error("dup"), {
               code: "23505",
@@ -454,7 +454,7 @@ describe("createPgRegistrationRepository startOrResumeDraft (unit)", () => {
       fakeExec((s) => {
         if (s.includes("FROM public.events AS e")) return rows([eventRow()]);
         if (s.includes("FROM public.event_modalities AS em")) return rows([modRow()]);
-        if (s.includes("FROM public.price_tiers AS pt")) return rows([tierRow()]);
+        if (s.includes("oak_select_active_price_tier")) return rows([tierRow()]);
         if (s.includes("INSERT INTO public.registrations")) {
           throw Object.assign(new Error("dup"), {
             code: "23505",
@@ -493,7 +493,11 @@ describe("createPgRegistrationRepository detail, modality, participant, review, 
     expect(
       (
         await createPgRegistrationRepository(
-          fakeExec(() => rows([detailRow({ draft_expires_at_utc: "2026-12-20T00:00:00.000Z" })])),
+          fakeExec((s) =>
+            s.includes("oak_select_active_price_tier")
+              ? rows([])
+              : rows([detailRow({ draft_expires_at_utc: "2026-12-20T00:00:00.000Z" })]),
+          ),
         ).getRegistrationDetail(getBase)
       ).kind,
     ).toBe("draft_expired");
@@ -501,8 +505,15 @@ describe("createPgRegistrationRepository detail, modality, participant, review, 
     const foundWithTierShift = await createPgRegistrationRepository(
       fakeExec((s) => {
         if (s.includes("FROM public.registrations AS r")) return rows([detailRow()]);
-        if (s.includes("FROM public.price_tiers AS pt"))
-          return rows([tierRow({ id: TIER_2_ID, total_cents: 3000 })]);
+        if (s.includes("oak_select_active_price_tier"))
+          return rows([
+            tierRow({
+              id: TIER_2_ID,
+              amount_cents: 2800,
+              management_fee_cents: 200,
+              total_cents: 3000,
+            }),
+          ]);
         return rows([]);
       }),
     ).getRegistrationDetail(getBase);
@@ -513,20 +524,26 @@ describe("createPgRegistrationRepository detail, modality, participant, review, 
     // Invalid UTC timestamp & D1-09 invariant
     await expect(
       createPgRegistrationRepository(
-        fakeExec(() => rows([detailRow({ created_at_utc: "not-a-timestamp" })])),
+        fakeExec((s) =>
+          s.includes("oak_select_active_price_tier")
+            ? rows([])
+            : rows([detailRow({ created_at_utc: "not-a-timestamp" })]),
+        ),
       ).getRegistrationDetail(getBase),
     ).rejects.toThrow(/Invalid UTC timestamp/);
     await expect(
       createPgRegistrationRepository(
-        fakeExec(() =>
-          rows([
-            detailRow({
-              participant_id: "90000000-0000-4000-8000-000000000001",
-              participant_full_name: "X",
-              participant_email: "x@oak-demo.invalid",
-              participant_document_type: "DNI",
-            }),
-          ]),
+        fakeExec((s) =>
+          s.includes("oak_select_active_price_tier")
+            ? rows([])
+            : rows([
+                detailRow({
+                  participant_id: "90000000-0000-4000-8000-000000000001",
+                  participant_full_name: "X",
+                  participant_email: "x@oak-demo.invalid",
+                  participant_document_type: "DNI",
+                }),
+              ]),
         ),
       ).getRegistrationDetail(getBase),
     ).rejects.toThrow(/D1-09 invariant violation/);
@@ -827,7 +844,7 @@ describe("createPgRegistrationRepository detail, modality, participant, review, 
             if (s.includes("FROM public.registrations AS r")) return rows([ownRegRow()]);
             if (s.includes("FROM public.registration_participants")) return rows([{ id: "p1" }]);
             if (s.includes("FROM public.events AS e")) return rows([eventRow()]);
-            if (s.includes("FROM public.price_tiers AS pt"))
+            if (s.includes("oak_select_active_price_tier"))
               return rows([tierRow({ id: TIER_2_ID })]);
             return rows([]);
           }),
@@ -842,7 +859,7 @@ describe("createPgRegistrationRepository detail, modality, participant, review, 
           if (s.includes("FROM public.registrations AS r")) return rows([ownRegRow()]);
           if (s.includes("FROM public.registration_participants")) return rows([{ id: "p1" }]);
           if (s.includes("FROM public.events AS e")) return rows([eventRow()]);
-          if (s.includes("FROM public.price_tiers AS pt")) return rows([tierRow()]);
+          if (s.includes("oak_select_active_price_tier")) return rows([tierRow()]);
           return rows([]);
         }),
       ).submitReviewStep(revBase),
@@ -855,7 +872,7 @@ describe("createPgRegistrationRepository detail, modality, participant, review, 
         if (s.includes("FROM public.registrations AS r")) return rows([ownRegRow()]);
         if (s.includes("FROM public.registration_participants")) return rows([{ id: "p1" }]);
         if (s.includes("FROM public.events AS e")) return rows([eventRow()]);
-        if (s.includes("FROM public.price_tiers AS pt")) return rows([tierRow()]);
+        if (s.includes("oak_select_active_price_tier")) return rows([tierRow()]);
         if (s.includes("INSERT INTO public.consent_records")) return rows([{ id: CONSENT_ID }]);
         if (s.includes("UPDATE public.registrations")) return rows([{ id: REG_ID }]);
         return rows([]);
@@ -870,7 +887,7 @@ describe("createPgRegistrationRepository detail, modality, participant, review, 
         if (s.includes("FROM public.registrations AS r")) return rows([ownRegRow()]);
         if (s.includes("FROM public.registration_participants")) return rows([{ id: "p1" }]);
         if (s.includes("FROM public.events AS e")) return rows([eventRow()]);
-        if (s.includes("FROM public.price_tiers AS pt")) return rows([tierRow()]);
+        if (s.includes("oak_select_active_price_tier")) return rows([tierRow()]);
         if (s.includes("FROM public.consent_records")) return rows([{ id: CONSENT_ID }]);
         if (s.includes("UPDATE public.registrations")) return rows([{ id: REG_ID }]);
         return rows([]);
@@ -885,7 +902,7 @@ describe("createPgRegistrationRepository detail, modality, participant, review, 
           if (s.includes("FROM public.registrations AS r")) return rows([ownRegRow()]);
           if (s.includes("FROM public.registration_participants")) return rows([{ id: "p1" }]);
           if (s.includes("FROM public.events AS e")) return rows([eventRow()]);
-          if (s.includes("FROM public.price_tiers AS pt")) return rows([tierRow()]);
+          if (s.includes("oak_select_active_price_tier")) return rows([tierRow()]);
           if (s.includes("FROM public.consent_records")) return rows([{ id: CONSENT_ID }]);
           if (s.includes("UPDATE public.registrations")) return rows([]);
           return rows([]);
@@ -900,7 +917,7 @@ describe("createPgRegistrationRepository detail, modality, participant, review, 
             return rows([ownRegRow()]);
           if (s.includes("FROM public.registration_participants")) return rows([{ id: "p1" }]);
           if (s.includes("FROM public.events AS e")) return rows([eventRow()]);
-          if (s.includes("FROM public.price_tiers AS pt")) return rows([tierRow()]);
+          if (s.includes("oak_select_active_price_tier")) return rows([tierRow()]);
           if (s.includes("FROM public.consent_records")) return rows([{ id: CONSENT_ID }]);
           if (s.includes("UPDATE public.registrations")) return rows([{ id: REG_ID }]);
           return rows([]);
