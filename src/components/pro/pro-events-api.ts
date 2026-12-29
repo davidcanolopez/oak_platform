@@ -1,6 +1,9 @@
-import type {
-  CreateEventDraftRequest,
-  UpdateEventDraftRequest,
+import type { MissingChecklistItem } from "@/shared/contracts/http-errors";
+import {
+  EventLifecycleTransitionResponseSchema,
+  type CreateEventDraftRequest,
+  type EventLifecycleTransitionResponse,
+  type UpdateEventDraftRequest,
 } from "@/shared/contracts/organizer-ops";
 import {
   isValidUuid,
@@ -27,6 +30,7 @@ export interface ParsedProApiError {
   readonly title: string;
   readonly description: string;
   readonly fieldErrors: readonly ProApiFieldError[];
+  readonly missingChecklistItems: readonly MissingChecklistItem[];
   readonly retryAfterSeconds?: number;
   readonly requiresLogin: boolean;
 }
@@ -230,6 +234,7 @@ const SERVER_FIELD_META_MAP = new Map<string, { readonly id: string; readonly la
     "privateOps.commercialNotes",
     { id: "pro-event-commercial-notes", label: "Notas comerciales privadas" },
   ],
+  ["reason", { id: "pro-event-cancel-reason", label: "Motivo de cancelación" }],
 ]);
 
 export function mapServerFieldLabelEs(field: string): string {
@@ -314,9 +319,45 @@ function extractFieldErrors(payload: Record<string, unknown> | null): ProApiFiel
   return collected;
 }
 
+function extractMissingChecklistItems(
+  payload: Record<string, unknown> | null,
+): MissingChecklistItem[] {
+  if (!payload || !Array.isArray(payload.missingChecklistItems)) {
+    return [];
+  }
+  const collected: MissingChecklistItem[] = [];
+  for (const item of payload.missingChecklistItems) {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) {
+      continue;
+    }
+    const record = item as Record<string, unknown>;
+    const itemKey = typeof record.itemKey === "string" ? record.itemKey.trim() : "";
+    const section = typeof record.section === "string" ? record.section.trim() : "";
+    const userMessageEs =
+      typeof record.userMessageEs === "string" ? record.userMessageEs.trim() : "";
+    if (itemKey.length > 0 && section.length > 0 && userMessageEs.length > 0) {
+      collected.push({ itemKey, section, userMessageEs });
+    }
+  }
+  return collected;
+}
+
 export function extractCreatedEventId(payload: Record<string, unknown> | null): string | null {
   const id = readSafeString(payload, "id");
   return id && isValidUuid(id) ? id.toLowerCase() : null;
+}
+
+/**
+ * Validates the 200 OK lifecycle transition payload strictly against the canonical Zod contract.
+ */
+export function parseEventLifecycleTransitionResponse(
+  payload: Record<string, unknown> | null,
+): EventLifecycleTransitionResponse | null {
+  if (!payload) {
+    return null;
+  }
+  const parsed = EventLifecycleTransitionResponseSchema.safeParse(payload);
+  return parsed.success ? parsed.data : null;
 }
 
 export function parseProApiError(
@@ -329,6 +370,7 @@ export function parseProApiError(
   const serverMessage = readSafeString(payload, "userMessageEs");
   const correlationId = readSafeString(payload, "correlationId");
   const fieldErrors = extractFieldErrors(payload);
+  const missingChecklistItems = extractMissingChecklistItems(payload);
 
   if (status === 401 || code === "UNAUTHORIZED") {
     return {
@@ -338,6 +380,7 @@ export function parseProApiError(
       description:
         serverMessage ?? "Vuelve a iniciar sesión para seguir gestionando tus eventos en OAK Pro.",
       fieldErrors: [],
+      missingChecklistItems: [],
       requiresLogin: true,
     };
   }
@@ -354,32 +397,52 @@ export function parseProApiError(
       title: "Demasiadas solicitudes seguidas",
       description: `Has alcanzado temporalmente el límite de operaciones permitidas.${waitHint}`,
       fieldErrors: [],
+      missingChecklistItems: [],
       retryAfterSeconds,
       requiresLogin: false,
     };
   }
 
-  if (status === 422 || code === "VALIDATION_ERROR") {
+  if (
+    status === 422 ||
+    code === "VALIDATION_ERROR" ||
+    code === "EVENT_PUBLISH_CHECKLIST_INCOMPLETE" ||
+    code === "EVENT_CANCEL_REASON_REQUIRED"
+  ) {
+    const title =
+      code === "EVENT_PUBLISH_CHECKLIST_INCOMPLETE"
+        ? "Faltan requisitos para publicar"
+        : code === "EVENT_CANCEL_REASON_REQUIRED"
+          ? "Indica el motivo de cancelación"
+          : "Revisa los datos del evento";
     return {
       code,
       status: 422,
-      title: "Revisa los datos del evento",
+      title,
       description:
         serverMessage ?? "Corrige los campos señalados antes de volver a guardar los cambios.",
       fieldErrors,
+      missingChecklistItems,
       requiresLogin: false,
     };
   }
 
-  if (status === 409 || code === "CONFLICT") {
+  if (
+    status === 409 ||
+    code === "CONFLICT" ||
+    code === "EVENT_UNPUBLISH_HAS_ACTIVE_OR_CONFIRMED_REGISTRATIONS" ||
+    code === "EVENT_TERMINAL_STATE_IMMUTABLE" ||
+    code === "EVENT_INVALID_STATE_TRANSITION"
+  ) {
     return {
-      code: "CONFLICT",
+      code: code === "HTTP_ERROR" ? "CONFLICT" : code,
       status: 409,
       title: "No se pudo aplicar el cambio",
       description:
         serverMessage ??
         "El estado actual o el identificador web (slug) entran en conflicto con la operación.",
       fieldErrors,
+      missingChecklistItems: [],
       requiresLogin: false,
     };
   }
@@ -391,6 +454,7 @@ export function parseProApiError(
       title: "Acción no permitida",
       description: serverMessage ?? "Tu rol o membresía actual no permite modificar este evento.",
       fieldErrors: [],
+      missingChecklistItems: [],
       requiresLogin: false,
     };
   }
@@ -403,6 +467,7 @@ export function parseProApiError(
       description:
         serverMessage ?? "No hemos encontrado el evento solicitado en tus organizaciones activas.",
       fieldErrors: [],
+      missingChecklistItems: [],
       requiresLogin: false,
     };
   }
@@ -418,6 +483,7 @@ export function parseProApiError(
     title: defaultTitle,
     description: `${serverMessage ?? PRO_UNEXPECTED_ERROR_ES}${safeRef}`,
     fieldErrors,
+    missingChecklistItems: [],
     requiresLogin: false,
   };
 }

@@ -21,7 +21,7 @@ export interface ProEventEditorWorkspaceProps {
 }
 
 /**
- * Organizer event editor shell for edicion, modalidades (read-only P5-003) and publicacion (checklist P5-006).
+ * Organizer event editor shell for edicion, modalidades (read-only P5-003) and publicacion (ciclo de vida y checklist P5-006).
  */
 export function ProEventEditorWorkspace({
   event,
@@ -31,6 +31,7 @@ export function ProEventEditorWorkspace({
 }: ProEventEditorWorkspaceProps) {
   const canEdit = orgRole === "ORG_OWNER" || orgRole === "ORG_MANAGER";
   const statusBadge = formatEventStatusBadge(event.status);
+  const totalReservedCount = event.modalities.reduce((sum, mod) => sum + mod.reservedCount, 0);
 
   const tabs = [
     {
@@ -94,7 +95,14 @@ export function ProEventEditorWorkspace({
       ) : activeView === "modalidades" ? (
         <ProEventModalitiesReadonly modalities={event.modalities} />
       ) : (
-        <ProEventChecklistSection eventId={event.id} publishChecklist={event.publishChecklist} />
+        <ProEventChecklistSection
+          eventId={event.id}
+          eventSlug={event.slug}
+          eventStatus={event.status}
+          canManageLifecycle={canEdit}
+          totalReservedCount={totalReservedCount}
+          publishChecklist={event.publishChecklist}
+        />
       )}
     </div>
   );
