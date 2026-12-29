@@ -266,7 +266,7 @@ describe("P2-002 Initial Schema, Migrations, FORCE RLS & Security Controls", () 
     expect(report.token).toBe("DB_MIGRATE_FROM_PREVIOUS");
     expect(report.status).toBe("PASS");
     expect(report.baselineMarkerCount).toBe(1);
-    expect(report.appliedFromPreviousVersions).toEqual(expect.arrayContaining(["20261228000002"]));
+    expect(report.appliedFromPreviousVersions).toEqual(expect.arrayContaining(["20261229000001"]));
     expect(report.idempotentRetrySkippedVersions).toEqual(
       expect.arrayContaining([
         "20261217000001",
@@ -275,6 +275,7 @@ describe("P2-002 Initial Schema, Migrations, FORCE RLS & Security Controls", () 
         "20261227000001",
         "20261228000001",
         "20261228000002",
+        "20261229000001",
       ]),
     );
     expect(report.referentialIntegrityErrors).toBe(0);

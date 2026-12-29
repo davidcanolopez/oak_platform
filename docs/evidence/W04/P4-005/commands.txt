@@ -1,0 +1,21 @@
+git checkout -b feat/p4-005-stripe-checkout
+corepack pnpm install --frozen-lockfile --force
+corepack pnpm run format:check
+corepack pnpm run lint
+corepack pnpm run typecheck
+corepack pnpm run test:contract
+corepack pnpm run ops:observability-check
+corepack pnpm run security:sca
+corepack pnpm run security:sast
+corepack pnpm run security:secrets
+corepack pnpm run db:migrate:fresh
+corepack pnpm run db:migrate:previous
+corepack pnpm run db:seed:check
+corepack pnpm run test:unit
+corepack pnpm run test:coverage
+corepack pnpm exec vitest run --project integration --no-file-parallelism
+corepack pnpm exec vitest run --project integration --no-file-parallelism tests/integration/payments-checkout.test.ts tests/integration/db-schema-migrations.test.ts tests/integration/rls-isolation.test.ts
+corepack pnpm run build
+git commit --amend --no-edit
+git push --force-with-lease origin feat/p4-005-stripe-checkout
+gh pr checks 64 --watch

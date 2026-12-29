@@ -704,6 +704,7 @@ describe("P2-006 Exhaustive RLS Isolation & Hardening Suite (17/17 business tabl
       "20261227000001",
       "20261228000001",
       "20261228000002",
+      "20261229000001",
     ]);
 
     const fnRes = await sharedExecutor.query<{ proname: string; prosecdef: boolean }>(
@@ -715,9 +716,12 @@ describe("P2-006 Exhaustive RLS Isolation & Hardening Suite (17/17 business tabl
        ORDER BY p.proname`,
       [
         [
+          "oak_attach_payment_checkout_session",
           "oak_cancel_registration",
           "oak_change_draft_modality",
           "oak_confirm_free_registration",
+          "oak_create_or_reuse_payment_attempt",
+          "oak_fail_payment_and_release_checkout_hold",
           "oak_guard_organization_memberships_update",
           "oak_guard_registrations_update",
           "oak_is_privileged_system_scope",
@@ -729,9 +733,12 @@ describe("P2-006 Exhaustive RLS Isolation & Hardening Suite (17/17 business tabl
       ],
     );
     expect(fnRes.rows).toEqual([
+      { proname: "oak_attach_payment_checkout_session", prosecdef: true },
       { proname: "oak_cancel_registration", prosecdef: true },
       { proname: "oak_change_draft_modality", prosecdef: true },
       { proname: "oak_confirm_free_registration", prosecdef: true },
+      { proname: "oak_create_or_reuse_payment_attempt", prosecdef: true },
+      { proname: "oak_fail_payment_and_release_checkout_hold", prosecdef: true },
       { proname: "oak_guard_organization_memberships_update", prosecdef: false },
       { proname: "oak_guard_registrations_update", prosecdef: false },
       { proname: "oak_is_privileged_system_scope", prosecdef: false },
@@ -740,6 +747,32 @@ describe("P2-006 Exhaustive RLS Isolation & Hardening Suite (17/17 business tabl
       { proname: "oak_reserve_registration_slot", prosecdef: true },
       { proname: "oak_select_active_price_tier", prosecdef: true },
     ]);
+
+    // P4-005 payment checkout RPCs must be revoked from anon/oak_app_runtime and deny cross-tenant athletes
+    for (const sql of [
+      `SELECT * FROM public.oak_create_or_reuse_payment_attempt('${IDS.regAPending}'::uuid, '${IDS.tierPending}'::uuid)`,
+      `SELECT * FROM public.oak_attach_payment_checkout_session('${IDS.regAPending}'::uuid, '${IDS.payAOrg1}'::uuid, 'cs_test_rls_01')`,
+      `SELECT * FROM public.oak_fail_payment_and_release_checkout_hold('${IDS.regAPending}'::uuid, '${IDS.payAOrg1}'::uuid, NULL)`,
+    ]) {
+      await expect(
+        withRlsContext({ kind: "anonymous" }, async (tx) => tx.query(sql), sharedExecutor),
+      ).rejects.toThrow(/permission denied/i);
+
+      await expect(
+        sharedExecutor.transaction(async (tx) => {
+          await tx.query("SET LOCAL ROLE oak_app_runtime");
+          await tx.query(sql);
+        }),
+      ).rejects.toThrow(/permission denied/i);
+
+      await expect(
+        withRlsContext(
+          { kind: "authenticated", userId: IDS.athleteB },
+          async (tx) => tx.query(sql),
+          sharedExecutor,
+        ),
+      ).rejects.toThrow(/OAK_FORBIDDEN/);
+    }
 
     // Worker-only expired hold RPC must be revoked from authenticated/anon/oak_app_runtime
     for (const actor of [
