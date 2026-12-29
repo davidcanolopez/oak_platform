@@ -44,7 +44,6 @@ import {
 } from "./infrastructure/organizer-events-repository";
 
 export {
-  assertPatchPayloadDoesNotMutateModalities,
   assertPatchPayloadDoesNotMutateStatus,
   buildEventPreviewFromProjection,
   canonicalizeMadridMunicipality,
@@ -73,10 +72,25 @@ export {
   type PublishChecklistResult,
 } from "./domain/organizer-events";
 export {
-  eventModalitiesUpdateDeferredError,
+  planModalitiesAndTiersSync,
+  requireValidPriceTierTotalCents,
+  type ExistingModalityState,
+  type ExistingPriceTierState,
+  type ModalitiesSyncPlan,
+  type PlannedModalityCreate,
+  type PlannedModalityUpdate,
+  type PlannedPriceTierCreate,
+  type PlannedPriceTierUpdate,
+  type PlanModalitiesSyncInput,
+} from "./domain/modalities-sync";
+export {
+  eventEditIncompatibleWithRegistrationsError,
+  eventModalityNotFoundError,
+  eventModalityOrTierConflictError,
   eventNotFoundError,
   eventOrganizationInactiveError,
   eventOrganizationMissingContactEmailError,
+  eventPriceTierNotFoundError,
   eventSlugConflictError,
   eventStatusMutationRequiresTransitionCommandError,
   eventTerminalStateEditConflictError,

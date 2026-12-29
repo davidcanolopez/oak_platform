@@ -427,12 +427,37 @@ describe("organizer-ops event drafts integration (PGlite FORCE RLS)", () => {
 
     const patchModalitiesRes = await executeUpdateEventDraftRoute(
       mutReq(`/api/v1/pro/events/${created.id}`, "PATCH", {
-        modalities: makeDraftBody().modalities as unknown[],
+        modalities: [
+          {
+            id: created.modalities[0]!.id,
+            name: "Trail Corto 12K",
+            distanceMeters: 12000,
+            elevationGainMeters: 450,
+            level: "INICIACION",
+            timeLimitMinutes: 150,
+            capacityLimit: 140,
+            priceTiers: [
+              {
+                id: created.modalities[0]!.priceTiers[0]!.id,
+                label: "General",
+                amountCents: 1800,
+                managementFeeCents: 120,
+                currency: "EUR",
+                validFromUtc: "2026-12-01T00:00:00Z",
+                validUntilUtc: "2027-06-12T21:59:59Z",
+                maxQuantity: 140,
+              },
+            ],
+          },
+        ],
       }),
       created.id,
       overridesFor(owner),
     );
-    expect(patchModalitiesRes.status).toBe(409);
+    expect(patchModalitiesRes.status).toBe(200);
+    expect(
+      OrganizerEventPrivateDetailSchema.parse(patchModalitiesRes.body).modalities[0]?.capacityLimit,
+    ).toBe(140);
 
     const patchDateWindowRes = await executeUpdateEventDraftRoute(
       mutReq(`/api/v1/pro/events/${created.id}`, "PATCH", {
