@@ -19,7 +19,6 @@ import {
   type OrganizerEventPrivateDetail,
 } from "@/shared/contracts/organizer-ops";
 import {
-  assertPatchPayloadDoesNotMutateModalities,
   assertPatchPayloadDoesNotMutateStatus,
   collectPatchedFieldKeys,
 } from "../domain/organizer-events";
@@ -203,10 +202,13 @@ export async function updateEventDraftOrEditableFields(
   const eventId = parseSchemaOrThrow(ProEventIdParamSchema, rawEventId);
   assertPatchPayloadDoesNotMutateStatus(rawBody);
   const payload = parseSchemaOrThrow(UpdateEventDraftRequestSchema, rawBody);
-  assertPatchPayloadDoesNotMutateModalities(payload);
 
   const patchFlags = collectPatchedFieldKeys(payload);
-  if (!patchFlags.hasPublicEventFields && !patchFlags.hasPrivateOpsFields) {
+  if (
+    !patchFlags.hasPublicEventFields &&
+    !patchFlags.hasModalitiesField &&
+    !patchFlags.hasPrivateOpsFields
+  ) {
     throw organizerOpsValidationError(
       [
         {

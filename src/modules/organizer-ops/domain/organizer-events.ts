@@ -18,10 +18,7 @@ import {
   isValidMadridMunicipality,
   normalizeMadridMunicipality,
 } from "@/shared/contracts/madrid-municipalities";
-import {
-  eventModalitiesUpdateDeferredError,
-  eventStatusMutationRequiresTransitionCommandError,
-} from "./organizer-ops-errors";
+import { eventStatusMutationRequiresTransitionCommandError } from "./organizer-ops-errors";
 
 export { CURRENCY_EUR, EVENT_TIMEZONE, REGION_MADRID };
 
@@ -111,14 +108,6 @@ export function validateEventScheduleWindow(
 export function assertPatchPayloadDoesNotMutateStatus(rawInput: unknown): void {
   if (isPlainJsonObject(rawInput) && Object.prototype.hasOwnProperty.call(rawInput, "status")) {
     throw eventStatusMutationRequiresTransitionCommandError();
-  }
-}
-
-export function assertPatchPayloadDoesNotMutateModalities(parsedInput: {
-  readonly modalities?: unknown;
-}): void {
-  if (parsedInput.modalities !== undefined) {
-    throw eventModalitiesUpdateDeferredError();
   }
 }
 
@@ -362,6 +351,7 @@ export interface EventEditableFieldPatchFlags {
   readonly regulationSummary?: string;
   readonly cancellationPolicySummary?: string;
   readonly publicContactEmail?: string;
+  readonly modalities?: readonly unknown[];
   readonly privateOps?: {
     readonly internalNotes?: string | null;
     readonly privateOpsContactEmail?: string | null;
@@ -372,11 +362,13 @@ export interface EventEditableFieldPatchFlags {
 
 export function collectPatchedFieldKeys(patch: EventEditableFieldPatchFlags): {
   readonly hasPublicEventFields: boolean;
+  readonly hasModalitiesField: boolean;
   readonly hasPrivateOpsFields: boolean;
   readonly changedFieldKeys: string[];
 } {
   const keys: string[] = [];
   let hasPublicEventFields = false;
+  let hasModalitiesField = false;
   let hasPrivateOpsFields = false;
 
   const publicEntries: readonly (readonly [string, unknown])[] = [
@@ -398,6 +390,11 @@ export function collectPatchedFieldKeys(patch: EventEditableFieldPatchFlags): {
     }
   }
 
+  if (patch.modalities !== undefined) {
+    hasModalitiesField = true;
+    keys.push("modalities");
+  }
+
   if (patch.privateOps !== undefined) {
     const privateEntries: readonly (readonly [string, unknown])[] = [
       ["privateOps.internalNotes", patch.privateOps.internalNotes],
@@ -415,6 +412,7 @@ export function collectPatchedFieldKeys(patch: EventEditableFieldPatchFlags): {
 
   return {
     hasPublicEventFields,
+    hasModalitiesField,
     hasPrivateOpsFields,
     changedFieldKeys: keys,
   };

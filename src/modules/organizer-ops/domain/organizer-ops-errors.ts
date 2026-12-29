@@ -101,19 +101,58 @@ export function eventSlugConflictError(): OrganizerOpsDomainError {
   });
 }
 
-export function eventModalitiesUpdateDeferredError(): OrganizerOpsDomainError {
+export function eventEditIncompatibleWithRegistrationsError(
+  userMessageEs: string,
+  fieldErrors?: readonly OrganizerOpsFieldError[],
+): OrganizerOpsDomainError {
+  return new OrganizerOpsDomainError({
+    code: "EVENT_EDIT_INCOMPATIBLE_WITH_REGISTRATIONS",
+    httpStatus: 409,
+    messageKey: "oak.errors.organizer.eventEditIncompatibleWithRegistrations",
+    userMessageEs,
+    fieldErrors,
+  });
+}
+
+export function eventModalityOrTierConflictError(): OrganizerOpsDomainError {
   return new OrganizerOpsDomainError({
     code: "CONFLICT",
     httpStatus: 409,
-    messageKey: "oak.errors.organizer.modalitiesUpdateRequiresDedicatedEndpoint",
+    messageKey: "oak.errors.organizer.modalityOrTierConflict",
     userMessageEs:
-      "La edición de modalidades, cupos y tarifas tras crear el borrador requiere el flujo dedicado y no está disponible en esta operación.",
+      "Ya existe una modalidad o un tramo de precio con el mismo nombre o etiqueta en este evento.",
+  });
+}
+
+export function eventModalityNotFoundError(field: string): OrganizerOpsDomainError {
+  return new OrganizerOpsDomainError({
+    code: "NOT_FOUND",
+    httpStatus: 404,
+    messageKey: "oak.errors.organizer.modalityNotFound",
+    userMessageEs: "La modalidad indicada no existe en este evento.",
     fieldErrors: [
       {
-        field: "modalities",
-        code: "MODALITIES_UPDATE_NOT_SUPPORTED_IN_PATCH",
-        messageKey: "oak.errors.fields.modalitiesUpdateNotSupportedInPatch",
-        userMessageEs: "No envíes modalidades en la edición general del evento.",
+        field,
+        code: "MODALITY_NOT_FOUND",
+        messageKey: "oak.errors.fields.modalityNotFound",
+        userMessageEs: "Indica una modalidad válida perteneciente a este evento.",
+      },
+    ],
+  });
+}
+
+export function eventPriceTierNotFoundError(field: string): OrganizerOpsDomainError {
+  return new OrganizerOpsDomainError({
+    code: "NOT_FOUND",
+    httpStatus: 404,
+    messageKey: "oak.errors.organizer.priceTierNotFound",
+    userMessageEs: "El tramo de precio indicado no existe en la modalidad seleccionada.",
+    fieldErrors: [
+      {
+        field,
+        code: "PRICE_TIER_NOT_FOUND",
+        messageKey: "oak.errors.fields.priceTierNotFound",
+        userMessageEs: "Indica un tramo de precio válido perteneciente a esta modalidad.",
       },
     ],
   });
