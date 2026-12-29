@@ -14,6 +14,9 @@ import {
   REGISTRATION_CONSENT_PURPOSES,
   REGISTRATION_DRAFT_CANCEL_REASON,
   REGISTRATION_EXPIRED_DRAFT_CANCEL_REASON,
+  REGISTRATION_FREE_CONFIRMED_CANCEL_REASON,
+  REGISTRATION_HOLD_EXPIRED_RELEASE_REASON,
+  REGISTRATION_PENDING_CANCEL_REASON,
   computeCompletedStage,
   computeDraftExpiresAtUtc,
   hasPriceTierChanged,
@@ -25,6 +28,7 @@ import {
   extractPgErrorDetails,
   isUniqueConstraintViolation,
   mapDraftModalityRpcError,
+  mapSlotRpcError,
   registrationNotDraftError,
 } from "../domain/registration-errors";
 import { generateRegistrationCode } from "./registration-code";
@@ -157,6 +161,96 @@ export type CancelDraftRegistrationRepoResult =
   | { readonly kind: "forbidden" }
   | { readonly kind: "cancel_scope_conflict" };
 
+export interface ReserveRegistrationSlotRepoInput {
+  readonly userId: string;
+  readonly registrationId: string;
+  readonly knownPriceTierId: string | null;
+  readonly correlationId: string;
+  readonly nowUtc: Date;
+}
+
+export type ReserveRegistrationSlotRepoResult =
+  | {
+      readonly kind: "reserved";
+      readonly detail: RegistrationDetailResponse;
+      readonly alreadyReserved: boolean;
+      readonly slotReserved: boolean;
+    }
+  | { readonly kind: "not_found" }
+  | { readonly kind: "forbidden" };
+
+export interface ConfirmFreeRegistrationRepoInput {
+  readonly userId: string;
+  readonly registrationId: string;
+  readonly knownPriceTierId: string;
+  readonly hasClientIdempotencyKey: boolean;
+  readonly correlationId: string;
+  readonly nowUtc: Date;
+}
+
+export type ConfirmFreeRegistrationRepoResult =
+  | {
+      readonly kind: "confirmed";
+      readonly detail: RegistrationDetailResponse;
+      readonly alreadyConfirmed: boolean;
+      readonly slotConsumed: boolean;
+      readonly outboxEnqueued: boolean;
+    }
+  | { readonly kind: "not_found" }
+  | { readonly kind: "forbidden" }
+  | { readonly kind: "payment_required" }
+  | { readonly kind: "price_tier_changed" };
+
+export interface ReleaseOwnExpiredHoldRepoInput {
+  readonly userId: string;
+  readonly registrationId: string;
+  readonly correlationId: string;
+  readonly nowUtc: Date;
+}
+
+export type ReleaseOwnExpiredHoldRepoResult =
+  | {
+      readonly kind: "released";
+      readonly detail: RegistrationDetailResponse;
+      readonly released: boolean;
+      readonly failedPaymentsCount: number;
+    }
+  | { readonly kind: "not_found" }
+  | { readonly kind: "forbidden" };
+
+export interface CancelRegistrationRepoInput {
+  readonly userId: string;
+  readonly registrationId: string;
+  readonly hasUserReason: boolean;
+  readonly userReasonLength: number;
+  readonly correlationId: string;
+  readonly nowUtc: Date;
+}
+
+export type CancelRegistrationRepoResult =
+  | {
+      readonly kind: "cancelled";
+      readonly detail: RegistrationDetailResponse;
+      readonly previousStatus: RegistrationStatus;
+      readonly releasedSlot: boolean;
+      readonly failedPaymentsCount: number;
+    }
+  | { readonly kind: "not_found" }
+  | { readonly kind: "forbidden" };
+
+export interface WorkerReleaseExpiredHoldResult {
+  readonly id: string;
+  readonly userId: string;
+  readonly eventId: string;
+  readonly eventModalityId: string;
+  readonly status: RegistrationStatus;
+  readonly reservedUntilUtc: string | null;
+  readonly draftExpiresAtUtc: string | null;
+  readonly released: boolean;
+  readonly failedPaymentsCount: number;
+  readonly updatedAtUtc: string;
+}
+
 export interface RegistrationRepository {
   startOrResumeDraft(input: StartOrResumeDraftRepoInput): Promise<StartOrResumeDraftRepoResult>;
   getRegistrationDetail(
@@ -169,6 +263,16 @@ export interface RegistrationRepository {
   cancelDraftRegistration(
     input: CancelDraftRegistrationRepoInput,
   ): Promise<CancelDraftRegistrationRepoResult>;
+  reserveRegistrationSlot?(
+    input: ReserveRegistrationSlotRepoInput,
+  ): Promise<ReserveRegistrationSlotRepoResult>;
+  confirmFreeRegistration?(
+    input: ConfirmFreeRegistrationRepoInput,
+  ): Promise<ConfirmFreeRegistrationRepoResult>;
+  releaseOwnExpiredPendingRegistration?(
+    input: ReleaseOwnExpiredHoldRepoInput,
+  ): Promise<ReleaseOwnExpiredHoldRepoResult>;
+  cancelRegistration?(input: CancelRegistrationRepoInput): Promise<CancelRegistrationRepoResult>;
 }
 
 export interface RegistrationRepositoryOptions {
@@ -266,6 +370,9 @@ type RegistrationAuditAction =
   | "REGISTRATION_DRAFT_CREATED"
   | "REGISTRATION_EXPIRED_DRAFT_CANCELLED"
   | "REGISTRATION_MODALITY_UPDATED"
+  | "REGISTRATION_SLOT_RESERVED"
+  | "REGISTRATION_RESERVATION_RELEASED"
+  | "REGISTRATION_CONFIRMED_FREE"
   | "REGISTRATION_CANCELLED"
   | "CONSENT_RECORDED"
   | "ATHLETE_PROFILE_UPDATED";
@@ -1545,5 +1652,370 @@ export function createPgRegistrationRepository(
         executor,
       );
     },
+
+    async reserveRegistrationSlot(
+      input: ReserveRegistrationSlotRepoInput,
+    ): Promise<ReserveRegistrationSlotRepoResult> {
+      const nowUtcIso = input.nowUtc.toISOString();
+
+      try {
+        return await withRlsContext(
+          { kind: "authenticated", userId: input.userId },
+          async (tx) => {
+            const existing = await selectRegistrationForOwnershipCheck(tx, input.registrationId);
+            if (!existing) {
+              return { kind: "not_found" } as const;
+            }
+            if (existing.user_id !== input.userId.toLowerCase()) {
+              return { kind: "forbidden" } as const;
+            }
+
+            const rpcResult = await tx.query<Record<string, unknown>>(
+              `SELECT * FROM public.oak_reserve_registration_slot($1::uuid, $2::uuid)`,
+              [input.registrationId, input.knownPriceTierId],
+            );
+            const rawRow = rpcResult.rows[0];
+            if (!rawRow) {
+              throw new Error("oak_reserve_registration_slot returned no row.");
+            }
+
+            const alreadyReserved = Boolean(rawRow.already_reserved);
+            const slotReserved = Boolean(rawRow.slot_reserved);
+            const registrationId = String(rawRow.id).toLowerCase();
+            const validatedPricing = recomputePricingBreakdown({
+              id: String(rawRow.price_tier_id),
+              amountCents: Number(rawRow.unit_amount_cents),
+              managementFeeCents: Number(rawRow.fee_cents),
+              totalCents: Number(rawRow.total_cents),
+              currency: String(rawRow.currency),
+            });
+
+            if (slotReserved) {
+              await insertRegistrationAuditLog(tx, {
+                createdAtUtc: nowUtcIso,
+                correlationId: input.correlationId,
+                userId: input.userId,
+                action: "REGISTRATION_SLOT_RESERVED",
+                resourceType: "Registration",
+                resourceId: registrationId,
+                reason: null,
+                metadataSafe: {
+                  flow: "registration_slot_reserve",
+                  previousStatus: "DRAFT",
+                  newStatus: "PENDING_PAYMENT",
+                  priceTierId: validatedPricing.priceTierId,
+                  totalCents: validatedPricing.totalCents,
+                  currency: validatedPricing.currency,
+                },
+              });
+            }
+
+            const loaded = await loadRegistrationDetailInTx(tx, registrationId, input.userId);
+            if (loaded.kind !== "found") {
+              throw new Error("Reserved registration could not be reloaded.");
+            }
+
+            return {
+              kind: "reserved",
+              detail: loaded.detail,
+              alreadyReserved,
+              slotReserved,
+            } as const;
+          },
+          executor,
+        );
+      } catch (error) {
+        const mapped = mapSlotRpcError(error);
+        if (mapped) {
+          throw mapped;
+        }
+        throw error;
+      }
+    },
+
+    async confirmFreeRegistration(
+      input: ConfirmFreeRegistrationRepoInput,
+    ): Promise<ConfirmFreeRegistrationRepoResult> {
+      const nowUtcIso = input.nowUtc.toISOString();
+
+      try {
+        return await withRlsContext(
+          { kind: "authenticated", userId: input.userId },
+          async (tx) => {
+            const existing = await selectRegistrationForOwnershipCheck(tx, input.registrationId);
+            if (!existing) {
+              return { kind: "not_found" } as const;
+            }
+            if (existing.user_id !== input.userId.toLowerCase()) {
+              return { kind: "forbidden" } as const;
+            }
+            if (existing.total_cents > 0) {
+              return { kind: "payment_required" } as const;
+            }
+            if (
+              (existing.status === "DRAFT" || existing.status === "PENDING_PAYMENT") &&
+              existing.price_tier_id !== input.knownPriceTierId.toLowerCase()
+            ) {
+              return { kind: "price_tier_changed" } as const;
+            }
+
+            const rpcResult = await tx.query<Record<string, unknown>>(
+              `SELECT * FROM public.oak_confirm_free_registration($1::uuid)`,
+              [input.registrationId],
+            );
+            const rawRow = rpcResult.rows[0];
+            if (!rawRow) {
+              throw new Error("oak_confirm_free_registration returned no row.");
+            }
+
+            const alreadyConfirmed = Boolean(rawRow.already_confirmed);
+            const slotConsumed = Boolean(rawRow.slot_consumed);
+            const outboxEnqueued = Boolean(rawRow.outbox_enqueued);
+            const registrationId = String(rawRow.id).toLowerCase();
+            const validatedPricing = recomputePricingBreakdown({
+              id: String(rawRow.price_tier_id),
+              amountCents: Number(rawRow.unit_amount_cents),
+              managementFeeCents: Number(rawRow.fee_cents),
+              totalCents: Number(rawRow.total_cents),
+              currency: String(rawRow.currency),
+            });
+
+            if (!alreadyConfirmed) {
+              await insertRegistrationAuditLog(tx, {
+                createdAtUtc: nowUtcIso,
+                correlationId: input.correlationId,
+                userId: input.userId,
+                action: "REGISTRATION_CONFIRMED_FREE",
+                resourceType: "Registration",
+                resourceId: registrationId,
+                reason: null,
+                metadataSafe: {
+                  flow: "registration_confirm_free",
+                  previousStatus: existing.status,
+                  newStatus: "CONFIRMED",
+                  priceTierId: validatedPricing.priceTierId,
+                  totalCents: validatedPricing.totalCents,
+                  currency: validatedPricing.currency,
+                  slotConsumed,
+                  outboxEnqueued,
+                  hasClientIdempotencyKey: input.hasClientIdempotencyKey,
+                },
+              });
+            }
+
+            const loaded = await loadRegistrationDetailInTx(tx, registrationId, input.userId);
+            if (loaded.kind !== "found") {
+              throw new Error("Confirmed free registration could not be reloaded.");
+            }
+
+            return {
+              kind: "confirmed",
+              detail: loaded.detail,
+              alreadyConfirmed,
+              slotConsumed,
+              outboxEnqueued,
+            } as const;
+          },
+          executor,
+        );
+      } catch (error) {
+        const mapped = mapSlotRpcError(error);
+        if (mapped) {
+          throw mapped;
+        }
+        throw error;
+      }
+    },
+
+    async releaseOwnExpiredPendingRegistration(
+      input: ReleaseOwnExpiredHoldRepoInput,
+    ): Promise<ReleaseOwnExpiredHoldRepoResult> {
+      const nowUtcIso = input.nowUtc.toISOString();
+
+      try {
+        return await withRlsContext(
+          { kind: "authenticated", userId: input.userId },
+          async (tx) => {
+            const existing = await selectRegistrationForOwnershipCheck(tx, input.registrationId);
+            if (!existing) {
+              return { kind: "not_found" } as const;
+            }
+            if (existing.user_id !== input.userId.toLowerCase()) {
+              return { kind: "forbidden" } as const;
+            }
+
+            const rpcResult = await tx.query<Record<string, unknown>>(
+              `SELECT * FROM public.oak_release_own_expired_pending_registration($1::uuid)`,
+              [input.registrationId],
+            );
+            const rawRow = rpcResult.rows[0];
+            if (!rawRow) {
+              throw new Error("oak_release_own_expired_pending_registration returned no row.");
+            }
+
+            const released = Boolean(rawRow.released);
+            const failedPaymentsCount = Number(rawRow.failed_payments_count);
+            const registrationId = String(rawRow.id).toLowerCase();
+
+            if (released) {
+              await insertRegistrationAuditLog(tx, {
+                createdAtUtc: nowUtcIso,
+                correlationId: input.correlationId,
+                userId: input.userId,
+                action: "REGISTRATION_RESERVATION_RELEASED",
+                resourceType: "Registration",
+                resourceId: registrationId,
+                reason: REGISTRATION_HOLD_EXPIRED_RELEASE_REASON,
+                metadataSafe: {
+                  flow: "registration_hold_ttl_15m_self",
+                  previousStatus: "PENDING_PAYMENT",
+                  newStatus: "DRAFT",
+                  releasedSlot: true,
+                  failedPaymentsCount,
+                },
+              });
+            }
+
+            const loaded = await loadRegistrationDetailInTx(tx, registrationId, input.userId);
+            if (loaded.kind !== "found") {
+              throw new Error("Released registration could not be reloaded.");
+            }
+
+            return {
+              kind: "released",
+              detail: loaded.detail,
+              released,
+              failedPaymentsCount,
+            } as const;
+          },
+          executor,
+        );
+      } catch (error) {
+        const mapped = mapSlotRpcError(error);
+        if (mapped) {
+          throw mapped;
+        }
+        throw error;
+      }
+    },
+
+    async cancelRegistration(
+      input: CancelRegistrationRepoInput,
+    ): Promise<CancelRegistrationRepoResult> {
+      const nowUtcIso = input.nowUtc.toISOString();
+
+      try {
+        return await withRlsContext(
+          { kind: "authenticated", userId: input.userId },
+          async (tx) => {
+            const existing = await selectRegistrationForOwnershipCheck(tx, input.registrationId);
+            if (!existing) {
+              return { kind: "not_found" } as const;
+            }
+            if (existing.user_id !== input.userId.toLowerCase()) {
+              return { kind: "forbidden" } as const;
+            }
+
+            const rpcResult = await tx.query<Record<string, unknown>>(
+              `SELECT * FROM public.oak_cancel_registration($1::uuid)`,
+              [input.registrationId],
+            );
+            const rawRow = rpcResult.rows[0];
+            if (!rawRow) {
+              throw new Error("oak_cancel_registration returned no row.");
+            }
+
+            const registrationId = String(rawRow.id).toLowerCase();
+            const previousStatus = String(rawRow.previous_status) as RegistrationStatus;
+            const releasedSlot = Boolean(rawRow.released_slot);
+            const failedPaymentsCount = Number(rawRow.failed_payments_count);
+
+            const reason =
+              previousStatus === "PENDING_PAYMENT"
+                ? REGISTRATION_PENDING_CANCEL_REASON
+                : previousStatus === "CONFIRMED"
+                  ? REGISTRATION_FREE_CONFIRMED_CANCEL_REASON
+                  : REGISTRATION_DRAFT_CANCEL_REASON;
+
+            await insertRegistrationAuditLog(tx, {
+              createdAtUtc: nowUtcIso,
+              correlationId: input.correlationId,
+              userId: input.userId,
+              action: "REGISTRATION_CANCELLED",
+              resourceType: "Registration",
+              resourceId: registrationId,
+              reason,
+              metadataSafe: {
+                flow: "registration_cancel",
+                previousStatus,
+                newStatus: "CANCELLED",
+                releasedSlot,
+                failedPaymentsCount,
+                hasUserReason: input.hasUserReason,
+                userReasonLength: input.userReasonLength,
+              },
+            });
+
+            const loaded = await loadRegistrationDetailInTx(tx, registrationId, input.userId);
+            if (loaded.kind !== "found") {
+              throw new Error("Cancelled registration could not be reloaded.");
+            }
+
+            return {
+              kind: "cancelled",
+              detail: loaded.detail,
+              previousStatus,
+              releasedSlot,
+              failedPaymentsCount,
+            } as const;
+          },
+          executor,
+        );
+      } catch (error) {
+        const mapped = mapSlotRpcError(error);
+        if (mapped) {
+          throw mapped;
+        }
+        throw error;
+      }
+    },
   };
+}
+
+export async function releaseExpiredPendingRegistrationInTx(
+  tx: DbTransaction,
+  input: {
+    readonly registrationId: string;
+    readonly correlationId?: string;
+  },
+): Promise<WorkerReleaseExpiredHoldResult> {
+  try {
+    const rpcResult = await tx.query<Record<string, unknown>>(
+      `SELECT * FROM public.oak_release_expired_pending_registration($1::uuid, $2::uuid)`,
+      [input.registrationId, input.correlationId ?? null],
+    );
+    const row = rpcResult.rows[0];
+    if (!row) {
+      throw new Error("oak_release_expired_pending_registration returned no row.");
+    }
+
+    return {
+      id: String(row.id).toLowerCase(),
+      userId: String(row.user_id).toLowerCase(),
+      eventId: String(row.event_id).toLowerCase(),
+      eventModalityId: String(row.event_modality_id).toLowerCase(),
+      status: String(row.status) as RegistrationStatus,
+      reservedUntilUtc: toNullableUtcIsoString(row.reserved_until_utc as Date | string | null),
+      draftExpiresAtUtc: toNullableUtcIsoString(row.draft_expires_at_utc as Date | string | null),
+      released: Boolean(row.released),
+      failedPaymentsCount: Number(row.failed_payments_count),
+      updatedAtUtc: toUtcIsoString(row.updated_at_utc as Date | string),
+    };
+  } catch (error) {
+    const mapped = mapSlotRpcError(error);
+    if (mapped) {
+      throw mapped;
+    }
+    throw error;
+  }
 }

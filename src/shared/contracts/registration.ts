@@ -260,6 +260,12 @@ export const CancelRegistrationRequestSchema = z.strictObject({
 
 export type CancelRegistrationRequest = z.infer<typeof CancelRegistrationRequestSchema>;
 
+export const ConfirmFreeRegistrationRequestSchema = z.strictObject({
+  knownPriceTierId: UuidLowerSchema,
+});
+
+export type ConfirmFreeRegistrationRequest = z.infer<typeof ConfirmFreeRegistrationRequestSchema>;
+
 export const RegistrationDetailResponseSchema = z.strictObject({
   id: UuidLowerSchema,
   registrationCode: z.string().regex(REGISTRATION_CODE_RESPONSE_REGEX),

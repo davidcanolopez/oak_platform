@@ -253,6 +253,74 @@ export function registrationRateLimitExceededError(
   });
 }
 
+export function registrationPaymentRequiredError(): RegistrationDomainError {
+  return new RegistrationDomainError({
+    code: "REGISTRATION_PAYMENT_REQUIRED",
+    httpStatus: 409,
+    messageKey: "oak.errors.registration.paymentRequired",
+    userMessageEs:
+      "Esta inscripción tiene un importe mayor que 0 EUR y solo puede confirmarse tras un pago verificado.",
+  });
+}
+
+export function registrationPaidCancelRequiresRefundError(): RegistrationDomainError {
+  return new RegistrationDomainError({
+    code: "REGISTRATION_PAID_CANCEL_REQUIRES_REFUND",
+    httpStatus: 409,
+    messageKey: "oak.errors.registration.paidCancelRequiresRefund",
+    userMessageEs:
+      "Una inscripción confirmada de pago requiere gestionar el reembolso y no puede cancelarse directamente desde este flujo.",
+  });
+}
+
+export function registrationTerminalOrInvalidTransitionError(): RegistrationDomainError {
+  return new RegistrationDomainError({
+    code: "REGISTRATION_TERMINAL_OR_INVALID_TRANSITION",
+    httpStatus: 409,
+    messageKey: "oak.errors.registration.terminalOrInvalidTransition",
+    userMessageEs: "La inscripción no permite esta transición desde su estado actual.",
+  });
+}
+
+export function registrationHoldExpiredError(): RegistrationDomainError {
+  return new RegistrationDomainError({
+    code: "REGISTRATION_HOLD_EXPIRED",
+    httpStatus: 409,
+    messageKey: "oak.errors.registration.holdExpired",
+    userMessageEs:
+      "La reserva temporal de 15 minutos ha caducado. Libera el intento anterior para volver a reservar plaza.",
+  });
+}
+
+export function registrationFreeMustConfirmDirectlyError(): RegistrationDomainError {
+  return new RegistrationDomainError({
+    code: "REGISTRATION_FREE_MUST_CONFIRM_DIRECTLY",
+    httpStatus: 409,
+    messageKey: "oak.errors.registration.freeMustConfirmDirectly",
+    userMessageEs:
+      "Las inscripciones gratuitas (0 EUR) se confirman directamente sin reservar pago previo.",
+  });
+}
+
+export function registrationPaymentAlreadySettledError(): RegistrationDomainError {
+  return new RegistrationDomainError({
+    code: "PAYMENT_ALREADY_SETTLED",
+    httpStatus: 409,
+    messageKey: "oak.errors.registration.paymentAlreadySettled",
+    userMessageEs:
+      "No se puede liberar una inscripción que ya dispone de un pago liquidado o reembolsado.",
+  });
+}
+
+export function registrationCapacityUnderflowError(): RegistrationDomainError {
+  return new RegistrationDomainError({
+    code: "CAPACITY_UNDERFLOW",
+    httpStatus: 409,
+    messageKey: "oak.errors.registration.capacityUnderflow",
+    userMessageEs: "No ha sido posible liberar la plaza por inconsistencia en el aforo.",
+  });
+}
+
 export interface PgErrorDetails {
   readonly code: string | null;
   readonly message: string;
@@ -370,4 +438,47 @@ export function mapDraftModalityRpcError(error: unknown): RegistrationDomainErro
   }
 
   return null;
+}
+
+export function mapSlotRpcError(error: unknown): RegistrationDomainError | null {
+  const details = extractPgErrorDetails(error);
+  const token = extractOakErrorToken(details.message);
+
+  if (details.code === "23514" && token === "OAK_STAGE_INCOMPLETE") {
+    return registrationStageIncompleteError([
+      {
+        field: "registration",
+        code: "STAGE_INCOMPLETE",
+        messageKey: "oak.errors.registration.stageIncomplete",
+        userMessageEs:
+          "Completa los datos del participante y acepta el reglamento antes de continuar.",
+      },
+    ]);
+  }
+  if (details.code === "23514" && token === "OAK_PAYMENT_REQUIRED") {
+    return registrationPaymentRequiredError();
+  }
+  if (details.code === "23514" && token === "OAK_PAID_CANCEL_REQUIRES_REFUND") {
+    return registrationPaidCancelRequiresRefundError();
+  }
+  if (details.code === "23514" && token === "OAK_TERMINAL_OR_INVALID_TRANSITION") {
+    return registrationTerminalOrInvalidTransitionError();
+  }
+  if (details.code === "23514" && token === "OAK_FREE_MUST_CONFIRM_DIRECTLY") {
+    return registrationFreeMustConfirmDirectlyError();
+  }
+  if (details.code === "23514" && token === "OAK_PAYMENT_ALREADY_SETTLED") {
+    return registrationPaymentAlreadySettledError();
+  }
+  if (details.code === "23514" && token === "OAK_CAPACITY_UNDERFLOW") {
+    return registrationCapacityUnderflowError();
+  }
+  if (details.code === "P0001" && token === "OAK_PRICE_TIER_CHANGED") {
+    return registrationPriceTierChangedError();
+  }
+  if (details.code === "P0001" && token === "OAK_HOLD_EXPIRED") {
+    return registrationHoldExpiredError();
+  }
+
+  return mapDraftModalityRpcError(error);
 }

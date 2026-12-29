@@ -703,6 +703,7 @@ describe("P2-006 Exhaustive RLS Isolation & Hardening Suite (17/17 business tabl
       "20261220000001",
       "20261227000001",
       "20261228000001",
+      "20261228000002",
     ]);
 
     const fnRes = await sharedExecutor.query<{ proname: string; prosecdef: boolean }>(
@@ -714,21 +715,56 @@ describe("P2-006 Exhaustive RLS Isolation & Hardening Suite (17/17 business tabl
        ORDER BY p.proname`,
       [
         [
+          "oak_cancel_registration",
           "oak_change_draft_modality",
+          "oak_confirm_free_registration",
           "oak_guard_organization_memberships_update",
           "oak_guard_registrations_update",
           "oak_is_privileged_system_scope",
+          "oak_release_expired_pending_registration",
+          "oak_release_own_expired_pending_registration",
+          "oak_reserve_registration_slot",
           "oak_select_active_price_tier",
         ],
       ],
     );
     expect(fnRes.rows).toEqual([
+      { proname: "oak_cancel_registration", prosecdef: true },
       { proname: "oak_change_draft_modality", prosecdef: true },
+      { proname: "oak_confirm_free_registration", prosecdef: true },
       { proname: "oak_guard_organization_memberships_update", prosecdef: false },
       { proname: "oak_guard_registrations_update", prosecdef: false },
       { proname: "oak_is_privileged_system_scope", prosecdef: false },
+      { proname: "oak_release_expired_pending_registration", prosecdef: true },
+      { proname: "oak_release_own_expired_pending_registration", prosecdef: true },
+      { proname: "oak_reserve_registration_slot", prosecdef: true },
       { proname: "oak_select_active_price_tier", prosecdef: true },
     ]);
+
+    // Worker-only expired hold RPC must be revoked from authenticated/anon/oak_app_runtime
+    for (const actor of [
+      { kind: "anonymous" as const },
+      { kind: "authenticated" as const, userId: IDS.athleteA },
+    ]) {
+      await expect(
+        withRlsContext(
+          actor,
+          async (tx) =>
+            tx.query("SELECT * FROM public.oak_release_expired_pending_registration($1::uuid)", [
+              IDS.regAPending,
+            ]),
+          sharedExecutor,
+        ),
+      ).rejects.toThrow(/permission denied/i);
+    }
+    await expect(
+      sharedExecutor.transaction(async (tx) => {
+        await tx.query("SET LOCAL ROLE oak_app_runtime");
+        await tx.query("SELECT * FROM public.oak_release_expired_pending_registration($1::uuid)", [
+          IDS.regAPending,
+        ]);
+      }),
+    ).rejects.toThrow(/permission denied/i);
 
     await expect(
       sharedExecutor.transaction(async (tx) => {
