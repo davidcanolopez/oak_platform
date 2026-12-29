@@ -16,10 +16,12 @@ import type {
   PublicPriceTierDto,
 } from "@/shared/contracts/catalog";
 import {
+  EventLifecycleTransitionResponseSchema,
   OrganizerEventListResponseSchema,
   OrganizerEventPreviewSchema,
   OrganizerEventPrivateDetailSchema,
   type CreateEventDraftRequest,
+  type EventLifecycleTransitionResponse,
   type EventPrivateOpsDto,
   type EventPrivateOpsInput,
   type ModalityInput,
@@ -31,6 +33,13 @@ import {
   type UpdateEventDraftRequest,
 } from "@/shared/contracts/organizer-ops";
 import { withRlsContext, type DbExecutor, type DbTransaction } from "@/shared/infrastructure/db";
+import {
+  assertEventCanUnpublish,
+  assertEventLifecycleTransition,
+  buildCancelEventAuditMetadata,
+  buildLifecycleTransitionAuditMetadata,
+  type EventLifecycleAuditAction,
+} from "../domain/event-lifecycle";
 import {
   planModalitiesAndTiersSync,
   requireValidPriceTierTotalCents,
@@ -47,6 +56,7 @@ import {
   resolveEffectivePublicContactEmail,
   toNullableTrimmedText,
   validateEventScheduleWindow,
+  type PublishChecklistResult,
 } from "../domain/organizer-events";
 import {
   eventEditIncompatibleWithRegistrationsError,
@@ -54,6 +64,7 @@ import {
   eventNotFoundError,
   eventOrganizationInactiveError,
   eventOrganizationMissingContactEmailError,
+  eventPublishChecklistIncompleteError,
   eventSlugConflictError,
   eventTerminalStateEditConflictError,
   organizerOpsValidationError,
@@ -119,6 +130,19 @@ export interface GetOrganizerEventPreviewRepoInput {
   readonly nowUtc: Date;
 }
 
+export interface EventLifecycleTransitionRepoInput {
+  readonly actorUserId: string;
+  readonly actorRole: Extract<OrgRole, "ORG_OWNER" | "ORG_MANAGER">;
+  readonly eventId: string;
+  readonly organizationId: string;
+  readonly correlationId: string;
+  readonly nowUtc: Date;
+}
+
+export interface CancelEventRepoInput extends EventLifecycleTransitionRepoInput {
+  readonly reason: string;
+}
+
 export interface OrganizerEventsRepository {
   listOrganizationEvents(
     input: ListOrganizationEventsRepoInput,
@@ -134,6 +158,17 @@ export interface OrganizerEventsRepository {
   getOrganizerEventPreview(
     input: GetOrganizerEventPreviewRepoInput,
   ): Promise<OrganizerEventPreview | null>;
+}
+
+export interface OrganizerEventLifecycleRepository {
+  publishEvent(input: EventLifecycleTransitionRepoInput): Promise<EventLifecycleTransitionResponse>;
+  unpublishEvent(
+    input: EventLifecycleTransitionRepoInput,
+  ): Promise<EventLifecycleTransitionResponse>;
+  closeEventRegistrations(
+    input: EventLifecycleTransitionRepoInput,
+  ): Promise<EventLifecycleTransitionResponse>;
+  cancelEvent(input: CancelEventRepoInput): Promise<EventLifecycleTransitionResponse>;
 }
 
 interface EventListRow {
@@ -338,19 +373,25 @@ async function insertEventAuditLog(
     readonly actorId: string;
     readonly actorRole: Extract<OrgRole, "ORG_OWNER" | "ORG_MANAGER">;
     readonly organizationId: string;
-    readonly action: "EVENT_DRAFT_CREATED" | "EVENT_UPDATED" | "EVENT_CAPACITY_UPDATED";
+    readonly action:
+      | "EVENT_DRAFT_CREATED"
+      | "EVENT_UPDATED"
+      | "EVENT_CAPACITY_UPDATED"
+      | EventLifecycleAuditAction;
     readonly resourceId: string;
+    readonly reason?: string | null;
     readonly metadataSafe: Record<string, unknown>;
   },
-): Promise<void> {
+): Promise<string> {
   assertAuditMetadataSafe(input.metadataSafe);
   const scrubbed = scrubAuditMetadata(input.metadataSafe);
 
-  await tx.query(
+  const result = await tx.query<{ readonly id: string }>(
     `INSERT INTO public.audit_logs
        (created_at_utc, correlation_id, actor_id, actor_role, organization_id, action, resource_type, resource_id, reason, metadata_safe)
      VALUES
-       ($1::timestamptz, $2::uuid, $3::uuid, $4, $5::uuid, $6, 'Event', $7::uuid, NULL, $8::jsonb)`,
+       ($1::timestamptz, $2::uuid, $3::uuid, $4, $5::uuid, $6, 'Event', $7::uuid, $8, $9::jsonb)
+     RETURNING id`,
     [
       input.createdAtUtc,
       input.correlationId,
@@ -359,9 +400,100 @@ async function insertEventAuditLog(
       input.organizationId,
       input.action,
       input.resourceId,
+      input.reason ?? null,
       JSON.stringify(scrubbed),
     ],
   );
+  return String(result.rows[0]?.id ?? "");
+}
+
+function evaluateChecklistForEventRow(
+  eventRow: EventRow,
+  startsAtUtc: string,
+  registrationClosesAtUtc: string,
+  regulationSummary: string | null,
+  cancellationPolicySummary: string | null,
+  publicContactEmail: string | null,
+  modalities: readonly PublicModalityDto[],
+  media: readonly EventMediaDto[],
+  nowUtc: Date,
+): PublishChecklistResult {
+  return evaluatePublishChecklist(
+    {
+      title: eventRow.title,
+      slug: eventRow.slug,
+      municipality: eventRow.municipality,
+      locationName: eventRow.location_name,
+      startsAtUtc,
+      registrationClosesAtUtc,
+      regulationSummary,
+      cancellationPolicySummary,
+      publicContactEmail,
+      modalities: modalities.map((mod) => ({
+        capacityLimit: mod.capacityLimit,
+        priceTiers: mod.priceTiers.map((tier) => ({
+          currency: tier.currency,
+          validFromUtc: tier.validFromUtc,
+          validUntilUtc: tier.validUntilUtc,
+          amountCents: tier.amountCents,
+          managementFeeCents: tier.managementFeeCents,
+          totalCents: tier.totalCents,
+        })),
+      })),
+      media: media.map((item) => ({
+        isDecorative: item.isDecorative,
+        altText: item.altText,
+      })),
+    },
+    nowUtc,
+  );
+}
+
+async function lockActiveOrgAndEvent(
+  tx: DbTransaction,
+  eventId: string,
+  organizationId: string,
+): Promise<EventRow> {
+  const orgResult = await tx.query<{ readonly status: string }>(
+    `SELECT status
+       FROM public.organizations
+      WHERE id = $1::uuid
+      LIMIT 1`,
+    [organizationId],
+  );
+  const orgRow = orgResult.rows[0];
+  if (!orgRow || orgRow.status !== "ACTIVE") {
+    throw eventOrganizationInactiveError();
+  }
+
+  const existingResult = await tx.query<Record<string, unknown>>(
+    `SELECT
+       e.id,
+       e.organization_id,
+       e.slug,
+       e.title,
+       e.discipline,
+       e.status,
+       e.region,
+       e.municipality,
+       e.location_name,
+       e.starts_at_utc,
+       e.registration_closes_at_utc,
+       e.timezone,
+       e.regulation_summary,
+       e.cancellation_policy_summary,
+       e.public_contact_email
+     FROM public.events e
+     WHERE e.id = $1::uuid
+       AND e.organization_id = $2::uuid
+     FOR UPDATE`,
+    [eventId, organizationId],
+  );
+  const existing = existingResult.rows[0] as unknown as EventRow | undefined;
+  if (!existing) {
+    throw eventNotFoundError();
+  }
+  return existing;
 }
 
 async function loadModalitiesAndMedia(
@@ -577,26 +709,15 @@ async function loadOrganizerEventPrivateDetailInTx(
   const cancellationPolicySummary = toNullableTrimmedText(eventRow.cancellation_policy_summary);
   const publicContactEmail = toNullableTrimmedText(eventRow.public_contact_email);
 
-  const publishChecklist = evaluatePublishChecklist(
-    {
-      title: eventRow.title,
-      slug: eventRow.slug,
-      municipality: eventRow.municipality,
-      locationName: eventRow.location_name,
-      startsAtUtc,
-      registrationClosesAtUtc,
-      regulationSummary,
-      cancellationPolicySummary,
-      publicContactEmail,
-      modalities: modalities.map((mod) => ({
-        capacityLimit: mod.capacityLimit,
-        priceTiers: mod.priceTiers.map((tier) => ({ currency: tier.currency })),
-      })),
-      media: media.map((item) => ({
-        isDecorative: item.isDecorative,
-        altText: item.altText,
-      })),
-    },
+  const publishChecklist = evaluateChecklistForEventRow(
+    eventRow,
+    startsAtUtc,
+    registrationClosesAtUtc,
+    regulationSummary,
+    cancellationPolicySummary,
+    publicContactEmail,
+    modalities,
+    media,
     nowUtc,
   );
 
@@ -968,7 +1089,7 @@ async function applyModalitiesAndTiersSync(
 
 export function createPgOrganizerEventsRepository(
   executor?: DbExecutor,
-): OrganizerEventsRepository {
+): OrganizerEventsRepository & OrganizerEventLifecycleRepository {
   return {
     async listOrganizationEvents(
       input: ListOrganizationEventsRepoInput,
@@ -1572,6 +1693,249 @@ export function createPgOrganizerEventsRepository(
           });
 
           return OrganizerEventPreviewSchema.parse(preview);
+        },
+        executor,
+      );
+    },
+
+    async publishEvent(
+      input: EventLifecycleTransitionRepoInput,
+    ): Promise<EventLifecycleTransitionResponse> {
+      const nowIso = input.nowUtc.toISOString();
+      return withRlsContext(
+        { kind: "authenticated", userId: input.actorUserId },
+        async (tx) => {
+          const existing = await lockActiveOrgAndEvent(tx, input.eventId, input.organizationId);
+          assertEventLifecycleTransition(existing.status, "PUBLISHED");
+
+          const { modalities, media } = await loadModalitiesAndMedia(
+            tx,
+            input.eventId,
+            input.nowUtc,
+          );
+          const checklist = evaluateChecklistForEventRow(
+            existing,
+            toUtcIsoString(existing.starts_at_utc),
+            toUtcIsoString(existing.registration_closes_at_utc),
+            toNullableTrimmedText(existing.regulation_summary),
+            toNullableTrimmedText(existing.cancellation_policy_summary),
+            toNullableTrimmedText(existing.public_contact_email),
+            modalities,
+            media,
+            input.nowUtc,
+          );
+          if (!checklist.isReadyToPublish) {
+            throw eventPublishChecklistIncompleteError(checklist.missingChecklistItems);
+          }
+
+          await tx.query(
+            `UPDATE public.events
+                SET status = 'PUBLISHED',
+                    published_at_utc = $3::timestamptz,
+                    updated_at_utc = $3::timestamptz
+              WHERE id = $1::uuid
+                AND organization_id = $2::uuid`,
+            [input.eventId, input.organizationId, nowIso],
+          );
+
+          const auditLogId = await insertEventAuditLog(tx, {
+            createdAtUtc: nowIso,
+            correlationId: input.correlationId,
+            actorId: input.actorUserId,
+            actorRole: input.actorRole,
+            organizationId: input.organizationId,
+            action: "EVENT_PUBLISHED",
+            resourceId: input.eventId,
+            reason: null,
+            metadataSafe: buildLifecycleTransitionAuditMetadata(existing.status, "PUBLISHED"),
+          });
+
+          return EventLifecycleTransitionResponseSchema.parse({
+            eventId: input.eventId,
+            previousStatus: existing.status,
+            status: "PUBLISHED",
+            auditLogId,
+            transitionedAtUtc: nowIso,
+          });
+        },
+        executor,
+      );
+    },
+
+    async unpublishEvent(
+      input: EventLifecycleTransitionRepoInput,
+    ): Promise<EventLifecycleTransitionResponse> {
+      const nowIso = input.nowUtc.toISOString();
+      return withRlsContext(
+        { kind: "authenticated", userId: input.actorUserId },
+        async (tx) => {
+          // Canonical lock order: events FOR UPDATE -> event_modalities ORDER BY id ASC FOR UPDATE.
+          const existing = await lockActiveOrgAndEvent(tx, input.eventId, input.organizationId);
+          assertEventLifecycleTransition(existing.status, "DRAFT");
+
+          const modalitiesResult = await tx.query<{
+            readonly id: string;
+            readonly reserved_count: number | string;
+          }>(
+            `SELECT id, reserved_count
+               FROM public.event_modalities
+              WHERE event_id = $1::uuid
+              ORDER BY id ASC
+              FOR UPDATE`,
+            [input.eventId],
+          );
+
+          const activeRegsResult = await tx.query<{
+            readonly active_count: number | string;
+          }>(
+            `SELECT COUNT(*)::int AS active_count
+               FROM public.registrations
+              WHERE event_id = $1::uuid
+                AND status IN ('PENDING_PAYMENT', 'CONFIRMED')`,
+            [input.eventId],
+          );
+
+          assertEventCanUnpublish(
+            modalitiesResult.rows.map((row) => ({ reservedCount: Number(row.reserved_count) })),
+            Number(activeRegsResult.rows[0]?.active_count ?? 0),
+          );
+
+          await tx.query(
+            `UPDATE public.events
+                SET status = 'DRAFT',
+                    published_at_utc = NULL,
+                    updated_at_utc = $3::timestamptz
+              WHERE id = $1::uuid
+                AND organization_id = $2::uuid`,
+            [input.eventId, input.organizationId, nowIso],
+          );
+
+          const auditLogId = await insertEventAuditLog(tx, {
+            createdAtUtc: nowIso,
+            correlationId: input.correlationId,
+            actorId: input.actorUserId,
+            actorRole: input.actorRole,
+            organizationId: input.organizationId,
+            action: "EVENT_UNPUBLISHED_TO_DRAFT",
+            resourceId: input.eventId,
+            reason: null,
+            metadataSafe: buildLifecycleTransitionAuditMetadata(existing.status, "DRAFT"),
+          });
+
+          return EventLifecycleTransitionResponseSchema.parse({
+            eventId: input.eventId,
+            previousStatus: existing.status,
+            status: "DRAFT",
+            auditLogId,
+            transitionedAtUtc: nowIso,
+          });
+        },
+        executor,
+      );
+    },
+
+    async closeEventRegistrations(
+      input: EventLifecycleTransitionRepoInput,
+    ): Promise<EventLifecycleTransitionResponse> {
+      const nowIso = input.nowUtc.toISOString();
+      return withRlsContext(
+        { kind: "authenticated", userId: input.actorUserId },
+        async (tx) => {
+          const existing = await lockActiveOrgAndEvent(tx, input.eventId, input.organizationId);
+          assertEventLifecycleTransition(existing.status, "CLOSED");
+
+          await tx.query(
+            `UPDATE public.events
+                SET status = 'CLOSED',
+                    updated_at_utc = $3::timestamptz
+              WHERE id = $1::uuid
+                AND organization_id = $2::uuid`,
+            [input.eventId, input.organizationId, nowIso],
+          );
+
+          const auditLogId = await insertEventAuditLog(tx, {
+            createdAtUtc: nowIso,
+            correlationId: input.correlationId,
+            actorId: input.actorUserId,
+            actorRole: input.actorRole,
+            organizationId: input.organizationId,
+            action: "EVENT_CLOSED",
+            resourceId: input.eventId,
+            reason: null,
+            metadataSafe: buildLifecycleTransitionAuditMetadata(existing.status, "CLOSED"),
+          });
+
+          return EventLifecycleTransitionResponseSchema.parse({
+            eventId: input.eventId,
+            previousStatus: existing.status,
+            status: "CLOSED",
+            auditLogId,
+            transitionedAtUtc: nowIso,
+          });
+        },
+        executor,
+      );
+    },
+
+    async cancelEvent(input: CancelEventRepoInput): Promise<EventLifecycleTransitionResponse> {
+      const nowIso = input.nowUtc.toISOString();
+      return withRlsContext(
+        { kind: "authenticated", userId: input.actorUserId },
+        async (tx) => {
+          const existing = await lockActiveOrgAndEvent(tx, input.eventId, input.organizationId);
+          assertEventLifecycleTransition(existing.status, "CANCELLED");
+
+          const countsResult = await tx.query<{
+            readonly confirmed_count: number | string;
+            readonly pending_payment_count: number | string;
+          }>(
+            `SELECT
+               COUNT(*) FILTER (WHERE status = 'CONFIRMED')::int AS confirmed_count,
+               COUNT(*) FILTER (WHERE status = 'PENDING_PAYMENT')::int AS pending_payment_count
+             FROM public.registrations
+             WHERE event_id = $1::uuid
+               AND status IN ('CONFIRMED', 'PENDING_PAYMENT')`,
+            [input.eventId],
+          );
+
+          const confirmedCountAtCancel = Number(countsResult.rows[0]?.confirmed_count ?? 0);
+          const pendingPaymentCountAtCancel = Number(
+            countsResult.rows[0]?.pending_payment_count ?? 0,
+          );
+
+          await tx.query(
+            `UPDATE public.events
+                SET status = 'CANCELLED',
+                    updated_at_utc = $3::timestamptz
+              WHERE id = $1::uuid
+                AND organization_id = $2::uuid`,
+            [input.eventId, input.organizationId, nowIso],
+          );
+
+          const auditLogId = await insertEventAuditLog(tx, {
+            createdAtUtc: nowIso,
+            correlationId: input.correlationId,
+            actorId: input.actorUserId,
+            actorRole: input.actorRole,
+            organizationId: input.organizationId,
+            action: "EVENT_CANCELLED",
+            resourceId: input.eventId,
+            reason: input.reason,
+            metadataSafe: buildCancelEventAuditMetadata({
+              previousStatus: existing.status,
+              confirmedCountAtCancel,
+              pendingPaymentCountAtCancel,
+              reasonLength: input.reason.length,
+            }),
+          });
+
+          return EventLifecycleTransitionResponseSchema.parse({
+            eventId: input.eventId,
+            previousStatus: existing.status,
+            status: "CANCELLED",
+            auditLogId,
+            transitionedAtUtc: nowIso,
+          });
         },
         executor,
       );

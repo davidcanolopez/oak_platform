@@ -21,10 +21,14 @@ import {
 import { createOakErrorEnvelope, toOakErrorEnvelope } from "@/shared/contracts/http-errors";
 import { getPublicEnv } from "@/shared/public-env";
 import {
+  cancelEvent,
+  closeEventRegistrations,
   createEventDraft,
   getOrganizerEventDetail,
   getOrganizerEventPublicPreview,
   listOrganizationEvents,
+  publishEvent,
+  unpublishEvent,
   updateEventDraftOrEditableFields,
 } from "./application/organizer-events-service";
 import {
@@ -40,6 +44,7 @@ import {
 } from "./infrastructure/organizer-events-rate-limiter";
 import {
   createPgOrganizerEventsRepository,
+  type OrganizerEventLifecycleRepository,
   type OrganizerEventsRepository,
 } from "./infrastructure/organizer-events-repository";
 
@@ -69,8 +74,20 @@ export {
   type PublishChecklistEvaluationInput,
   type PublishChecklistMediaInput,
   type PublishChecklistModalityInput,
+  type PublishChecklistPriceTierInput,
   type PublishChecklistResult,
 } from "./domain/organizer-events";
+export {
+  assertEventCanUnpublish,
+  assertEventLifecycleTransition,
+  buildCancelEventAuditMetadata,
+  buildLifecycleTransitionAuditMetadata,
+  isTerminalEventStatus,
+  type CancelEventAuditMetadataInput,
+  type EventLifecycleAuditAction,
+  type EventLifecycleTargetStatus,
+  type UnpublishModalityGuardInput,
+} from "./domain/event-lifecycle";
 export {
   planModalitiesAndTiersSync,
   requireValidPriceTierTotalCents,
@@ -84,16 +101,21 @@ export {
   type PlanModalitiesSyncInput,
 } from "./domain/modalities-sync";
 export {
+  eventCancelReasonRequiredError,
   eventEditIncompatibleWithRegistrationsError,
+  eventInvalidStateTransitionError,
   eventModalityNotFoundError,
   eventModalityOrTierConflictError,
   eventNotFoundError,
   eventOrganizationInactiveError,
   eventOrganizationMissingContactEmailError,
   eventPriceTierNotFoundError,
+  eventPublishChecklistIncompleteError,
   eventSlugConflictError,
   eventStatusMutationRequiresTransitionCommandError,
   eventTerminalStateEditConflictError,
+  eventTerminalStateImmutableError,
+  eventUnpublishHasActiveOrConfirmedRegistrationsError,
   OrganizerOpsDomainError,
   organizerOpsMalformedRequestError,
   organizerOpsRateLimitExceededError,
@@ -103,11 +125,17 @@ export {
   type OrganizerOpsFieldError,
 } from "./domain/organizer-ops-errors";
 export {
+  cancelEvent,
+  closeEventRegistrations,
   createEventDraft,
   getOrganizerEventDetail,
   getOrganizerEventPublicPreview,
   listOrganizationEvents,
+  parseCancelEventRequest,
+  publishEvent,
+  unpublishEvent,
   updateEventDraftOrEditableFields,
+  type OrganizerEventLifecycleDependencies,
   type OrganizerEventsBaseDependencies,
   type OrganizerEventsReadWithNowDependencies,
   type OrganizerEventsWriteDependencies,
@@ -120,12 +148,15 @@ export {
 } from "./infrastructure/organizer-events-rate-limiter";
 export {
   createPgOrganizerEventsRepository,
+  type CancelEventRepoInput,
   type CreateEventDraftRepoInput,
+  type EventLifecycleTransitionRepoInput,
   type EventOwnershipLookupResult,
   type FindEventOwnershipInput,
   type GetOrganizerEventDetailRepoInput,
   type GetOrganizerEventPreviewRepoInput,
   type ListOrganizationEventsRepoInput,
+  type OrganizerEventLifecycleRepository,
   type OrganizerEventsRepository,
   type UpdateEventEditableFieldsRepoInput,
 } from "./infrastructure/organizer-events-repository";
@@ -137,6 +168,7 @@ export interface OrganizerOpsRuntimeOverrides {
   readonly identityOverrides?: IdentityRuntimeOverrides;
   readonly organizationRepository?: OrganizationRepository;
   readonly organizerEventsRepository?: OrganizerEventsRepository;
+  readonly organizerEventLifecycleRepository?: OrganizerEventLifecycleRepository;
   readonly rateLimiter?: AuthRateLimiter;
   readonly appUrl?: string;
   readonly appEnv?: string;
@@ -174,6 +206,8 @@ function mapOrganizerOpsError(
       userMessageEs: error.userMessageEs,
       correlationId,
       fieldErrors: error.fieldErrors,
+      missingChecklistItems:
+        error instanceof OrganizerOpsDomainError ? error.missingChecklistItems : undefined,
     });
     return {
       httpStatus: error.httpStatus,
@@ -479,6 +513,202 @@ export async function executeGetOrganizerEventPreviewRoute(
       actor,
       organizationRepository,
       organizerEventsRepository,
+      rateLimiter,
+      correlationId,
+      nowUtc,
+      enforceRateLimit: false,
+    });
+
+    return {
+      status: 200,
+      body: responseBody,
+      headers: baseHeaders,
+    };
+  } catch (error) {
+    return buildErrorResult(error, correlationId, baseHeaders);
+  }
+}
+
+function resolveLifecycleDependencies(overrides?: OrganizerOpsRuntimeOverrides): {
+  readonly organizationRepository: OrganizationRepository;
+  readonly organizerEventsRepository: OrganizerEventsRepository;
+  readonly organizerEventLifecycleRepository: OrganizerEventLifecycleRepository;
+} {
+  const organizationRepository =
+    overrides?.organizationRepository ?? createPgOrganizationRepository();
+  const defaultPgRepo =
+    !overrides?.organizerEventsRepository || !overrides?.organizerEventLifecycleRepository
+      ? createPgOrganizerEventsRepository()
+      : undefined;
+  return {
+    organizationRepository,
+    organizerEventsRepository: overrides?.organizerEventsRepository ?? defaultPgRepo!,
+    organizerEventLifecycleRepository:
+      overrides?.organizerEventLifecycleRepository ?? defaultPgRepo!,
+  };
+}
+
+export async function executePublishEventRoute(
+  request: Request,
+  eventId: string,
+  overrides?: OrganizerOpsRuntimeOverrides,
+): Promise<OrganizerOpsRouteResult> {
+  const correlationId = resolveCorrelationId(request.headers);
+  const baseHeaders = buildBaseHeaders(correlationId);
+
+  try {
+    const allowedOrigin = overrides?.appUrl ?? getPublicEnv().NEXT_PUBLIC_APP_URL;
+    assertSameOriginMutation(request, {
+      allowedOrigin,
+      appEnv: overrides?.appEnv,
+    });
+
+    const actor = await resolveProActor(request, overrides);
+    const rateLimiter = overrides?.rateLimiter ?? getDefaultOrganizerEventsRateLimiter();
+    assertOrganizerEventsWriteRateLimit(rateLimiter, actor.userId);
+
+    const { organizationRepository, organizerEventsRepository, organizerEventLifecycleRepository } =
+      resolveLifecycleDependencies(overrides);
+    const nowUtc = overrides?.nowUtc ?? new Date();
+
+    const responseBody = await publishEvent(eventId, {
+      actor,
+      organizationRepository,
+      organizerEventsRepository,
+      organizerEventLifecycleRepository,
+      rateLimiter,
+      correlationId,
+      nowUtc,
+      enforceRateLimit: false,
+    });
+
+    return {
+      status: 200,
+      body: responseBody,
+      headers: baseHeaders,
+    };
+  } catch (error) {
+    return buildErrorResult(error, correlationId, baseHeaders);
+  }
+}
+
+export async function executeUnpublishEventRoute(
+  request: Request,
+  eventId: string,
+  overrides?: OrganizerOpsRuntimeOverrides,
+): Promise<OrganizerOpsRouteResult> {
+  const correlationId = resolveCorrelationId(request.headers);
+  const baseHeaders = buildBaseHeaders(correlationId);
+
+  try {
+    const allowedOrigin = overrides?.appUrl ?? getPublicEnv().NEXT_PUBLIC_APP_URL;
+    assertSameOriginMutation(request, {
+      allowedOrigin,
+      appEnv: overrides?.appEnv,
+    });
+
+    const actor = await resolveProActor(request, overrides);
+    const rateLimiter = overrides?.rateLimiter ?? getDefaultOrganizerEventsRateLimiter();
+    assertOrganizerEventsWriteRateLimit(rateLimiter, actor.userId);
+
+    const { organizationRepository, organizerEventsRepository, organizerEventLifecycleRepository } =
+      resolveLifecycleDependencies(overrides);
+    const nowUtc = overrides?.nowUtc ?? new Date();
+
+    const responseBody = await unpublishEvent(eventId, {
+      actor,
+      organizationRepository,
+      organizerEventsRepository,
+      organizerEventLifecycleRepository,
+      rateLimiter,
+      correlationId,
+      nowUtc,
+      enforceRateLimit: false,
+    });
+
+    return {
+      status: 200,
+      body: responseBody,
+      headers: baseHeaders,
+    };
+  } catch (error) {
+    return buildErrorResult(error, correlationId, baseHeaders);
+  }
+}
+
+export async function executeCloseEventRegistrationsRoute(
+  request: Request,
+  eventId: string,
+  overrides?: OrganizerOpsRuntimeOverrides,
+): Promise<OrganizerOpsRouteResult> {
+  const correlationId = resolveCorrelationId(request.headers);
+  const baseHeaders = buildBaseHeaders(correlationId);
+
+  try {
+    const allowedOrigin = overrides?.appUrl ?? getPublicEnv().NEXT_PUBLIC_APP_URL;
+    assertSameOriginMutation(request, {
+      allowedOrigin,
+      appEnv: overrides?.appEnv,
+    });
+
+    const actor = await resolveProActor(request, overrides);
+    const rateLimiter = overrides?.rateLimiter ?? getDefaultOrganizerEventsRateLimiter();
+    assertOrganizerEventsWriteRateLimit(rateLimiter, actor.userId);
+
+    const { organizationRepository, organizerEventsRepository, organizerEventLifecycleRepository } =
+      resolveLifecycleDependencies(overrides);
+    const nowUtc = overrides?.nowUtc ?? new Date();
+
+    const responseBody = await closeEventRegistrations(eventId, {
+      actor,
+      organizationRepository,
+      organizerEventsRepository,
+      organizerEventLifecycleRepository,
+      rateLimiter,
+      correlationId,
+      nowUtc,
+      enforceRateLimit: false,
+    });
+
+    return {
+      status: 200,
+      body: responseBody,
+      headers: baseHeaders,
+    };
+  } catch (error) {
+    return buildErrorResult(error, correlationId, baseHeaders);
+  }
+}
+
+export async function executeCancelEventRoute(
+  request: Request,
+  eventId: string,
+  overrides?: OrganizerOpsRuntimeOverrides,
+): Promise<OrganizerOpsRouteResult> {
+  const correlationId = resolveCorrelationId(request.headers);
+  const baseHeaders = buildBaseHeaders(correlationId);
+
+  try {
+    const allowedOrigin = overrides?.appUrl ?? getPublicEnv().NEXT_PUBLIC_APP_URL;
+    assertSameOriginMutation(request, {
+      allowedOrigin,
+      appEnv: overrides?.appEnv,
+    });
+
+    const actor = await resolveProActor(request, overrides);
+    const rateLimiter = overrides?.rateLimiter ?? getDefaultOrganizerEventsRateLimiter();
+    assertOrganizerEventsWriteRateLimit(rateLimiter, actor.userId);
+
+    const rawBody = await parseJsonRequestBody(request);
+    const { organizationRepository, organizerEventsRepository, organizerEventLifecycleRepository } =
+      resolveLifecycleDependencies(overrides);
+    const nowUtc = overrides?.nowUtc ?? new Date();
+
+    const responseBody = await cancelEvent(eventId, rawBody, {
+      actor,
+      organizationRepository,
+      organizerEventsRepository,
+      organizerEventLifecycleRepository,
       rateLimiter,
       correlationId,
       nowUtc,

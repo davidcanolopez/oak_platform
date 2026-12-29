@@ -296,6 +296,24 @@ export const UpdateEventDraftRequestSchema = z
 
 export type UpdateEventDraftRequest = z.infer<typeof UpdateEventDraftRequestSchema>;
 
+export const CancelEventRequestSchema = z.strictObject({
+  reason: singleLineTextSchema(5, 500, "reason"),
+});
+
+export type CancelEventRequest = z.infer<typeof CancelEventRequestSchema>;
+
+export const EventLifecycleTransitionResponseSchema = z.strictObject({
+  eventId: z.uuid(),
+  previousStatus: EventStatusSchema,
+  status: EventStatusSchema,
+  auditLogId: z.uuid(),
+  transitionedAtUtc: UtcTimestampSchema,
+});
+
+export type EventLifecycleTransitionResponse = z.infer<
+  typeof EventLifecycleTransitionResponseSchema
+>;
+
 export const PublishChecklistDtoSchema = z.strictObject({
   isReadyToPublish: z.boolean(),
   missingChecklistItems: z.array(MissingChecklistItemSchema),

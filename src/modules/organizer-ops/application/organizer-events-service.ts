@@ -7,13 +7,16 @@ import {
   requireOrgMembership,
   type OrganizationRepository,
 } from "@/modules/organization";
-import { parseSchemaOrThrow } from "@/shared/contracts/http-errors";
+import { parseSchemaOrThrow, zodIssuesToFieldErrors } from "@/shared/contracts/http-errors";
 import {
+  CancelEventRequestSchema,
   CreateEventDraftRequestSchema,
   ProEventIdParamSchema,
   ProEventListQuerySchema,
   ProOrganizationIdParamSchema,
   UpdateEventDraftRequestSchema,
+  type CancelEventRequest,
+  type EventLifecycleTransitionResponse,
   type OrganizerEventListResponse,
   type OrganizerEventPreview,
   type OrganizerEventPrivateDetail,
@@ -21,13 +24,21 @@ import {
 import {
   assertPatchPayloadDoesNotMutateStatus,
   collectPatchedFieldKeys,
+  isPlainJsonObject,
 } from "../domain/organizer-events";
-import { eventNotFoundError, organizerOpsValidationError } from "../domain/organizer-ops-errors";
+import {
+  eventCancelReasonRequiredError,
+  eventNotFoundError,
+  organizerOpsValidationError,
+} from "../domain/organizer-ops-errors";
 import {
   assertOrganizerEventsReadRateLimit,
   assertOrganizerEventsWriteRateLimit,
 } from "../infrastructure/organizer-events-rate-limiter";
-import type { OrganizerEventsRepository } from "../infrastructure/organizer-events-repository";
+import type {
+  OrganizerEventLifecycleRepository,
+  OrganizerEventsRepository,
+} from "../infrastructure/organizer-events-repository";
 
 export interface OrganizerEventsBaseDependencies {
   readonly actor: ActorContext;
@@ -40,6 +51,10 @@ export interface OrganizerEventsBaseDependencies {
 
 export interface OrganizerEventsWriteDependencies extends OrganizerEventsBaseDependencies {
   readonly nowUtc: Date;
+}
+
+export interface OrganizerEventLifecycleDependencies extends OrganizerEventsWriteDependencies {
+  readonly organizerEventLifecycleRepository: OrganizerEventLifecycleRepository;
 }
 
 export interface OrganizerEventsReadWithNowDependencies extends OrganizerEventsBaseDependencies {
@@ -317,4 +332,214 @@ export async function getOrganizerEventPublicPreview(
   });
 
   return preview;
+}
+
+export function parseCancelEventRequest(rawBody: unknown): CancelEventRequest {
+  const parsed = CancelEventRequestSchema.safeParse(rawBody);
+  if (parsed.success) {
+    return parsed.data;
+  }
+
+  const hasUnrecognizedKey = parsed.error.issues.some(
+    (issue) => issue.code === "unrecognized_keys",
+  );
+  if (
+    !hasUnrecognizedKey &&
+    isPlainJsonObject(rawBody) &&
+    (!Object.prototype.hasOwnProperty.call(rawBody, "reason") ||
+      rawBody.reason === undefined ||
+      rawBody.reason === null ||
+      (typeof rawBody.reason === "string" && rawBody.reason.trim().length === 0))
+  ) {
+    throw eventCancelReasonRequiredError();
+  }
+
+  throw organizerOpsValidationError(zodIssuesToFieldErrors(parsed.error.issues));
+}
+
+async function authorizeEventLifecycleWrite(
+  rawEventId: string,
+  deps: OrganizerEventsWriteDependencies,
+  noActiveOrgMessageEs: string,
+): Promise<{
+  readonly actorUserId: string;
+  readonly actorRole: "ORG_OWNER" | "ORG_MANAGER";
+  readonly eventId: string;
+  readonly organizationId: string;
+}> {
+  const actor = assertProSpaceEligibleActor(deps.actor);
+  if (deps.enforceRateLimit !== false) {
+    assertOrganizerEventsWriteRateLimit(deps.rateLimiter, actor.userId);
+  }
+
+  const eventId = parseSchemaOrThrow(ProEventIdParamSchema, rawEventId);
+  const ownership = await deps.organizerEventsRepository.findEventOwnershipHeader({
+    actorUserId: actor.userId,
+    eventId,
+  });
+  if (ownership.kind === "no_active_org") {
+    throw orgForbiddenError(noActiveOrgMessageEs);
+  }
+  if (ownership.kind === "not_found") {
+    throw eventNotFoundError();
+  }
+
+  const orgContext = await requireOrgMembership(
+    actor,
+    ownership.event.organizationId,
+    "org:events:write",
+    { organizationRepository: deps.organizationRepository },
+    { hideExistenceAsNotFound: false },
+  );
+
+  return {
+    actorUserId: actor.userId,
+    actorRole: orgContext.orgRole as "ORG_OWNER" | "ORG_MANAGER",
+    eventId,
+    organizationId: ownership.event.organizationId,
+  };
+}
+
+export async function publishEvent(
+  rawEventId: string,
+  deps: OrganizerEventLifecycleDependencies,
+): Promise<EventLifecycleTransitionResponse> {
+  const authz = await authorizeEventLifecycleWrite(
+    rawEventId,
+    deps,
+    "No dispones de una membresía activa para publicar este evento.",
+  );
+
+  const result = await deps.organizerEventLifecycleRepository.publishEvent({
+    actorUserId: authz.actorUserId,
+    actorRole: authz.actorRole,
+    eventId: authz.eventId,
+    organizationId: authz.organizationId,
+    correlationId: deps.correlationId,
+    nowUtc: deps.nowUtc,
+  });
+
+  emitStructuredLog({
+    level: "info",
+    event: "organizer_ops.event.published",
+    correlationId: deps.correlationId,
+    metadataSafe: {
+      organizationId: authz.organizationId,
+      eventId: result.eventId,
+      previousStatus: result.previousStatus,
+      status: result.status,
+      auditLogId: result.auditLogId,
+    },
+  });
+
+  return result;
+}
+
+export async function unpublishEvent(
+  rawEventId: string,
+  deps: OrganizerEventLifecycleDependencies,
+): Promise<EventLifecycleTransitionResponse> {
+  const authz = await authorizeEventLifecycleWrite(
+    rawEventId,
+    deps,
+    "No dispones de una membresía activa para despublicar este evento.",
+  );
+
+  const result = await deps.organizerEventLifecycleRepository.unpublishEvent({
+    actorUserId: authz.actorUserId,
+    actorRole: authz.actorRole,
+    eventId: authz.eventId,
+    organizationId: authz.organizationId,
+    correlationId: deps.correlationId,
+    nowUtc: deps.nowUtc,
+  });
+
+  emitStructuredLog({
+    level: "info",
+    event: "organizer_ops.event.unpublished_to_draft",
+    correlationId: deps.correlationId,
+    metadataSafe: {
+      organizationId: authz.organizationId,
+      eventId: result.eventId,
+      previousStatus: result.previousStatus,
+      status: result.status,
+      auditLogId: result.auditLogId,
+    },
+  });
+
+  return result;
+}
+
+export async function closeEventRegistrations(
+  rawEventId: string,
+  deps: OrganizerEventLifecycleDependencies,
+): Promise<EventLifecycleTransitionResponse> {
+  const authz = await authorizeEventLifecycleWrite(
+    rawEventId,
+    deps,
+    "No dispones de una membresía activa para cerrar las inscripciones de este evento.",
+  );
+
+  const result = await deps.organizerEventLifecycleRepository.closeEventRegistrations({
+    actorUserId: authz.actorUserId,
+    actorRole: authz.actorRole,
+    eventId: authz.eventId,
+    organizationId: authz.organizationId,
+    correlationId: deps.correlationId,
+    nowUtc: deps.nowUtc,
+  });
+
+  emitStructuredLog({
+    level: "info",
+    event: "organizer_ops.event.closed",
+    correlationId: deps.correlationId,
+    metadataSafe: {
+      organizationId: authz.organizationId,
+      eventId: result.eventId,
+      previousStatus: result.previousStatus,
+      status: result.status,
+      auditLogId: result.auditLogId,
+    },
+  });
+
+  return result;
+}
+
+export async function cancelEvent(
+  rawEventId: string,
+  rawBody: unknown,
+  deps: OrganizerEventLifecycleDependencies,
+): Promise<EventLifecycleTransitionResponse> {
+  const authz = await authorizeEventLifecycleWrite(
+    rawEventId,
+    deps,
+    "No dispones de una membresía activa para cancelar este evento.",
+  );
+  const payload = parseCancelEventRequest(rawBody);
+
+  const result = await deps.organizerEventLifecycleRepository.cancelEvent({
+    actorUserId: authz.actorUserId,
+    actorRole: authz.actorRole,
+    eventId: authz.eventId,
+    organizationId: authz.organizationId,
+    reason: payload.reason,
+    correlationId: deps.correlationId,
+    nowUtc: deps.nowUtc,
+  });
+
+  emitStructuredLog({
+    level: "info",
+    event: "organizer_ops.event.cancelled",
+    correlationId: deps.correlationId,
+    metadataSafe: {
+      organizationId: authz.organizationId,
+      eventId: result.eventId,
+      previousStatus: result.previousStatus,
+      status: result.status,
+      auditLogId: result.auditLogId,
+      reasonLength: payload.reason.length,
+    },
+  });
+
+  return result;
 }
