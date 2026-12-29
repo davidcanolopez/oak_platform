@@ -16,7 +16,8 @@ import {
 } from "@/modules/identity";
 import { createOakErrorEnvelope, toOakErrorEnvelope } from "@/shared/contracts/http-errors";
 import { getPublicEnv } from "@/shared/public-env";
-import { cancelMyRegistrationDraft } from "./application/cancel-registration-draft";
+import { cancelMyRegistration } from "./application/cancel-registration";
+import { confirmFreeRegistration } from "./application/confirm-free-registration";
 import { getRegistrationDetail } from "./application/get-registration-detail";
 import { saveParticipantStep } from "./application/save-participant-step";
 import { startOrResumeRegistrationDraft } from "./application/start-or-resume-draft";
@@ -27,6 +28,7 @@ import {
   registrationMalformedRequestError,
 } from "./domain/registration-errors";
 import {
+  assertRegistrationCheckoutRateLimit,
   assertRegistrationReadRateLimit,
   assertRegistrationWriteRateLimit,
   getDefaultRegistrationRateLimiter,
@@ -57,8 +59,10 @@ export {
   extractPgErrorDetails,
   isUniqueConstraintViolation,
   mapDraftModalityRpcError,
+  mapSlotRpcError,
   registrationCancelScopeConflictError,
   registrationCapacityExhaustedError,
+  registrationCapacityUnderflowError,
   registrationConcurrentModificationError,
   registrationDeadlinePassedError,
   registrationDraftExpiredError,
@@ -67,15 +71,21 @@ export {
   registrationEventNotFoundError,
   registrationEventNotOpenError,
   registrationForbiddenError,
+  registrationFreeMustConfirmDirectlyError,
+  registrationHoldExpiredError,
   registrationMalformedRequestError,
   registrationModalityNotFoundError,
   registrationNoActivePriceTierError,
   registrationNotDraftError,
   registrationNotFoundError,
+  registrationPaidCancelRequiresRefundError,
+  registrationPaymentAlreadySettledError,
+  registrationPaymentRequiredError,
   registrationPolicyLockedByD109Error,
   registrationPriceTierChangedError,
   registrationRateLimitExceededError,
   registrationStageIncompleteError,
+  registrationTerminalOrInvalidTransitionError,
   registrationUnauthorizedError,
   registrationValidationError,
   type PgErrorDetails,
@@ -83,10 +93,13 @@ export {
   type RegistrationFieldError,
 } from "./domain/registration-errors";
 export {
+  CONFIRM_FREE_OUTBOX_TEMPLATE_VERSION,
   CURRENCY_EUR,
   DRAFT_TTL_DAYS,
   DRAFT_TTL_MS,
   EVENT_TIMEZONE_MADRID,
+  HOLD_TTL_MINUTES,
+  HOLD_TTL_MS,
   REGISTRATION_CODE_ALPHABET,
   REGISTRATION_CODE_MAX_RETRIES,
   REGISTRATION_CODE_RESPONSE_REGEX,
@@ -96,22 +109,42 @@ export {
   REGISTRATION_CONSENT_VERSION_MIN_LENGTH,
   REGISTRATION_DRAFT_CANCEL_REASON,
   REGISTRATION_EXPIRED_DRAFT_CANCEL_REASON,
+  REGISTRATION_FREE_CONFIRMED_CANCEL_REASON,
+  REGISTRATION_HOLD_EXPIRED_RELEASE_REASON,
+  REGISTRATION_IDEMPOTENCY_KEY_MAX_LENGTH,
+  REGISTRATION_IDEMPOTENCY_KEY_MIN_LENGTH,
+  REGISTRATION_PENDING_CANCEL_REASON,
   REGISTRATION_STATUSES,
+  buildConfirmOutboxIdempotencyKey,
   computeCompletedStage,
   computeDraftExpiresAtUtc,
+  evaluateCancelTransition,
+  evaluateConfirmFreeTransition,
   hasForbiddenControlOrHtmlChars,
   hasPriceTierChanged,
   isDraftExpired,
+  isHoldExpired,
+  isValidOptionalIdempotencyKey,
   isValidRegistrationCalendarDate,
   isValidRegistrationEventSlug,
   isValidStrictUtcTimestamp,
+  type CancelDecision,
+  type ConfirmFreeDecision,
   type RegistrationConsentPurpose,
   type RegistrationStatus,
 } from "./domain/registration";
 export {
+  cancelMyRegistration,
+  type CancelRegistrationDependencies,
+} from "./application/cancel-registration";
+export {
   cancelMyRegistrationDraft,
   type CancelRegistrationDraftDependencies,
 } from "./application/cancel-registration-draft";
+export {
+  confirmFreeRegistration,
+  type ConfirmFreeRegistrationDependencies,
+} from "./application/confirm-free-registration";
 export {
   getRegistrationDetail,
   type GetRegistrationDetailDependencies,
@@ -122,6 +155,16 @@ export {
   type RecalculateDraftPricingDependencies,
   type RecalculateDraftPricingResult,
 } from "./application/recalculate-draft-pricing";
+export {
+  releaseOwnExpiredPendingRegistration,
+  type ReleaseOwnExpiredHoldDependencies,
+  type ReleaseOwnExpiredHoldResult,
+} from "./application/release-expired-hold";
+export {
+  reserveRegistrationSlot,
+  type ReserveRegistrationSlotDependencies,
+  type ReserveRegistrationSlotResult,
+} from "./application/reserve-registration-slot";
 export {
   saveParticipantStep,
   type SaveParticipantStepDependencies,
@@ -141,6 +184,7 @@ export {
 export { generateRegistrationCode } from "./infrastructure/registration-code";
 export {
   REGISTRATION_RATE_LIMIT_POLICIES,
+  assertRegistrationCheckoutRateLimit,
   assertRegistrationReadRateLimit,
   assertRegistrationWriteRateLimit,
   getDefaultRegistrationRateLimiter,
@@ -148,14 +192,23 @@ export {
 } from "./infrastructure/registration-rate-limiter";
 export {
   createPgRegistrationRepository,
+  releaseExpiredPendingRegistrationInTx,
   type CancelDraftRegistrationRepoInput,
   type CancelDraftRegistrationRepoResult,
+  type CancelRegistrationRepoInput,
+  type CancelRegistrationRepoResult,
+  type ConfirmFreeRegistrationRepoInput,
+  type ConfirmFreeRegistrationRepoResult,
   type GetRegistrationDetailRepoInput,
   type GetRegistrationDetailRepoResult,
   type RefreshDraftPricingRepoInput,
   type RefreshDraftPricingRepoResult,
   type RegistrationRepository,
   type RegistrationRepositoryOptions,
+  type ReleaseOwnExpiredHoldRepoInput,
+  type ReleaseOwnExpiredHoldRepoResult,
+  type ReserveRegistrationSlotRepoInput,
+  type ReserveRegistrationSlotRepoResult,
   type SaveParticipantStepRepoInput,
   type SaveParticipantStepRepoResult,
   type StartOrResumeDraftRepoInput,
@@ -164,6 +217,7 @@ export {
   type SubmitReviewStepRepoResult,
   type UpdateDraftModalityRepoInput,
   type UpdateDraftModalityRepoResult,
+  type WorkerReleaseExpiredHoldResult,
 } from "./infrastructure/registration-repository";
 
 export interface RegistrationRuntimeOverrides {
@@ -476,7 +530,50 @@ export async function executeSubmitReviewStepRoute(
   }
 }
 
-export async function executeCancelRegistrationDraftRoute(
+export async function executeConfirmFreeRegistrationRoute(
+  request: Request,
+  registrationId: string,
+  overrides?: RegistrationRuntimeOverrides,
+): Promise<RegistrationRouteResult> {
+  const correlationId = resolveCorrelationId(request.headers);
+  const baseHeaders = buildBaseHeaders(correlationId);
+
+  try {
+    const allowedOrigin = overrides?.appUrl ?? getPublicEnv().NEXT_PUBLIC_APP_URL;
+    assertSameOriginMutation(request, {
+      allowedOrigin,
+      appEnv: overrides?.appEnv,
+    });
+
+    const authenticatedActor = await resolveAuthenticatedNonAdminActor(request, overrides);
+    const rateLimiter = overrides?.rateLimiter ?? getDefaultRegistrationRateLimiter();
+    assertRegistrationCheckoutRateLimit(
+      rateLimiter,
+      hashRateLimitIdentifier(`checkout:${authenticatedActor.userId}`),
+    );
+
+    const rawBody = await parseJsonPayload(request, false);
+    const registrationRepository =
+      overrides?.registrationRepository ?? createPgRegistrationRepository();
+    const nowUtc = overrides?.nowUtc ?? new Date();
+    const idempotencyKey = request.headers.get("idempotency-key");
+    const responseBody = await confirmFreeRegistration(registrationId, rawBody, {
+      actor: authenticatedActor,
+      registrationRepository,
+      rateLimiter,
+      correlationId,
+      nowUtc,
+      idempotencyKey,
+      enforceRateLimit: false,
+    });
+
+    return { status: 200, body: responseBody, headers: baseHeaders };
+  } catch (error) {
+    return buildErrorResult(error, correlationId, baseHeaders);
+  }
+}
+
+export async function executeCancelRegistrationRoute(
   request: Request,
   registrationId: string,
   overrides?: RegistrationRuntimeOverrides,
@@ -502,7 +599,7 @@ export async function executeCancelRegistrationDraftRoute(
     const registrationRepository =
       overrides?.registrationRepository ?? createPgRegistrationRepository();
     const nowUtc = overrides?.nowUtc ?? new Date();
-    const responseBody = await cancelMyRegistrationDraft(registrationId, rawBody, {
+    const responseBody = await cancelMyRegistration(registrationId, rawBody, {
       actor: authenticatedActor,
       registrationRepository,
       rateLimiter,
@@ -515,4 +612,12 @@ export async function executeCancelRegistrationDraftRoute(
   } catch (error) {
     return buildErrorResult(error, correlationId, baseHeaders);
   }
+}
+
+export async function executeCancelRegistrationDraftRoute(
+  request: Request,
+  registrationId: string,
+  overrides?: RegistrationRuntimeOverrides,
+): Promise<RegistrationRouteResult> {
+  return executeCancelRegistrationRoute(request, registrationId, overrides);
 }

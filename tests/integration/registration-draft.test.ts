@@ -839,21 +839,40 @@ describe("registration draft backend integration under FORCE RLS (PGlite)", () =
       ).status,
     ).toBe(403);
 
-    // Non-DRAFT cancel -> 409 CONFLICT mentioning P4-004
-    for (const nonDraftId of [
+    // Non-DRAFT cancel follows P4-004 D1-08 matrix:
+    // paid CONFIRMED -> 409 REGISTRATION_PAID_CANCEL_REQUIRES_REFUND
+    // REFUNDED/CANCELLED -> 409 REGISTRATION_TERMINAL_OR_INVALID_TRANSITION
+    // PENDING_PAYMENT -> 200 CANCELLED (releases slot & fails open payment)
+    const paidConfCancel = await executeCancelRegistrationDraftRoute(
+      mutReq(
+        `/api/v1/registrations/${IDS.regAConfirmed}/cancel`,
+        "POST",
+        {},
+        "c2000000-0000-4000-8000-000000000014",
+      ),
       IDS.regAConfirmed,
-      IDS.regAPending,
-      IDS.regARefunded,
-      IDS.regACancelled,
-    ]) {
+      {
+        actor: actorA,
+        registrationRepository: repo,
+        rateLimiter: createInMemoryRateLimiter(),
+        appUrl: APP_URL,
+        nowUtc,
+      },
+    );
+    expect(paidConfCancel.status).toBe(409);
+    expect(OakErrorEnvelopeSchema.parse(paidConfCancel.body).code).toBe(
+      "REGISTRATION_PAID_CANCEL_REQUIRES_REFUND",
+    );
+
+    for (const terminalId of [IDS.regARefunded, IDS.regACancelled]) {
       const res = await executeCancelRegistrationDraftRoute(
         mutReq(
-          `/api/v1/registrations/${nonDraftId}/cancel`,
+          `/api/v1/registrations/${terminalId}/cancel`,
           "POST",
           {},
           "c2000000-0000-4000-8000-000000000014",
         ),
-        nonDraftId,
+        terminalId,
         {
           actor: actorA,
           registrationRepository: repo,
@@ -863,10 +882,29 @@ describe("registration draft backend integration under FORCE RLS (PGlite)", () =
         },
       );
       expect(res.status).toBe(409);
-      const env = OakErrorEnvelopeSchema.parse(res.body);
-      expect(env.code).toBe("CONFLICT");
-      expect(env.userMessageEs).toContain("P4-004");
+      expect(OakErrorEnvelopeSchema.parse(res.body).code).toBe(
+        "REGISTRATION_TERMINAL_OR_INVALID_TRANSITION",
+      );
     }
+
+    const pendingCancel = await executeCancelRegistrationDraftRoute(
+      mutReq(
+        `/api/v1/registrations/${IDS.regAPending}/cancel`,
+        "POST",
+        {},
+        "c2000000-0000-4000-8000-000000000014",
+      ),
+      IDS.regAPending,
+      {
+        actor: actorA,
+        registrationRepository: repo,
+        rateLimiter: createInMemoryRateLimiter(),
+        appUrl: APP_URL,
+        nowUtc,
+      },
+    );
+    expect(pendingCancel.status).toBe(200);
+    expect(RegistrationDetailResponseSchema.parse(pendingCancel.body).status).toBe("CANCELLED");
 
     // PATCH /modality on non-DRAFT -> 409
     const nonDraftMod = await executeUpdateDraftModalityRoute(
