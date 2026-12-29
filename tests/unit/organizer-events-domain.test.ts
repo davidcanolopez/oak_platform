@@ -155,13 +155,56 @@ describe("organizer-events domain helpers", () => {
         regulationSummary: "Reglamento completo.",
         cancellationPolicySummary: "Política completa.",
         publicContactEmail: "contacto@oak-demo.invalid",
-        modalities: [{ capacityLimit: 100, priceTiers: [{ currency: "EUR" }] }],
+        modalities: [
+          {
+            capacityLimit: 100,
+            priceTiers: [
+              {
+                currency: "EUR",
+                validFromUtc: "2026-12-01T00:00:00Z",
+                validUntilUtc: "2027-05-08T08:00:00Z",
+                amountCents: 2500,
+                managementFeeCents: 180,
+                totalCents: 2680,
+              },
+            ],
+          },
+        ],
         media: [{ isDecorative: true, altText: "" }],
       },
       NOW,
     );
     expect(ready.isReadyToPublish).toBe(true);
     expect(ready.missingChecklistItems).toEqual([]);
+
+    const readyWithoutOptionalAmounts = evaluatePublishChecklist(
+      {
+        title: "Trail Sin Importes Opcionales",
+        slug: "trail-sin-importes-2027",
+        municipality: "Madrid",
+        locationName: "Casa de Campo",
+        startsAtUtc: "2027-05-10T08:00:00Z",
+        registrationClosesAtUtc: "2027-05-08T08:00:00Z",
+        regulationSummary: "Reglamento completo.",
+        cancellationPolicySummary: "Política completa.",
+        publicContactEmail: "contacto@oak-demo.invalid",
+        modalities: [
+          {
+            capacityLimit: 50,
+            priceTiers: [
+              {
+                currency: "EUR",
+                validFromUtc: "2026-12-01T00:00:00Z",
+                validUntilUtc: "2027-05-08T08:00:00Z",
+              },
+            ],
+          },
+        ],
+        media: [],
+      },
+      NOW,
+    );
+    expect(readyWithoutOptionalAmounts.isReadyToPublish).toBe(true);
 
     const incomplete = evaluatePublishChecklist(
       {
@@ -206,13 +249,244 @@ describe("organizer-events domain helpers", () => {
         regulationSummary: "Reglamento.",
         cancellationPolicySummary: "Política.",
         publicContactEmail: "ok@oak-demo.invalid",
-        modalities: [{ capacityLimit: 0, priceTiers: [{ currency: "USD" }] }],
+        modalities: [
+          {
+            capacityLimit: 0,
+            priceTiers: [
+              {
+                currency: "USD",
+                validFromUtc: "2026-12-01T00:00:00Z",
+                validUntilUtc: "2027-05-08T08:00:00Z",
+              },
+            ],
+          },
+        ],
         media: [],
       },
       NOW,
     );
     expect(badTierCurrency.missingChecklistItems.map((i) => i.itemKey)).toEqual([
       "modalities_required",
+      "price_tiers_required",
+    ]);
+
+    const closedRegistration = evaluatePublishChecklist(
+      {
+        title: "Trail Cierre Pasado",
+        slug: "trail-cierre-pasado-2027",
+        municipality: "Madrid",
+        locationName: "Casa de Campo",
+        startsAtUtc: "2027-05-10T08:00:00Z",
+        registrationClosesAtUtc: NOW.toISOString(),
+        regulationSummary: "Reglamento.",
+        cancellationPolicySummary: "Política.",
+        publicContactEmail: "ok@oak-demo.invalid",
+        modalities: [
+          {
+            capacityLimit: 100,
+            priceTiers: [
+              {
+                currency: "EUR",
+                validFromUtc: "2026-12-01T00:00:00Z",
+                validUntilUtc: "2027-05-08T08:00:00Z",
+              },
+            ],
+          },
+        ],
+        media: [],
+      },
+      NOW,
+    );
+    expect(closedRegistration.missingChecklistItems.map((i) => i.itemKey)).toEqual([
+      "registration_window",
+    ]);
+
+    const noActiveTier = evaluatePublishChecklist(
+      {
+        title: "Trail Sin Tarifa Activa",
+        slug: "trail-sin-tarifa-activa-2027",
+        municipality: "Madrid",
+        locationName: "Casa de Campo",
+        startsAtUtc: "2027-05-10T08:00:00Z",
+        registrationClosesAtUtc: "2027-05-08T08:00:00Z",
+        regulationSummary: "Reglamento.",
+        cancellationPolicySummary: "Política.",
+        publicContactEmail: "ok@oak-demo.invalid",
+        modalities: [
+          {
+            capacityLimit: 100,
+            priceTiers: [
+              {
+                currency: "EUR",
+                validFromUtc: "2026-11-01T00:00:00Z",
+                validUntilUtc: "2026-12-01T00:00:00Z",
+              },
+              {
+                currency: "EUR",
+                validFromUtc: "2027-01-01T00:00:00Z",
+                validUntilUtc: "2027-05-08T08:00:00Z",
+              },
+            ],
+          },
+        ],
+        media: [],
+      },
+      NOW,
+    );
+    expect(noActiveTier.missingChecklistItems.map((i) => i.itemKey)).toEqual([
+      "price_tiers_required",
+    ]);
+
+    const emptyTiers = evaluatePublishChecklist(
+      {
+        title: "Trail Sin Tarifas",
+        slug: "trail-sin-tarifas-2027",
+        municipality: "Madrid",
+        locationName: "Casa de Campo",
+        startsAtUtc: "2027-05-10T08:00:00Z",
+        registrationClosesAtUtc: "2027-05-08T08:00:00Z",
+        regulationSummary: "Reglamento.",
+        cancellationPolicySummary: "Política.",
+        publicContactEmail: "ok@oak-demo.invalid",
+        modalities: [{ capacityLimit: 100, priceTiers: [] }],
+        media: [],
+      },
+      NOW,
+    );
+    expect(emptyTiers.missingChecklistItems.map((i) => i.itemKey)).toEqual([
+      "price_tiers_required",
+    ]);
+
+    const invalidAmounts = evaluatePublishChecklist(
+      {
+        title: "Trail Total Erroneo",
+        slug: "trail-total-erroneo-2027",
+        municipality: "Madrid",
+        locationName: "Casa de Campo",
+        startsAtUtc: "2027-05-10T08:00:00Z",
+        registrationClosesAtUtc: "2027-05-08T08:00:00Z",
+        regulationSummary: "Reglamento.",
+        cancellationPolicySummary: "Política.",
+        publicContactEmail: "ok@oak-demo.invalid",
+        modalities: [
+          {
+            capacityLimit: 100,
+            priceTiers: [
+              {
+                currency: "EUR",
+                validFromUtc: "2026-12-01T00:00:00Z",
+                validUntilUtc: "2027-05-08T08:00:00Z",
+                amountCents: 2000,
+                managementFeeCents: 150,
+                totalCents: 9999,
+              },
+            ],
+          },
+        ],
+        media: [],
+      },
+      NOW,
+    );
+    expect(invalidAmounts.missingChecklistItems.map((i) => i.itemKey)).toEqual([
+      "price_tiers_required",
+    ]);
+
+    const partialAmounts = evaluatePublishChecklist(
+      {
+        title: "Trail Importes Parciales",
+        slug: "trail-importes-parciales-2027",
+        municipality: "Madrid",
+        locationName: "Casa de Campo",
+        startsAtUtc: "2027-05-10T08:00:00Z",
+        registrationClosesAtUtc: "2027-05-08T08:00:00Z",
+        regulationSummary: "Reglamento.",
+        cancellationPolicySummary: "Política.",
+        publicContactEmail: "ok@oak-demo.invalid",
+        modalities: [
+          {
+            capacityLimit: 100,
+            priceTiers: [
+              {
+                currency: "EUR",
+                validFromUtc: "2026-12-01T00:00:00Z",
+                validUntilUtc: "2027-05-08T08:00:00Z",
+                amountCents: 2000,
+              },
+            ],
+          },
+        ],
+        media: [],
+      },
+      NOW,
+    );
+    expect(partialAmounts.missingChecklistItems.map((i) => i.itemKey)).toEqual([
+      "price_tiers_required",
+    ]);
+
+    const invalidTierTimestamps = evaluatePublishChecklist(
+      {
+        title: "Trail Fechas Invalidas",
+        slug: "trail-fechas-invalidas-2027",
+        municipality: "Madrid",
+        locationName: "Casa de Campo",
+        startsAtUtc: "2027-05-10T08:00:00Z",
+        registrationClosesAtUtc: "2027-05-08T08:00:00Z",
+        regulationSummary: "Reglamento.",
+        cancellationPolicySummary: "Política.",
+        publicContactEmail: "ok@oak-demo.invalid",
+        modalities: [
+          {
+            capacityLimit: 100,
+            priceTiers: [
+              {
+                currency: "EUR",
+                validFromUtc: "not-a-timestamp",
+                validUntilUtc: "2027-05-08T08:00:00Z",
+              },
+            ],
+          },
+        ],
+        media: [],
+      },
+      NOW,
+    );
+    expect(invalidTierTimestamps.missingChecklistItems.map((i) => i.itemKey)).toEqual([
+      "price_tiers_required",
+    ]);
+
+    const mixedEurAndUsd = evaluatePublishChecklist(
+      {
+        title: "Trail Mixto",
+        slug: "trail-mixto-2027",
+        municipality: "Madrid",
+        locationName: "Casa de Campo",
+        startsAtUtc: "2027-05-10T08:00:00Z",
+        registrationClosesAtUtc: "2027-05-08T08:00:00Z",
+        regulationSummary: "Reglamento.",
+        cancellationPolicySummary: "Política.",
+        publicContactEmail: "ok@oak-demo.invalid",
+        modalities: [
+          {
+            capacityLimit: 100,
+            priceTiers: [
+              {
+                currency: "EUR",
+                validFromUtc: "2026-12-01T00:00:00Z",
+                validUntilUtc: "2027-05-08T08:00:00Z",
+              },
+              {
+                currency: "USD",
+                validFromUtc: "2027-01-01T00:00:00Z",
+                validUntilUtc: "2027-05-08T08:00:00Z",
+              },
+            ],
+          },
+        ],
+        media: [],
+      },
+      NOW,
+    );
+    expect(mixedEurAndUsd.missingChecklistItems.map((i) => i.itemKey)).toEqual([
       "price_tiers_required",
     ]);
   });
