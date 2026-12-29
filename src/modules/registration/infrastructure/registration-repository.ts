@@ -6,6 +6,7 @@ import type {
   SaveParticipantStepRequest,
 } from "@/shared/contracts/registration";
 import { withRlsContext, type DbExecutor, type DbTransaction } from "@/shared/infrastructure/db";
+import { recomputePricingBreakdown } from "../domain/pricing";
 import {
   CURRENCY_EUR,
   EVENT_TIMEZONE_MADRID,
@@ -78,6 +79,26 @@ export interface UpdateDraftModalityRepoResult {
   readonly changed: boolean;
 }
 
+export interface RefreshDraftPricingRepoInput {
+  readonly userId: string;
+  readonly registrationId: string;
+  readonly correlationId: string;
+  readonly nowUtc: Date;
+}
+
+export type RefreshDraftPricingRepoResult =
+  | {
+      readonly kind: "refreshed";
+      readonly detail: RegistrationDetailResponse;
+      readonly changed: boolean;
+      readonly previousPriceTierId: string;
+      readonly previousTotalCents: number;
+    }
+  | { readonly kind: "not_found" }
+  | { readonly kind: "forbidden" }
+  | { readonly kind: "not_draft" }
+  | { readonly kind: "draft_expired" };
+
 export interface SaveParticipantStepRepoInput {
   readonly userId: string;
   readonly registrationId: string;
@@ -142,6 +163,7 @@ export interface RegistrationRepository {
     input: GetRegistrationDetailRepoInput,
   ): Promise<GetRegistrationDetailRepoResult>;
   updateDraftModality(input: UpdateDraftModalityRepoInput): Promise<UpdateDraftModalityRepoResult>;
+  refreshDraftPricing?(input: RefreshDraftPricingRepoInput): Promise<RefreshDraftPricingRepoResult>;
   saveParticipantStep(input: SaveParticipantStepRepoInput): Promise<SaveParticipantStepRepoResult>;
   submitReviewStep(input: SubmitReviewStepRepoInput): Promise<SubmitReviewStepRepoResult>;
   cancelDraftRegistration(
@@ -302,7 +324,6 @@ async function insertRegistrationAuditLog(
 async function selectActivePriceTier(
   tx: DbTransaction,
   eventModalityId: string,
-  nowUtcIso: string,
 ): Promise<ActivePriceTierRow | null> {
   const result = await tx.query<Record<string, unknown>>(
     `SELECT
@@ -310,26 +331,41 @@ async function selectActivePriceTier(
        pt.amount_cents,
        pt.management_fee_cents,
        pt.total_cents,
-       pt.currency
-     FROM public.price_tiers AS pt
-     WHERE pt.event_modality_id = $1::uuid
-       AND pt.valid_from_utc <= $2::timestamptz
-       AND $2::timestamptz <= pt.valid_until_utc
-     ORDER BY pt.total_cents ASC, pt.valid_from_utc ASC, pt.id ASC
-     LIMIT 1`,
-    [eventModalityId, nowUtcIso],
+       pt.currency,
+       pt.max_quantity,
+       pt.active_count,
+       pt.remaining_quantity
+     FROM public.oak_select_active_price_tier($1::uuid) AS pt`,
+    [eventModalityId],
   );
 
   const row = result.rows[0];
   if (!row) {
     return null;
   }
-  return {
-    id: String(row.id).toLowerCase(),
-    amount_cents: Number(row.amount_cents),
-    management_fee_cents: Number(row.management_fee_cents),
-    total_cents: Number(row.total_cents),
+
+  const remainingQuantity = row.remaining_quantity;
+  if (
+    remainingQuantity !== undefined &&
+    (!Number.isSafeInteger(Number(remainingQuantity)) || Number(remainingQuantity) <= 0)
+  ) {
+    return null;
+  }
+
+  const breakdown = recomputePricingBreakdown({
+    id: String(row.id),
+    amountCents: Number(row.amount_cents),
+    managementFeeCents: Number(row.management_fee_cents),
+    totalCents: Number(row.total_cents),
     currency: String(row.currency),
+  });
+
+  return {
+    id: breakdown.priceTierId,
+    amount_cents: breakdown.unitAmountCents,
+    management_fee_cents: breakdown.feeCents,
+    total_cents: breakdown.totalCents,
+    currency: breakdown.currency,
   };
 }
 
@@ -459,7 +495,6 @@ async function loadRegistrationDetailInTx(
   tx: DbTransaction,
   registrationId: string,
   actorUserId: string,
-  nowUtcIso: string,
 ): Promise<
   | { readonly kind: "found"; readonly detail: RegistrationDetailResponse }
   | { readonly kind: "not_found" }
@@ -531,9 +566,7 @@ async function loadRegistrationDetailInTx(
 
   const status = String(row.status) as RegistrationStatus;
   const activeTier =
-    status === "DRAFT"
-      ? await selectActivePriceTier(tx, String(row.event_modality_id), nowUtcIso)
-      : null;
+    status === "DRAFT" ? await selectActivePriceTier(tx, String(row.event_modality_id)) : null;
 
   const participant = mapParticipantFromRow(row);
   const priceChangedSinceDraft = hasPriceTierChanged({
@@ -834,12 +867,7 @@ export function createPgRegistrationRepository(
               );
 
               if (!isDraftExpired(existingExpiresAtUtc, input.nowUtc)) {
-                const resumed = await loadRegistrationDetailInTx(
-                  tx,
-                  existingDraftId,
-                  input.userId,
-                  nowUtcIso,
-                );
+                const resumed = await loadRegistrationDetailInTx(tx, existingDraftId, input.userId);
                 if (resumed.kind !== "found") {
                   return { kind: "duplicate_draft" } as const;
                 }
@@ -850,11 +878,7 @@ export function createPgRegistrationRepository(
                 return { kind: "capacity_exhausted" } as const;
               }
 
-              const activeTierForRecycle = await selectActivePriceTier(
-                tx,
-                input.eventModalityId,
-                nowUtcIso,
-              );
+              const activeTierForRecycle = await selectActivePriceTier(tx, input.eventModalityId);
               if (!activeTierForRecycle) {
                 return { kind: "no_active_price_tier" } as const;
               }
@@ -896,7 +920,7 @@ export function createPgRegistrationRepository(
               return { kind: "capacity_exhausted" } as const;
             }
 
-            const activeTier = await selectActivePriceTier(tx, input.eventModalityId, nowUtcIso);
+            const activeTier = await selectActivePriceTier(tx, input.eventModalityId);
             if (!activeTier) {
               return { kind: "no_active_price_tier" } as const;
             }
@@ -934,12 +958,7 @@ export function createPgRegistrationRepository(
               },
             });
 
-            const loaded = await loadRegistrationDetailInTx(
-              tx,
-              newDraftId,
-              input.userId,
-              nowUtcIso,
-            );
+            const loaded = await loadRegistrationDetailInTx(tx, newDraftId, input.userId);
             if (loaded.kind !== "found") {
               throw new Error("Created registration draft could not be reloaded.");
             }
@@ -988,7 +1007,6 @@ export function createPgRegistrationRepository(
                 tx,
                 String(row.id).toLowerCase(),
                 input.userId,
-                nowUtcIso,
               );
               return detailResult.kind === "found" ? detailResult.detail : null;
             },
@@ -1008,17 +1026,10 @@ export function createPgRegistrationRepository(
     async getRegistrationDetail(
       input: GetRegistrationDetailRepoInput,
     ): Promise<GetRegistrationDetailRepoResult> {
-      const nowUtcIso = input.nowUtc.toISOString();
-
       return withRlsContext(
         { kind: "authenticated", userId: input.userId },
         async (tx) => {
-          const loaded = await loadRegistrationDetailInTx(
-            tx,
-            input.registrationId,
-            input.userId,
-            nowUtcIso,
-          );
+          const loaded = await loadRegistrationDetailInTx(tx, input.registrationId, input.userId);
 
           if (loaded.kind !== "found") {
             return loaded;
@@ -1058,6 +1069,13 @@ export function createPgRegistrationRepository(
             const rpcRow = rawRow as unknown as DraftModalityRpcRow;
             const changed = Boolean(rpcRow.changed);
             const registrationId = String(rpcRow.id).toLowerCase();
+            const validatedPricing = recomputePricingBreakdown({
+              id: String(rpcRow.price_tier_id),
+              amountCents: Number(rpcRow.unit_amount_cents),
+              managementFeeCents: Number(rpcRow.fee_cents),
+              totalCents: Number(rpcRow.total_cents),
+              currency: String(rpcRow.currency),
+            });
 
             if (changed) {
               await insertRegistrationAuditLog(tx, {
@@ -1073,20 +1091,15 @@ export function createPgRegistrationRepository(
                   previousEventModalityId: String(rpcRow.previous_event_modality_id).toLowerCase(),
                   newEventModalityId: String(rpcRow.event_modality_id).toLowerCase(),
                   previousPriceTierId: String(rpcRow.previous_price_tier_id).toLowerCase(),
-                  newPriceTierId: String(rpcRow.price_tier_id).toLowerCase(),
+                  newPriceTierId: validatedPricing.priceTierId,
                   previousTotalCents: Number(rpcRow.previous_total_cents),
-                  newTotalCents: Number(rpcRow.total_cents),
-                  currency: String(rpcRow.currency),
+                  newTotalCents: validatedPricing.totalCents,
+                  currency: validatedPricing.currency,
                 },
               });
             }
 
-            const loaded = await loadRegistrationDetailInTx(
-              tx,
-              registrationId,
-              input.userId,
-              nowUtcIso,
-            );
+            const loaded = await loadRegistrationDetailInTx(tx, registrationId, input.userId);
             if (loaded.kind !== "found") {
               throw new Error("Updated draft registration could not be reloaded.");
             }
@@ -1095,6 +1108,98 @@ export function createPgRegistrationRepository(
               kind: "updated",
               detail: loaded.detail,
               changed,
+            } as const;
+          },
+          executor,
+        );
+      } catch (error) {
+        const mapped = mapDraftModalityRpcError(error);
+        if (mapped) {
+          throw mapped;
+        }
+        throw error;
+      }
+    },
+
+    async refreshDraftPricing(
+      input: RefreshDraftPricingRepoInput,
+    ): Promise<RefreshDraftPricingRepoResult> {
+      const nowUtcIso = input.nowUtc.toISOString();
+
+      try {
+        return await withRlsContext(
+          { kind: "authenticated", userId: input.userId },
+          async (tx) => {
+            const existing = await selectRegistrationForOwnershipCheck(tx, input.registrationId);
+            if (!existing) {
+              return { kind: "not_found" } as const;
+            }
+            if (existing.user_id !== input.userId.toLowerCase()) {
+              return { kind: "forbidden" } as const;
+            }
+            if (existing.status !== "DRAFT") {
+              return { kind: "not_draft" } as const;
+            }
+            const expiresAtUtc = toNullableUtcIsoString(existing.draft_expires_at_utc);
+            if (isDraftExpired(expiresAtUtc, input.nowUtc)) {
+              return { kind: "draft_expired" } as const;
+            }
+
+            const rpcResult = await tx.query<Record<string, unknown>>(
+              `SELECT * FROM public.oak_change_draft_modality($1::uuid, $2::uuid)`,
+              [input.registrationId, existing.event_modality_id],
+            );
+
+            const rawRow = rpcResult.rows[0];
+            if (!rawRow) {
+              throw new Error("oak_change_draft_modality returned no row.");
+            }
+            const rpcRow = rawRow as unknown as DraftModalityRpcRow;
+            const changed = Boolean(rpcRow.changed);
+            const registrationId = String(rpcRow.id).toLowerCase();
+            const previousPriceTierId = String(rpcRow.previous_price_tier_id).toLowerCase();
+            const previousTotalCents = Number(rpcRow.previous_total_cents);
+            const validatedPricing = recomputePricingBreakdown({
+              id: String(rpcRow.price_tier_id),
+              amountCents: Number(rpcRow.unit_amount_cents),
+              managementFeeCents: Number(rpcRow.fee_cents),
+              totalCents: Number(rpcRow.total_cents),
+              currency: String(rpcRow.currency),
+            });
+
+            if (changed) {
+              await insertRegistrationAuditLog(tx, {
+                createdAtUtc: nowUtcIso,
+                correlationId: input.correlationId,
+                userId: input.userId,
+                action: "REGISTRATION_MODALITY_UPDATED",
+                resourceType: "Registration",
+                resourceId: registrationId,
+                reason: null,
+                metadataSafe: {
+                  flow: "registration_draft_pricing_refresh",
+                  previousEventModalityId: String(rpcRow.previous_event_modality_id).toLowerCase(),
+                  newEventModalityId: String(rpcRow.event_modality_id).toLowerCase(),
+                  previousPriceTierId,
+                  newPriceTierId: validatedPricing.priceTierId,
+                  previousTotalCents,
+                  newTotalCents: validatedPricing.totalCents,
+                  currency: validatedPricing.currency,
+                },
+              });
+            }
+
+            const loaded = await loadRegistrationDetailInTx(tx, registrationId, input.userId);
+            if (loaded.kind !== "found") {
+              throw new Error("Recalculated draft registration could not be reloaded.");
+            }
+
+            return {
+              kind: "refreshed",
+              detail: loaded.detail,
+              changed,
+              previousPriceTierId,
+              previousTotalCents,
             } as const;
           },
           executor,
@@ -1236,12 +1341,7 @@ export function createPgRegistrationRepository(
             });
           }
 
-          const loaded = await loadRegistrationDetailInTx(
-            tx,
-            input.registrationId,
-            input.userId,
-            nowUtcIso,
-          );
+          const loaded = await loadRegistrationDetailInTx(tx, input.registrationId, input.userId);
           if (loaded.kind !== "found") {
             throw new Error("Updated registration draft could not be reloaded.");
           }
@@ -1298,7 +1398,7 @@ export function createPgRegistrationRepository(
             return { kind: "deadline_passed" } as const;
           }
 
-          const activeTier = await selectActivePriceTier(tx, existing.event_modality_id, nowUtcIso);
+          const activeTier = await selectActivePriceTier(tx, existing.event_modality_id);
           if (!activeTier) {
             return { kind: "no_active_price_tier" } as const;
           }
@@ -1369,12 +1469,7 @@ export function createPgRegistrationRepository(
             throw registrationNotDraftError();
           }
 
-          const loaded = await loadRegistrationDetailInTx(
-            tx,
-            input.registrationId,
-            input.userId,
-            nowUtcIso,
-          );
+          const loaded = await loadRegistrationDetailInTx(tx, input.registrationId, input.userId);
           if (loaded.kind !== "found") {
             throw new Error("Reviewed registration draft could not be reloaded.");
           }
@@ -1440,12 +1535,7 @@ export function createPgRegistrationRepository(
             },
           });
 
-          const loaded = await loadRegistrationDetailInTx(
-            tx,
-            input.registrationId,
-            input.userId,
-            nowUtcIso,
-          );
+          const loaded = await loadRegistrationDetailInTx(tx, input.registrationId, input.userId);
           if (loaded.kind !== "found") {
             throw new Error("Cancelled registration draft could not be reloaded.");
           }

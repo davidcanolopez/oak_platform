@@ -37,6 +37,18 @@ import {
 } from "./infrastructure/registration-repository";
 
 export {
+  assertValidEurMoneyBreakdown,
+  assertValidNonNegativeSafeInt,
+  compareActivePriceTiers,
+  isFreeTier,
+  isPriceTierValidCandidate,
+  recomputePricingBreakdown,
+  selectBestActivePriceTier,
+  type MoneyMinorInput,
+  type PricingBreakdown,
+  type PricingTierCandidate,
+} from "./domain/pricing";
+export {
   RegistrationDomainError,
   REGISTRATION_CANCEL_SCOPE_MESSAGE_ES,
   REGISTRATION_D1_09_DEFAULT_MESSAGE_ES,
@@ -47,6 +59,7 @@ export {
   mapDraftModalityRpcError,
   registrationCancelScopeConflictError,
   registrationCapacityExhaustedError,
+  registrationConcurrentModificationError,
   registrationDeadlinePassedError,
   registrationDraftExpiredError,
   registrationDuplicateActiveError,
@@ -104,6 +117,12 @@ export {
   type GetRegistrationDetailDependencies,
 } from "./application/get-registration-detail";
 export {
+  recalculateDraftPricing,
+  refreshDraftPricing,
+  type RecalculateDraftPricingDependencies,
+  type RecalculateDraftPricingResult,
+} from "./application/recalculate-draft-pricing";
+export {
   saveParticipantStep,
   type SaveParticipantStepDependencies,
 } from "./application/save-participant-step";
@@ -133,6 +152,8 @@ export {
   type CancelDraftRegistrationRepoResult,
   type GetRegistrationDetailRepoInput,
   type GetRegistrationDetailRepoResult,
+  type RefreshDraftPricingRepoInput,
+  type RefreshDraftPricingRepoResult,
   type RegistrationRepository,
   type RegistrationRepositoryOptions,
   type SaveParticipantStepRepoInput,
