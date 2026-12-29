@@ -16,6 +16,13 @@ export const REGISTRATION_CODE_RESPONSE_REGEX = /^OAK-(?:DEMO-)?[A-Z0-9]{4}-[A-Z
 export const DRAFT_TTL_DAYS = 7;
 export const DRAFT_TTL_MS = DRAFT_TTL_DAYS * 24 * 60 * 60 * 1000;
 
+export const HOLD_TTL_MINUTES = 15;
+export const HOLD_TTL_MS = HOLD_TTL_MINUTES * 60 * 1000;
+
+export const REGISTRATION_IDEMPOTENCY_KEY_MIN_LENGTH = 8;
+export const REGISTRATION_IDEMPOTENCY_KEY_MAX_LENGTH = 160;
+export const CONFIRM_FREE_OUTBOX_TEMPLATE_VERSION = "confirm-es-v1.0.0" as const;
+
 export const EVENT_TIMEZONE_MADRID = "Europe/Madrid" as const;
 export const CURRENCY_EUR = "EUR" as const;
 
@@ -54,6 +61,15 @@ export const REGISTRATION_EXPIRED_DRAFT_CANCEL_REASON =
 
 export const REGISTRATION_DRAFT_CANCEL_REASON =
   "Cancelación explícita del borrador solicitada por el deportista.";
+
+export const REGISTRATION_PENDING_CANCEL_REASON =
+  "Cancelación explícita de inscripción pendiente solicitada por el deportista.";
+
+export const REGISTRATION_FREE_CONFIRMED_CANCEL_REASON =
+  "Cancelación explícita de inscripción gratuita confirmada solicitada por el deportista.";
+
+export const REGISTRATION_HOLD_EXPIRED_RELEASE_REASON =
+  "Liberación automática de plaza reservada tras expirar el plazo de 15 minutos.";
 
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const STRICT_UTC_NO_MS_REGEX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
@@ -162,4 +178,95 @@ export function hasPriceTierChanged(input: {
     input.activeTier.totalCents !== input.registrationTotalCents ||
     input.activeTier.currency !== input.registrationCurrency
   );
+}
+
+export function isHoldExpired(reservedUntilUtc: string | null, nowUtc: Date): boolean {
+  if (reservedUntilUtc === null) {
+    return true;
+  }
+  const expiresMs = Date.parse(reservedUntilUtc);
+  if (Number.isNaN(expiresMs)) {
+    return true;
+  }
+  return expiresMs <= nowUtc.getTime();
+}
+
+export function isValidOptionalIdempotencyKey(value: string | null): boolean {
+  if (value === null) {
+    return true;
+  }
+  if (hasForbiddenControlOrHtmlChars(value)) {
+    return false;
+  }
+  const trimmed = value.trim();
+  return (
+    trimmed.length >= REGISTRATION_IDEMPOTENCY_KEY_MIN_LENGTH &&
+    trimmed.length <= REGISTRATION_IDEMPOTENCY_KEY_MAX_LENGTH
+  );
+}
+
+export function buildConfirmOutboxIdempotencyKey(registrationId: string): string {
+  return `confirm:${registrationId.trim().toLowerCase()}`;
+}
+
+export type ConfirmFreeDecision =
+  | "confirm_from_draft"
+  | "confirm_from_pending"
+  | "already_confirmed"
+  | "payment_required"
+  | "terminal_or_invalid";
+
+export function evaluateConfirmFreeTransition(
+  status: RegistrationStatus,
+  totalCents: number,
+): ConfirmFreeDecision {
+  if (!Number.isSafeInteger(totalCents) || totalCents < 0) {
+    return "terminal_or_invalid";
+  }
+  if (totalCents > 0) {
+    return "payment_required";
+  }
+  if (status === "CONFIRMED") {
+    return "already_confirmed";
+  }
+  if (status === "DRAFT") {
+    return "confirm_from_draft";
+  }
+  if (status === "PENDING_PAYMENT") {
+    return "confirm_from_pending";
+  }
+  return "terminal_or_invalid";
+}
+
+export type CancelDecision =
+  | "cancel_draft"
+  | "cancel_pending_release_slot"
+  | "cancel_free_confirmed_release_slot"
+  | "paid_cancel_requires_refund"
+  | "terminal_or_invalid";
+
+export function evaluateCancelTransition(
+  status: RegistrationStatus,
+  totalCents: number,
+  eventStatus?: string,
+): CancelDecision {
+  if (!Number.isSafeInteger(totalCents) || totalCents < 0) {
+    return "terminal_or_invalid";
+  }
+  if (status === "DRAFT") {
+    return "cancel_draft";
+  }
+  if (status === "PENDING_PAYMENT") {
+    return "cancel_pending_release_slot";
+  }
+  if (status === "CONFIRMED") {
+    if (totalCents > 0) {
+      return "paid_cancel_requires_refund";
+    }
+    if (eventStatus === "COMPLETED") {
+      return "terminal_or_invalid";
+    }
+    return "cancel_free_confirmed_release_slot";
+  }
+  return "terminal_or_invalid";
 }

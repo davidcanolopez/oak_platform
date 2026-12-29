@@ -12,6 +12,7 @@ import {
   executeSaveParticipantStepRoute,
   executeSubmitReviewStepRoute,
   getRegistrationDetail,
+  registrationPaidCancelRequiresRefundError,
   resetRegistrationRateLimiterForTests,
   saveParticipantStep,
   startOrResumeRegistrationDraft,
@@ -105,6 +106,13 @@ function createRepoMock(overrides?: Partial<RegistrationRepository>): Registrati
     cancelDraftRegistration: vi.fn(async () => ({
       kind: "cancelled" as const,
       detail: sampleDetail({ status: "CANCELLED" }),
+    })),
+    cancelRegistration: vi.fn(async () => ({
+      kind: "cancelled" as const,
+      detail: sampleDetail({ status: "CANCELLED" }),
+      previousStatus: "DRAFT" as const,
+      releasedSlot: false,
+      failedPaymentsCount: 0,
     })),
     ...overrides,
   };
@@ -550,7 +558,9 @@ describe("UC-REG-05 review and UC-REG-07 cancel (unit)", () => {
       {
         actor: actorFor(),
         registrationRepository: createRepoMock({
-          cancelDraftRegistration: vi.fn(async () => ({ kind: "cancel_scope_conflict" as const })),
+          cancelRegistration: vi.fn(async () => {
+            throw registrationPaidCancelRequiresRefundError();
+          }),
         }),
         rateLimiter: createInMemoryRateLimiter(),
         appUrl: APP_URL,
@@ -559,8 +569,7 @@ describe("UC-REG-05 review and UC-REG-07 cancel (unit)", () => {
     );
     expect(conflict.status).toBe(409);
     const conflictEnv = OakErrorEnvelopeSchema.parse(conflict.body);
-    expect(conflictEnv.code).toBe("CONFLICT");
-    expect(conflictEnv.userMessageEs).toContain("P4-004");
+    expect(conflictEnv.code).toBe("REGISTRATION_PAID_CANCEL_REQUIRES_REFUND");
 
     for (const [kind, status, code] of [
       ["not_found", 404, "REGISTRATION_NOT_FOUND"],
@@ -572,7 +581,7 @@ describe("UC-REG-05 review and UC-REG-07 cancel (unit)", () => {
         {
           actor: actorFor(),
           registrationRepository: createRepoMock({
-            cancelDraftRegistration: vi.fn(async () => ({ kind })),
+            cancelRegistration: vi.fn(async () => ({ kind })),
           }),
           rateLimiter: createInMemoryRateLimiter(),
           appUrl: APP_URL,

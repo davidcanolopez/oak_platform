@@ -16,6 +16,11 @@ export const REGISTRATION_RATE_LIMIT_POLICIES = {
     maxRequests: 20,
     windowMs: 60_000,
   },
+  CHECKOUT: {
+    policyId: "checkout-10rpm-user",
+    maxRequests: 10,
+    windowMs: 60_000,
+  },
 } as const satisfies Record<string, RateLimitPolicy>;
 
 const defaultRegistrationRateLimiter = createInMemoryRateLimiter();
@@ -43,6 +48,16 @@ export function assertRegistrationWriteRateLimit(
   hashedUserKey: string,
 ): void {
   const result = rateLimiter.consume(hashedUserKey, REGISTRATION_RATE_LIMIT_POLICIES.WRITE);
+  if (!result.allowed) {
+    throw registrationRateLimitExceededError(result.retryAfterSeconds);
+  }
+}
+
+export function assertRegistrationCheckoutRateLimit(
+  rateLimiter: AuthRateLimiter,
+  hashedUserKey: string,
+): void {
+  const result = rateLimiter.consume(hashedUserKey, REGISTRATION_RATE_LIMIT_POLICIES.CHECKOUT);
   if (!result.allowed) {
     throw registrationRateLimitExceededError(result.retryAfterSeconds);
   }
