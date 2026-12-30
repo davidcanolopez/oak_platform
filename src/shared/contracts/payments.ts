@@ -5,7 +5,18 @@ import {
   isValidRequiredCheckoutIdempotencyKey,
   isValidStripeCheckoutUrl,
 } from "@/modules/payments/domain/payments";
-import { isValidStrictUtcTimestamp } from "@/modules/registration/domain/registration";
+import {
+  CHECKOUT_OUTCOME_COMMUNICATION_STATUSES,
+  PAYMENT_STATUSES,
+} from "@/modules/payments/domain/checkout-outcome";
+import {
+  STRIPE_PROVIDER_EVENT_ID_REGEX,
+  STRIPE_WEBHOOK_ACK_STATUSES,
+} from "@/modules/payments/domain/webhook-policy";
+import {
+  isValidStrictUtcTimestamp,
+  REGISTRATION_STATUSES,
+} from "@/modules/registration/domain/registration";
 import { MoneyEurCentsBreakdownSchema } from "@/shared/contracts/registration";
 
 const UuidLowerSchema = z
@@ -40,5 +51,31 @@ export const InitiateCheckoutResponseSchema = z.strictObject({
 });
 
 export type InitiateCheckoutResponse = z.infer<typeof InitiateCheckoutResponseSchema>;
+
+export const StripeWebhookAckResponseSchema = z.strictObject({
+  received: z.literal(true),
+  providerEventId: z.string().regex(STRIPE_PROVIDER_EVENT_ID_REGEX),
+  processingStatus: z.enum(STRIPE_WEBHOOK_ACK_STATUSES),
+  idempotentReplay: z.boolean(),
+});
+
+export type StripeWebhookAckResponse = z.infer<typeof StripeWebhookAckResponseSchema>;
+
+export const CheckoutOutcomeResponseSchema = z.strictObject({
+  registrationId: UuidLowerSchema,
+  registrationCode: z.string().min(1).max(64),
+  registrationStatus: z.enum(REGISTRATION_STATUSES),
+  paymentStatus: z.enum(PAYMENT_STATUSES).nullable(),
+  communicationStatus: z.enum(CHECKOUT_OUTCOME_COMMUNICATION_STATUSES),
+  pricing: MoneyEurCentsBreakdownSchema,
+  reservedUntilUtc: z
+    .string()
+    .refine(isValidStrictUtcTimestamp, "Timestamp must be valid ISO 8601 UTC ending with 'Z'.")
+    .nullable(),
+  canRetryPayment: z.boolean(),
+  userStatusMessageEs: z.string().min(1).max(400),
+});
+
+export type CheckoutOutcomeResponse = z.infer<typeof CheckoutOutcomeResponseSchema>;
 
 export { isValidRequiredCheckoutIdempotencyKey };

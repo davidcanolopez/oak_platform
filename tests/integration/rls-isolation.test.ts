@@ -705,6 +705,7 @@ describe("P2-006 Exhaustive RLS Isolation & Hardening Suite (17/17 business tabl
       "20261228000001",
       "20261228000002",
       "20261229000001",
+      "20261230000001",
     ]);
 
     const fnRes = await sharedExecutor.query<{ proname: string; prosecdef: boolean }>(
@@ -725,6 +726,9 @@ describe("P2-006 Exhaustive RLS Isolation & Hardening Suite (17/17 business tabl
           "oak_guard_organization_memberships_update",
           "oak_guard_registrations_update",
           "oak_is_privileged_system_scope",
+          "oak_mark_late_settlement_refund_initiated",
+          "oak_process_stripe_webhook_event",
+          "oak_record_webhook_compensation_failure",
           "oak_release_expired_pending_registration",
           "oak_release_own_expired_pending_registration",
           "oak_reserve_registration_slot",
@@ -742,11 +746,79 @@ describe("P2-006 Exhaustive RLS Isolation & Hardening Suite (17/17 business tabl
       { proname: "oak_guard_organization_memberships_update", prosecdef: false },
       { proname: "oak_guard_registrations_update", prosecdef: false },
       { proname: "oak_is_privileged_system_scope", prosecdef: false },
+      { proname: "oak_mark_late_settlement_refund_initiated", prosecdef: true },
+      { proname: "oak_process_stripe_webhook_event", prosecdef: true },
+      { proname: "oak_record_webhook_compensation_failure", prosecdef: true },
       { proname: "oak_release_expired_pending_registration", prosecdef: true },
       { proname: "oak_release_own_expired_pending_registration", prosecdef: true },
       { proname: "oak_reserve_registration_slot", prosecdef: true },
       { proname: "oak_select_active_price_tier", prosecdef: true },
     ]);
+
+    // P4-006 payment webhook RPCs must be revoked from anon, authenticated and oak_app_runtime
+    const webhookRpcPolicies = await sharedExecutor.query<{ count: string }>(
+      `SELECT count(*)::text AS count
+         FROM pg_policies
+        WHERE schemaname = 'public'
+          AND tablename = 'payment_webhook_events'`,
+    );
+    expect(Number(webhookRpcPolicies.rows[0]?.count ?? -1)).toBe(0);
+
+    for (const ctx of [
+      { kind: "anonymous" as const },
+      { kind: "authenticated" as const, userId: IDS.athleteA },
+      { kind: "authenticated" as const, userId: IDS.adminMfa },
+    ]) {
+      await expect(
+        withRlsContext(
+          ctx,
+          async (tx) =>
+            tx.query(
+              `SELECT * FROM public.oak_process_stripe_webhook_event(
+                 'evt_rls_denied_0001', 'checkout.session.completed', $1::uuid, '{}'::jsonb
+               )`,
+              [IDS.correlationId],
+            ),
+          sharedExecutor,
+        ),
+      ).rejects.toThrow(/permission denied|OAK_FORBIDDEN/i);
+
+      await expect(
+        withRlsContext(
+          ctx,
+          async (tx) =>
+            tx.query(
+              `SELECT * FROM public.oak_mark_late_settlement_refund_initiated($1::uuid, 're_test_01', $2::uuid)`,
+              [IDS.webhookEvt, IDS.correlationId],
+            ),
+          sharedExecutor,
+        ),
+      ).rejects.toThrow(/permission denied|OAK_FORBIDDEN/i);
+
+      await expect(
+        withRlsContext(
+          ctx,
+          async (tx) =>
+            tx.query(
+              `SELECT * FROM public.oak_record_webhook_compensation_failure($1::uuid, 'ERR', false, $2::uuid)`,
+              [IDS.webhookEvt, IDS.correlationId],
+            ),
+          sharedExecutor,
+        ),
+      ).rejects.toThrow(/permission denied|OAK_FORBIDDEN/i);
+    }
+
+    await expect(
+      sharedExecutor.transaction(async (tx) => {
+        await tx.query("SET LOCAL ROLE oak_app_runtime");
+        await tx.query(
+          `SELECT * FROM public.oak_process_stripe_webhook_event(
+             'evt_rls_denied_0002', 'checkout.session.completed', $1::uuid, '{}'::jsonb
+           )`,
+          [IDS.correlationId],
+        );
+      }),
+    ).rejects.toThrow(/permission denied|OAK_FORBIDDEN/i);
 
     // P4-005 payment checkout RPCs must be revoked from anon/oak_app_runtime and deny cross-tenant athletes
     for (const sql of [

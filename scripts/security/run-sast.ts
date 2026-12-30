@@ -36,6 +36,7 @@ const SCANNABLE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cj
 const ALLOWED_BYPASS_FILES_EXACT = new Set([
   "src/shared/infrastructure/db/admin-client.ts",
   "src/modules/organization/infrastructure/organization-repository.ts",
+  "src/modules/payments/infrastructure/payment-webhook-repository.ts",
   "tests/unit/db-infrastructure.test.ts",
   "tests/unit/organization-rbac.test.ts",
 ]);
