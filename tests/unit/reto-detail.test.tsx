@@ -178,17 +178,20 @@ describe("catalog-format /retos/[slug] helpers", () => {
       value: "/retos/travesia-cercedilla-test",
     });
 
-    const registerHref = buildRetoRegisterHref("travesia-cercedilla-test");
+    const registerHref = buildRetoRegisterHref("40000000-0000-4000-8000-000000000301");
     expect(registerHref).toBe(
-      "/entrar?returnTo=%2Fretos%2Ftravesia-cercedilla-test&intent=register",
+      "/entrar?returnTo=%2Finscripciones%2F40000000-0000-4000-8000-000000000301%2Fmodalidad",
     );
     const registerReturnTo = new URL(registerHref, "https://oak.example.invalid").searchParams.get(
       "returnTo",
     );
     expect(validateSafeInternalReturnTo(registerReturnTo)).toEqual({
       valid: true,
-      value: "/retos/travesia-cercedilla-test",
+      value: "/inscripciones/40000000-0000-4000-8000-000000000301/modalidad",
     });
+
+    const authRegisterHref = buildRetoRegisterHref("40000000-0000-4000-8000-000000000301", true);
+    expect(authRegisterHref).toBe("/inscripciones/40000000-0000-4000-8000-000000000301/modalidad");
 
     const favHref = buildRetoFavouriteAuthReturnHref("travesia-cercedilla-test");
     expect(favHref).toBe("/entrar?returnTo=%2Fretos%2Ftravesia-cercedilla-test%3Fintent%3Dfav");
@@ -469,7 +472,7 @@ describe("RetoDetail components", () => {
     const ctaLink = screen.getByRole("link", { name: "Iniciar inscripción" });
     expect(ctaLink).toHaveAttribute(
       "href",
-      "/entrar?returnTo=%2Fretos%2Ftravesia-cercedilla-test&intent=register",
+      "/entrar?returnTo=%2Finscripciones%2F40000000-0000-4000-8000-000000000301%2Fmodalidad",
     );
     expect(ctaLink.className).toContain("min-h-[48px]");
     expect(screen.getByText("Desde 27,50 EUR")).toBeInTheDocument();
@@ -477,6 +480,22 @@ describe("RetoDetail components", () => {
       "href",
       "/entrar?returnTo=%2Fretos%2Ftravesia-cercedilla-test%3Fintent%3Dfav",
     );
+
+    rerender(<RetoDetailCtaPanel detail={makeDetail()} isAuthenticated canManageFavourites />);
+    expect(screen.getByRole("link", { name: "Iniciar inscripción" })).toHaveAttribute(
+      "href",
+      "/inscripciones/40000000-0000-4000-8000-000000000301/modalidad",
+    );
+
+    rerender(
+      <RetoDetailCtaPanel detail={makeDetail()} isAuthenticated canManageFavourites={false} />,
+    );
+    expect(screen.queryByRole("link", { name: "Iniciar inscripción" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Inscripción no disponible" })).toBeDisabled();
+    expect(
+      screen.getByText("Inscripción no disponible para cuentas de administración"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     rerender(
       <RetoDetailCtaPanel

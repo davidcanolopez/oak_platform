@@ -15,6 +15,7 @@ import {
   formatEventDateMadrid,
   formatRegistrationBlockedCopy,
   getStartingActivePriceCents,
+  REGISTRATION_ADMIN_NOTICE_ES,
 } from "./catalog-format";
 import {
   buildSessionExpiredLoginHref,
@@ -166,19 +167,39 @@ export function RetoDetailCtaPanel({
       </div>
 
       {detail.canRegister ? (
-        <div className="flex flex-col gap-3">
-          <Link
-            href={buildRetoRegisterHref(detail.slug)}
-            className="inline-flex min-h-[48px] w-full min-w-[48px] items-center justify-center gap-2 rounded-[var(--oak-radius-md)] border-2 border-[var(--oak-border-control-strong)] bg-[var(--oak-action-primary-bg)] px-4 py-2.5 text-[15px] leading-[1.35] font-semibold text-[var(--oak-action-primary-fg)] no-underline transition-colors duration-[var(--oak-motion-fast)] hover:shadow-[var(--oak-elevation-sm)]"
-          >
-            <span>Iniciar inscripción</span>
-            <OakIcon name="action-chevron-right" size={16} />
-          </Link>
-          <p className="m-0 text-[14px] leading-[1.45] text-[var(--oak-text-primary)]">
-            Te pediremos iniciar sesión para continuar la inscripción de forma segura. El importe
-            total se verifica siempre en servidor en euros.
-          </p>
-        </div>
+        isAuthenticated && !canManageFavourites ? (
+          <div className="flex flex-col gap-3">
+            <InlineAlert
+              tone="info"
+              title="Inscripción no disponible para cuentas de administración"
+              description={REGISTRATION_ADMIN_NOTICE_ES}
+              liveMode="off"
+            />
+            <Button
+              variant="primary"
+              disabled
+              fullWidth
+              disabledReason="Reservado para deportistas y organizadores"
+            >
+              Inscripción no disponible
+            </Button>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            <Link
+              href={buildRetoRegisterHref(detail.id, isAuthenticated)}
+              className="inline-flex min-h-[48px] w-full min-w-[48px] items-center justify-center gap-2 rounded-[var(--oak-radius-md)] border-2 border-[var(--oak-border-control-strong)] bg-[var(--oak-action-primary-bg)] px-4 py-2.5 text-[15px] leading-[1.35] font-semibold text-[var(--oak-action-primary-fg)] no-underline transition-colors duration-[var(--oak-motion-fast)] hover:shadow-[var(--oak-elevation-sm)]"
+            >
+              <span>Iniciar inscripción</span>
+              <OakIcon name="action-chevron-right" size={16} />
+            </Link>
+            <p className="m-0 text-[14px] leading-[1.45] text-[var(--oak-text-primary)]">
+              {isAuthenticated
+                ? "El importe total y la disponibilidad se verifican siempre en servidor en euros durante los 4 pasos de la inscripción."
+                : "Te pediremos iniciar sesión para continuar la inscripción de forma segura. El importe total se verifica siempre en servidor en euros."}
+            </p>
+          </div>
+        )
       ) : (
         <div className="flex flex-col gap-3">
           <InlineAlert
