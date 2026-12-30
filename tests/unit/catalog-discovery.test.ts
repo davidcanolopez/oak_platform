@@ -36,6 +36,7 @@ import {
   getDistanceBucketBoundsMeters,
   getMadridDateUpperBoundUtc,
   getPublicEventDetail,
+  getPublicEventDetailById,
   isEventEligibleForPublicCatalog,
   isPriceTierActiveAt,
   isStrictUtcTimestamp,
@@ -214,6 +215,10 @@ function createFakeRepo(
       return { items, totalItems };
     },
     async getPublicEventDetailBySlug(input) {
+      calls.push(input);
+      return detail;
+    },
+    async getPublicEventDetailById(input) {
       calls.push(input);
       return detail;
     },
@@ -2645,5 +2650,84 @@ describe("P3-004: Idempotent favourites unit & route checks (UC-CAT-03..05)", ()
       expect(source).not.toContain(adminClientToken);
       expect(source).not.toContain("event_private_ops");
     }
+  });
+
+  it("supports getPublicEventDetailById with UUID validation, rate limiting, optional repo guard and SQL parity (AMB-P408-01)", async () => {
+    vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const repo = createFakeRepo([SAMPLE_EVENT], 1, SAMPLE_DETAIL);
+    const rateLimiter = createInMemoryRateLimiter();
+    const validId = SAMPLE_DETAIL.id.toUpperCase();
+
+    const detail = await getPublicEventDetailById(validId, {
+      actor: createAnonymousActorContext(),
+      catalogRepository: repo,
+      rateLimiter,
+      clientIp: "198.51.100.77",
+      correlationId: "b1000000-0000-4000-8000-000000000099",
+      nowUtc: FIXED_NOW,
+    });
+    expect(detail.id).toBe(SAMPLE_DETAIL.id);
+    expect(repo.calls[0]).toMatchObject({ eventId: SAMPLE_DETAIL.id });
+
+    await expect(
+      getPublicEventDetailById("not-a-uuid", {
+        actor: createAnonymousActorContext(),
+        catalogRepository: repo,
+        rateLimiter,
+        clientIp: "198.51.100.77",
+        correlationId: "b1000000-0000-4000-8000-000000000099",
+        nowUtc: FIXED_NOW,
+      }),
+    ).rejects.toMatchObject({ httpStatus: 404, code: "NOT_FOUND" });
+
+    const missingRepo = createFakeRepo([SAMPLE_EVENT], 1, null);
+    await expect(
+      getPublicEventDetailById(SAMPLE_DETAIL.id, {
+        actor: buildAuthenticatedActorContext({
+          userId: "20000000-0000-4000-8000-000000000001",
+          platformRole: "ATHLETE",
+          mfaVerified: false,
+          lastAuthAtUtc: FIXED_NOW.toISOString(),
+          activeOrganizations: [],
+        }),
+        catalogRepository: missingRepo,
+        rateLimiter,
+        clientIp: "198.51.100.77",
+        correlationId: "b1000000-0000-4000-8000-000000000099",
+        nowUtc: FIXED_NOW,
+        enforceRateLimit: false,
+      }),
+    ).rejects.toMatchObject({ httpStatus: 404, code: "NOT_FOUND" });
+
+    const repoWithoutOptionalMethod: CatalogRepository = {
+      listPublishedEvents: repo.listPublishedEvents,
+      getPublicEventDetailBySlug: repo.getPublicEventDetailBySlug,
+      listMyFavourites: repo.listMyFavourites,
+      addFavourite: repo.addFavourite,
+      removeFavourite: repo.removeFavourite,
+    };
+    await expect(
+      getPublicEventDetailById(SAMPLE_DETAIL.id, {
+        actor: createAnonymousActorContext(),
+        catalogRepository: repoWithoutOptionalMethod,
+        rateLimiter,
+        clientIp: "198.51.100.77",
+        correlationId: "b1000000-0000-4000-8000-000000000099",
+        nowUtc: FIXED_NOW,
+        enforceRateLimit: false,
+      }),
+    ).rejects.toThrow("getPublicEventDetailById");
+
+    const { executor, queries } = createFakeDbExecutor({ countRows: [], listRows: [] });
+    const pgRepo = createPgCatalogRepository(executor);
+    const notFoundFromDb = await pgRepo.getPublicEventDetailById?.({
+      actor: { role: "ANONYMOUS", userId: null },
+      eventId: SAMPLE_DETAIL.id,
+      referenceNowUtc: FIXED_NOW,
+    });
+    expect(notFoundFromDb).toBeNull();
+    const selectQuery = queries.find((q) => q.sql.includes("FROM public.events"));
+    expect(selectQuery?.sql).toContain("e.id = $1::uuid");
+    expect(selectQuery?.sql).toContain("o.status = 'ACTIVE'");
   });
 });

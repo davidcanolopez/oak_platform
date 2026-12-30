@@ -10,6 +10,7 @@ import {
   executeCatalogSearchRoute,
   executeListFavouritesRoute,
   executeRemoveFavouriteRoute,
+  getPublicEventDetailById,
   resetCatalogRateLimiterForTests,
 } from "@/modules/catalog";
 import {
@@ -1447,5 +1448,67 @@ describe("P3-004 Integration: PGlite FORCE RLS idempotent favourites (UC-CAT-03.
     );
     expect(malformed.status).toBe(422);
     expect(malformed.body).toMatchObject({ code: "VALIDATION_ERROR", httpStatus: 422 });
+  });
+
+  it("loads public event detail by UUID with identical eligibility/RLS rules to slug lookup (AMB-P408-01)", async () => {
+    vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const repo = createPgCatalogRepository(sharedExecutor!);
+    const rateLimiter = createInMemoryRateLimiter();
+    const anon = createAnonymousActorContext();
+
+    const published = await getPublicEventDetailById(SEED_IDS.event1PuentesViejas, {
+      actor: anon,
+      catalogRepository: repo,
+      rateLimiter,
+      clientIp: "198.51.100.88",
+      correlationId: EXTRA_IDS.correlationId,
+      nowUtc: REFERENCE_NOW,
+      enforceRateLimit: false,
+    });
+    expect(PublicEventDetailSchema.parse(published)).toMatchObject({
+      id: SEED_IDS.event1PuentesViejas,
+      status: "PUBLISHED",
+      canRegister: true,
+    });
+
+    for (const nonOpenId of [
+      SEED_IDS.event11Closed,
+      SEED_IDS.event5Cancelled,
+      SEED_IDS.event6Completed,
+    ]) {
+      const detail = await repo.getPublicEventDetailById!({
+        actor: { role: "ANONYMOUS", userId: null },
+        eventId: nonOpenId,
+        referenceNowUtc: REFERENCE_NOW,
+      });
+      expect(detail).not.toBeNull();
+      expect(detail!.canRegister).toBe(false);
+    }
+
+    const draftResult = await repo.getPublicEventDetailById!({
+      actor: { role: "ANONYMOUS", userId: null },
+      eventId: SEED_IDS.event4Draft,
+      referenceNowUtc: REFERENCE_NOW,
+    });
+    expect(draftResult).toBeNull();
+
+    const suspendedResult = await repo.getPublicEventDetailById!({
+      actor: { role: "ANONYMOUS", userId: null },
+      eventId: EXTRA_IDS.eventSuspendedOrg,
+      referenceNowUtc: REFERENCE_NOW,
+    });
+    expect(suspendedResult).toBeNull();
+
+    await expect(
+      getPublicEventDetailById("invalid-event-id", {
+        actor: anon,
+        catalogRepository: repo,
+        rateLimiter,
+        clientIp: "198.51.100.88",
+        correlationId: EXTRA_IDS.correlationId,
+        nowUtc: REFERENCE_NOW,
+        enforceRateLimit: false,
+      }),
+    ).rejects.toMatchObject({ httpStatus: 404, code: "NOT_FOUND" });
   });
 });
