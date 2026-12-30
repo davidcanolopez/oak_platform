@@ -706,6 +706,7 @@ describe("P2-006 Exhaustive RLS Isolation & Hardening Suite (17/17 business tabl
       "20261228000002",
       "20261229000001",
       "20261230000001",
+      "20261231000001",
     ]);
 
     const fnRes = await sharedExecutor.query<{ proname: string; prosecdef: boolean }>(
@@ -720,12 +721,15 @@ describe("P2-006 Exhaustive RLS Isolation & Hardening Suite (17/17 business tabl
           "oak_attach_payment_checkout_session",
           "oak_cancel_registration",
           "oak_change_draft_modality",
+          "oak_claim_pending_confirmation_outbox",
           "oak_confirm_free_registration",
           "oak_create_or_reuse_payment_attempt",
           "oak_fail_payment_and_release_checkout_hold",
           "oak_guard_organization_memberships_update",
           "oak_guard_registrations_update",
           "oak_is_privileged_system_scope",
+          "oak_mark_confirmation_outbox_failed",
+          "oak_mark_confirmation_outbox_sent",
           "oak_mark_late_settlement_refund_initiated",
           "oak_process_stripe_webhook_event",
           "oak_record_webhook_compensation_failure",
@@ -740,12 +744,15 @@ describe("P2-006 Exhaustive RLS Isolation & Hardening Suite (17/17 business tabl
       { proname: "oak_attach_payment_checkout_session", prosecdef: true },
       { proname: "oak_cancel_registration", prosecdef: true },
       { proname: "oak_change_draft_modality", prosecdef: true },
+      { proname: "oak_claim_pending_confirmation_outbox", prosecdef: true },
       { proname: "oak_confirm_free_registration", prosecdef: true },
       { proname: "oak_create_or_reuse_payment_attempt", prosecdef: true },
       { proname: "oak_fail_payment_and_release_checkout_hold", prosecdef: true },
       { proname: "oak_guard_organization_memberships_update", prosecdef: false },
       { proname: "oak_guard_registrations_update", prosecdef: false },
       { proname: "oak_is_privileged_system_scope", prosecdef: false },
+      { proname: "oak_mark_confirmation_outbox_failed", prosecdef: true },
+      { proname: "oak_mark_confirmation_outbox_sent", prosecdef: true },
       { proname: "oak_mark_late_settlement_refund_initiated", prosecdef: true },
       { proname: "oak_process_stripe_webhook_event", prosecdef: true },
       { proname: "oak_record_webhook_compensation_failure", prosecdef: true },
@@ -754,6 +761,102 @@ describe("P2-006 Exhaustive RLS Isolation & Hardening Suite (17/17 business tabl
       { proname: "oak_reserve_registration_slot", prosecdef: true },
       { proname: "oak_select_active_price_tier", prosecdef: true },
     ]);
+
+    // P4-010 confirmation outbox RPCs must be revoked from anon, authenticated and oak_app_runtime,
+    // reject non-SYSTEM_COMPENSATION scopes, and deny direct UPDATE/DELETE on communication_logs.
+    for (const ctx of [
+      { kind: "anonymous" as const },
+      { kind: "authenticated" as const, userId: IDS.athleteA },
+      { kind: "authenticated" as const, userId: IDS.owner1 },
+      { kind: "authenticated" as const, userId: IDS.adminMfa },
+    ]) {
+      await expect(
+        withRlsContext(
+          ctx,
+          async (tx) => tx.query("SELECT * FROM public.oak_claim_pending_confirmation_outbox()"),
+          sharedExecutor,
+        ),
+      ).rejects.toThrow(/permission denied|OAK_FORBIDDEN/i);
+
+      await expect(
+        withRlsContext(
+          ctx,
+          async (tx) =>
+            tx.query(
+              "SELECT * FROM public.oak_mark_confirmation_outbox_sent($1::uuid, 'msg_rls_01')",
+              [IDS.commAOrg1],
+            ),
+          sharedExecutor,
+        ),
+      ).rejects.toThrow(/permission denied|OAK_FORBIDDEN/i);
+
+      await expect(
+        withRlsContext(
+          ctx,
+          async (tx) =>
+            tx.query(
+              "SELECT * FROM public.oak_mark_confirmation_outbox_failed($1::uuid, 'ERR_TEST', false, 60, 5)",
+              [IDS.commAOrg1],
+            ),
+          sharedExecutor,
+        ),
+      ).rejects.toThrow(/permission denied|OAK_FORBIDDEN/i);
+
+      await expect(
+        withRlsContext(
+          ctx,
+          async (tx) =>
+            tx.query("UPDATE public.communication_logs SET status = 'FAILED' WHERE id = $1::uuid", [
+              IDS.commAOrg1,
+            ]),
+          sharedExecutor,
+        ),
+      ).rejects.toThrow(/permission denied/i);
+
+      await expect(
+        withRlsContext(
+          ctx,
+          async (tx) =>
+            tx.query("DELETE FROM public.communication_logs WHERE id = $1::uuid", [IDS.commAOrg1]),
+          sharedExecutor,
+        ),
+      ).rejects.toThrow(/permission denied/i);
+    }
+
+    for (const sql of [
+      "SELECT * FROM public.oak_claim_pending_confirmation_outbox()",
+      `SELECT * FROM public.oak_mark_confirmation_outbox_sent('${IDS.commAOrg1}'::uuid, 'msg_rls_02')`,
+      `SELECT * FROM public.oak_mark_confirmation_outbox_failed('${IDS.commAOrg1}'::uuid, 'ERR_TEST', false, 60, 5)`,
+      `UPDATE public.communication_logs SET status = 'FAILED' WHERE id = '${IDS.commAOrg1}'::uuid`,
+      `DELETE FROM public.communication_logs WHERE id = '${IDS.commAOrg1}'::uuid`,
+    ]) {
+      await expect(
+        sharedExecutor.transaction(async (tx) => {
+          await tx.query("SET LOCAL ROLE oak_app_runtime");
+          await tx.query(sql);
+        }),
+      ).rejects.toThrow(/permission denied|OAK_FORBIDDEN/i);
+    }
+
+    for (const wrongScope of ["SYSTEM_WEBHOOK", "MIGRATION_OR_SEED", "ADMIN_SUPPORT"] as const) {
+      for (const sql of [
+        "SELECT * FROM public.oak_claim_pending_confirmation_outbox()",
+        `SELECT * FROM public.oak_mark_confirmation_outbox_sent('${IDS.commAOrg1}'::uuid, 'msg_scope_01')`,
+        `SELECT * FROM public.oak_mark_confirmation_outbox_failed('${IDS.commAOrg1}'::uuid, 'ERR_SCOPE', false, 60, 5)`,
+      ]) {
+        await expect(
+          withSystemBypassTx(
+            {
+              scope: wrongScope,
+              correlationId: IDS.correlationId,
+              reason: `Negative test wrong scope ${wrongScope} on confirmation outbox RPC`,
+            },
+            async (tx) => tx.query(sql),
+            sharedExecutor,
+          ),
+        ).rejects.toThrow(/OAK_FORBIDDEN/i);
+      }
+    }
 
     // P4-006 payment webhook RPCs must be revoked from anon, authenticated and oak_app_runtime
     const webhookRpcPolicies = await sharedExecutor.query<{ count: string }>(
