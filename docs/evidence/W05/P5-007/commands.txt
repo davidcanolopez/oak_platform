@@ -1,0 +1,44 @@
+# Comandos ejecutados y resultados verificados — P5-007 (base master @ 6c6ddd2b90fba2db4ddb3ff58178563c95934222)
+
+1. git checkout -b feat/p5-007-event-participants
+   EXIT=0
+
+2. corepack pnpm install --frozen-lockfile --force
+   EXIT=0 (Packages: +1189, lockfile up to date)
+
+3. corepack pnpm run format:check
+   EXIT=0 (All matched files use Prettier code style!)
+
+4. corepack pnpm run lint
+   EXIT=0 (files=327, errors=0, warnings=0)
+
+5. corepack pnpm run typecheck
+   EXIT=0 (tsc --noEmit, zero errors)
+
+6. corepack pnpm run test:contract
+   EXIT=0 (PASS 11/11 -> reports/contract/fail-closed.json)
+
+7. corepack pnpm run security:sca
+   EXIT=0 (PASS high=0, critical=0, moderate=6, low=1 -> reports/security/sca-audit.json)
+
+8. corepack pnpm run security:sast
+   EXIT=0 (PASS 6/6; ESLint files=327 errors=0 warnings=0; tsc --noEmit exit=0; 0 bypass violations -> reports/security/sast-fail-closed.json)
+
+9. corepack pnpm run security:secrets
+   EXIT=0 (PASS files=747, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH -> reports/security/secret-scan.json)
+
+10. corepack pnpm run test:coverage
+    EXIT=0 (42/42 files, 373/373 tests)
+    Global: lines=98.73% (8962/9077), statements=98.71% (9110/9229), functions=99.03% (1636/1652), branches=95.57% (6990/7314)
+    Diff src/: L=79/79 (100.00%), B=33/36 (91.67%)
+
+11. corepack pnpm exec vitest run --project integration --no-file-parallelism --reporter=default
+    EXIT=0 (19/19 files, 89/89 tests; includes tests/integration/organizer-participants.test.ts 4/4)
+
+12. corepack pnpm run build
+    EXIT=0 (Next.js 16.4.6 Turbopack; active dynamic route: ƒ /api/v1/pro/events/[eventId]/participants)
+
+Notas de transparencia (ejecuciones previas durante desarrollo):
+- Primera corrida de tests unitarios (antes de ajustar mock DbExecutor y nombres de cabecera x-oak-correlation-id + env stub en Route Handler): 3/7 fallidos -> corregidos y re-ejecutados en verde (7/7).
+- Primera corrida de integración (antes de ajustar aserción sobre evento cancelado con 1 fila REFUNDED seeded en oak-seed.v1.json y x-oak-correlation-id): 2/4 fallidos -> corregidos y re-ejecutados en verde (4/4 dentro de la suite 19/19, 89/89).
+- Primera corrida de typecheck (antes de añadir query/rowCount al mock DbExecutor de tests/unit/organizer-participants.test.ts): exit 2 -> corregido y re-ejecutado en verde (exit 0).
