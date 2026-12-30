@@ -31,6 +31,7 @@ import {
   unpublishEvent,
   updateEventDraftOrEditableFields,
 } from "./application/organizer-events-service";
+import { listEventParticipants } from "./application/organizer-participants-service";
 import {
   OrganizerOpsDomainError,
   organizerOpsMalformedRequestError,
@@ -47,6 +48,10 @@ import {
   type OrganizerEventLifecycleRepository,
   type OrganizerEventsRepository,
 } from "./infrastructure/organizer-events-repository";
+import {
+  createPgOrganizerParticipantsRepository,
+  type OrganizerParticipantsRepository,
+} from "./infrastructure/organizer-participants-repository";
 
 export {
   assertPatchPayloadDoesNotMutateStatus,
@@ -160,6 +165,29 @@ export {
   type OrganizerEventsRepository,
   type UpdateEventEditableFieldsRepoInput,
 } from "./infrastructure/organizer-events-repository";
+export {
+  buildOrganizerParticipantsListResponse,
+  EventParticipantsQuerySchema,
+  OrganizerParticipantRowDtoSchema,
+  OrganizerParticipantsListResponseSchema,
+  PARTICIPANT_ROSTER_STATUSES,
+  ParticipantEventIdParamSchema,
+  ParticipantRosterStatusSchema,
+  type EventParticipantsQuery,
+  type OrganizerParticipantRowDto,
+  type OrganizerParticipantRowInput,
+  type OrganizerParticipantsListResponse,
+  type ParticipantRosterStatus,
+} from "./domain/organizer-participants";
+export {
+  listEventParticipants,
+  type OrganizerParticipantsDependencies,
+} from "./application/organizer-participants-service";
+export {
+  createPgOrganizerParticipantsRepository,
+  type ListEventParticipantsRepoInput,
+  type OrganizerParticipantsRepository,
+} from "./infrastructure/organizer-participants-repository";
 
 const MAX_EVENT_BODY_BYTES = 65_536;
 
@@ -169,6 +197,7 @@ export interface OrganizerOpsRuntimeOverrides {
   readonly organizationRepository?: OrganizationRepository;
   readonly organizerEventsRepository?: OrganizerEventsRepository;
   readonly organizerEventLifecycleRepository?: OrganizerEventLifecycleRepository;
+  readonly organizerParticipantsRepository?: OrganizerParticipantsRepository;
   readonly rateLimiter?: AuthRateLimiter;
   readonly appUrl?: string;
   readonly appEnv?: string;
@@ -712,6 +741,47 @@ export async function executeCancelEventRoute(
       rateLimiter,
       correlationId,
       nowUtc,
+      enforceRateLimit: false,
+    });
+
+    return {
+      status: 200,
+      body: responseBody,
+      headers: baseHeaders,
+    };
+  } catch (error) {
+    return buildErrorResult(error, correlationId, baseHeaders);
+  }
+}
+
+export async function executeListEventParticipantsRoute(
+  request: Request,
+  eventId: string,
+  overrides?: OrganizerOpsRuntimeOverrides,
+): Promise<OrganizerOpsRouteResult> {
+  const correlationId = resolveCorrelationId(request.headers);
+  const baseHeaders = buildBaseHeaders(correlationId);
+
+  try {
+    const actor = await resolveProActor(request, overrides);
+    const rateLimiter = overrides?.rateLimiter ?? getDefaultOrganizerEventsRateLimiter();
+    assertOrganizerEventsReadRateLimit(rateLimiter, actor.userId);
+
+    const rawQuery = extractListQueryObject(request.url);
+    const organizationRepository =
+      overrides?.organizationRepository ?? createPgOrganizationRepository();
+    const organizerEventsRepository =
+      overrides?.organizerEventsRepository ?? createPgOrganizerEventsRepository();
+    const organizerParticipantsRepository =
+      overrides?.organizerParticipantsRepository ?? createPgOrganizerParticipantsRepository();
+
+    const responseBody = await listEventParticipants(eventId, rawQuery, {
+      actor,
+      organizationRepository,
+      organizerEventsRepository,
+      organizerParticipantsRepository,
+      rateLimiter,
+      correlationId,
       enforceRateLimit: false,
     });
 
