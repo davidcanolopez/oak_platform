@@ -103,6 +103,44 @@ export function checkoutProviderUnavailableError(): PaymentDomainError {
   });
 }
 
+export function webhookConfigUnavailableError(): PaymentDomainError {
+  return new PaymentDomainError({
+    code: "WEBHOOK_CONFIG_UNAVAILABLE",
+    httpStatus: 500,
+    messageKey: "oak.errors.payments.webhookConfigUnavailable",
+    userMessageEs: "No es posible procesar la notificación de pago en este momento.",
+  });
+}
+
+export function webhookSignatureInvalidError(): PaymentDomainError {
+  return new PaymentDomainError({
+    code: "WEBHOOK_SIGNATURE_INVALID",
+    httpStatus: 401,
+    messageKey: "oak.errors.payments.webhookSignatureInvalid",
+    userMessageEs: "La firma del webhook no es válida o ha expirado.",
+  });
+}
+
+export function webhookUnprocessableError(
+  userMessageEs: string = "No se ha podido reconciliar el evento de pago recibido.",
+): PaymentDomainError {
+  return new PaymentDomainError({
+    code: "UNPROCESSABLE_ENTITY",
+    httpStatus: 422,
+    messageKey: "oak.errors.payments.webhookUnprocessable",
+    userMessageEs,
+  });
+}
+
+export function checkoutOutcomeNotFoundError(): PaymentDomainError {
+  return new PaymentDomainError({
+    code: "NOT_FOUND",
+    httpStatus: 404,
+    messageKey: "oak.errors.http.notFound",
+    userMessageEs: "No se ha encontrado la inscripción solicitada.",
+  });
+}
+
 export function mapPaymentRpcError(
   error: unknown,
 ): PaymentDomainError | RegistrationDomainError | null {

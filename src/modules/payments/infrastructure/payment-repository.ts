@@ -1,5 +1,7 @@
 import { assertAuditMetadataSafe, scrubAuditMetadata } from "@/modules/audit-observability";
+import type { RegistrationStatus } from "@/modules/registration/domain/registration";
 import { withRlsContext, type DbExecutor, type DbTransaction } from "@/shared/infrastructure/db";
+import type { PaymentStatus } from "../domain/checkout-outcome";
 import { mapPaymentRpcError } from "../domain/payment-errors";
 import { PAYMENT_MODE_TEST, PAYMENT_PROVIDER_STRIPE_TEST } from "../domain/payments";
 
@@ -69,6 +71,31 @@ export interface FailPaymentAndReleaseHoldResult {
   readonly updatedAtUtc: string;
 }
 
+export interface GetCheckoutOutcomeInput {
+  readonly actorUserId: string;
+  readonly registrationId: string;
+}
+
+export interface CheckoutOutcomeRecord {
+  readonly registrationId: string;
+  readonly registrationCode: string;
+  readonly registrationStatus: RegistrationStatus;
+  readonly paymentStatus: PaymentStatus | null;
+  readonly communicationStatus: string | null;
+  readonly unitAmountCents: number;
+  readonly feeCents: number;
+  readonly totalCents: number;
+  readonly currency: "EUR";
+  readonly reservedUntilUtc: string | null;
+  readonly eventStatus: string | null;
+  readonly registrationClosesAtUtc: string | null;
+  readonly orgStatus: string | null;
+}
+
+export interface CheckoutOutcomeRepository {
+  getCheckoutOutcome(input: GetCheckoutOutcomeInput): Promise<CheckoutOutcomeRecord | null>;
+}
+
 export interface PaymentRepository {
   createOrReusePaymentAttempt(
     input: CreateOrReusePaymentAttemptInput,
@@ -78,6 +105,8 @@ export interface PaymentRepository {
     input: FailPaymentAndReleaseHoldInput,
   ): Promise<FailPaymentAndReleaseHoldResult>;
 }
+
+export type PaymentAndOutcomeRepository = PaymentRepository & CheckoutOutcomeRepository;
 
 function toUtcIsoString(value: Date | string): string {
   const date = value instanceof Date ? value : new Date(value);
@@ -141,7 +170,7 @@ async function insertPaymentAuditLog(
   );
 }
 
-export function createPgPaymentRepository(executor?: DbExecutor): PaymentRepository {
+export function createPgPaymentRepository(executor?: DbExecutor): PaymentAndOutcomeRepository {
   return {
     async createOrReusePaymentAttempt(
       input: CreateOrReusePaymentAttemptInput,
@@ -302,6 +331,92 @@ export function createPgPaymentRepository(executor?: DbExecutor): PaymentReposit
         }
         throw error;
       }
+    },
+
+    async getCheckoutOutcome(
+      input: GetCheckoutOutcomeInput,
+    ): Promise<CheckoutOutcomeRecord | null> {
+      return withRlsContext(
+        { kind: "authenticated", userId: input.actorUserId },
+        async (tx) => {
+          const result = await tx.query<Record<string, unknown>>(
+            `SELECT
+               r.id AS registration_id,
+               r.registration_code,
+               r.status AS registration_status,
+               r.unit_amount_cents,
+               r.fee_cents,
+               r.total_cents,
+               r.currency,
+               r.reserved_until_utc,
+               e.status AS event_status,
+               e.registration_closes_at_utc,
+               o.status AS org_status,
+               (
+                 SELECT p.status
+                   FROM public.payments AS p
+                  WHERE p.registration_id = r.id
+                  ORDER BY p.created_at_utc DESC, p.id DESC
+                  LIMIT 1
+               ) AS payment_status,
+               (
+                 SELECT c.status
+                   FROM public.communication_logs AS c
+                  WHERE c.registration_id = r.id
+                    AND c.recipient_user_id = $2::uuid
+                    AND c.communication_type = 'REGISTRATION_CONFIRMATION'
+                  ORDER BY c.created_at_utc DESC, c.id DESC
+                  LIMIT 1
+               ) AS communication_status
+             FROM public.registrations AS r
+             LEFT JOIN public.events AS e
+               ON e.id = r.event_id
+             LEFT JOIN public.organizations AS o
+               ON o.id = e.organization_id
+             WHERE r.id = $1::uuid
+               AND r.user_id = $2::uuid`,
+            [input.registrationId, input.actorUserId],
+          );
+
+          const row = result.rows[0];
+          if (!row) {
+            return null;
+          }
+
+          return {
+            registrationId: String(row.registration_id).toLowerCase(),
+            registrationCode: String(row.registration_code),
+            registrationStatus: String(row.registration_status) as RegistrationStatus,
+            paymentStatus:
+              row.payment_status === null || row.payment_status === undefined
+                ? null
+                : (String(row.payment_status) as PaymentStatus),
+            communicationStatus:
+              row.communication_status === null || row.communication_status === undefined
+                ? null
+                : String(row.communication_status),
+            unitAmountCents: Number(row.unit_amount_cents),
+            feeCents: Number(row.fee_cents),
+            totalCents: Number(row.total_cents),
+            currency: "EUR",
+            reservedUntilUtc: toNullableUtcIsoString(
+              row.reserved_until_utc as Date | string | null,
+            ),
+            eventStatus:
+              row.event_status === null || row.event_status === undefined
+                ? null
+                : String(row.event_status),
+            registrationClosesAtUtc: toNullableUtcIsoString(
+              row.registration_closes_at_utc as Date | string | null,
+            ),
+            orgStatus:
+              row.org_status === null || row.org_status === undefined
+                ? null
+                : String(row.org_status),
+          };
+        },
+        executor,
+      );
     },
   };
 }

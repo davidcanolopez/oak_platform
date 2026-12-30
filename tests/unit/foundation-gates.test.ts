@@ -22,6 +22,16 @@ describe("P2-010 Foundation gate runners (fail-closed checks)", () => {
     expect(
       isBypassFileAllowed("src/modules/organization/infrastructure/organization-repository.ts"),
     ).toBe(true);
+    expect(
+      isBypassFileAllowed("src/modules/payments/infrastructure/payment-webhook-repository.ts"),
+    ).toBe(true);
+    expect(isBypassFileAllowed("src/app/api/webhooks/stripe/route.ts")).toBe(false);
+    expect(isBypassFileAllowed("src/modules/payments/application/process-stripe-webhook.ts")).toBe(
+      false,
+    );
+    expect(isBypassFileAllowed("src/modules/payments/infrastructure/payment-repository.ts")).toBe(
+      false,
+    );
     expect(isBypassFileAllowed("scripts/db/seed.ts")).toBe(true);
     expect(isBypassFileAllowed("tests/integration/rls-isolation.test.ts")).toBe(true);
     expect(isBypassFileAllowed("src/app/api/v1/auth/login/route.ts")).toBe(false);
