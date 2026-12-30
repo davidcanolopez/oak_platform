@@ -238,18 +238,18 @@ afterEach(() => {
 });
 
 describe("Wizard pages, shell logout and SSR edge branches", () => {
-  it("covers all 4 page.tsx branches (admin, forbidden, not_found, error, ready) and SSR edge states", async () => {
-    const pages = [
-      { name: "modalidad", fn: ModalidadPage },
-      { name: "datos", fn: DatosPage },
-      { name: "revision", fn: RevisionPage },
-      { name: "pago", fn: PagoPage },
-    ] as const;
+  const wizardPages = [
+    { name: "modalidad", fn: ModalidadPage },
+    { name: "datos", fn: DatosPage },
+    { name: "revision", fn: RevisionPage },
+    { name: "pago", fn: PagoPage },
+  ] as const;
 
-    for (const entry of pages) {
+  it.each(wizardPages)(
+    "covers $name page.tsx admin, forbidden, not_found and error branches",
+    async ({ fn }) => {
       resolveActorMock.mockResolvedValueOnce(ADMIN_ACTOR);
-      const adminView = await entry.fn({ params: Promise.resolve({ eventId: EVENT_ID }) });
-      render(adminView);
+      render(await fn({ params: Promise.resolve({ eventId: EVENT_ID }) }));
       expect(screen.getByText("Acceso restringido")).toBeInTheDocument();
       cleanup();
 
@@ -263,11 +263,12 @@ describe("Wizard pages, shell logout and SSR edge branches", () => {
           userMessageEs: "Denegado",
         }),
       );
-      const forbView = await entry.fn({
-        params: Promise.resolve({ eventId: EVENT_ID }),
-        searchParams: Promise.resolve({ draftId: DRAFT_ID }),
-      });
-      render(forbView);
+      render(
+        await fn({
+          params: Promise.resolve({ eventId: EVENT_ID }),
+          searchParams: Promise.resolve({ draftId: DRAFT_ID }),
+        }),
+      );
       expect(screen.getByText(/No tienes permisos/)).toBeInTheDocument();
       cleanup();
 
@@ -280,19 +281,18 @@ describe("Wizard pages, shell logout and SSR edge branches", () => {
           userMessageEs: "No",
         }),
       );
-      await expect(entry.fn({ params: Promise.resolve({ eventId: EVENT_ID }) })).rejects.toThrow(
+      await expect(fn({ params: Promise.resolve({ eventId: EVENT_ID }) })).rejects.toThrow(
         "NEXT_NOT_FOUND",
       );
 
       resolveActorMock.mockResolvedValueOnce(ATHLETE_ACTOR);
       getPublicEventDetailByIdMock.mockRejectedValueOnce(new Error("down"));
-      const errView = await entry.fn({ params: Promise.resolve({ eventId: EVENT_ID }) });
-      render(errView);
+      render(await fn({ params: Promise.resolve({ eventId: EVENT_ID }) }));
       expect(screen.getByText("No hemos podido cargar tu inscripción")).toBeInTheDocument();
-      cleanup();
-    }
+    },
+  );
 
-    // Ready renders for revision and pago (including checkout=cancelled array)
+  it("renders ready RevisionPage and PagoPage (including checkout=cancelled array)", async () => {
     resolveActorMock.mockResolvedValueOnce(ATHLETE_ACTOR);
     getPublicEventDetailByIdMock.mockResolvedValueOnce(makePublicDetail());
     getRegistrationDetailMock.mockResolvedValueOnce(
@@ -333,9 +333,9 @@ describe("Wizard pages, shell logout and SSR edge branches", () => {
       }),
     );
     expect(screen.getByText("Pago cancelado")).toBeInTheDocument();
-    cleanup();
+  });
 
-    // SSR edge cases
+  it("covers SSR edge states (anonymous login, array draftId, 404/error, CANCELLED, stage skip, profile prefill)", async () => {
     resolveActorMock.mockResolvedValueOnce(createAnonymousActorContext());
     expect(
       await resolveWizardSsrContext({
@@ -450,39 +450,55 @@ describe("Wizard pages, shell logout and SSR edge branches", () => {
 
   it("handles RegistrationWizardShell logout offline, 500, catch, dismiss and 200 redirect", async () => {
     const fetchMock = vi.mocked(fetch);
-    const user = userEvent.setup();
     render(
       <RegistrationWizardShell currentPath="/explorar" heading="Paso">
         <p>Contenido</p>
       </RegistrationWizardShell>,
     );
 
+    const logoutBtn = screen.getByRole("button", { name: "Cerrar sesión" });
     setOnline(false);
-    await user.click(screen.getByRole("button", { name: "Cerrar sesión" }));
+    fireEvent.click(logoutBtn);
     expect(await screen.findByText("Sin conexión para cerrar sesión")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Cerrar aviso" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
 
     setOnline(true);
     fetchMock.mockResolvedValueOnce(makeJsonRes(500, { code: "INTERNAL_ERROR" }));
-    await user.click(screen.getByRole("button", { name: "Cerrar sesión" }));
+    fireEvent.click(logoutBtn);
     expect(await screen.findByText("No hemos podido cerrar tu sesión")).toBeInTheDocument();
 
     fetchMock.mockRejectedValueOnce(new Error("network"));
-    await user.click(screen.getByRole("button", { name: "Cerrar sesión" }));
+    fireEvent.click(logoutBtn);
     expect(await screen.findByText("Sin conexión con el servidor")).toBeInTheDocument();
 
     fetchMock.mockResolvedValueOnce(makeJsonRes(200, {}));
-    await user.click(screen.getByRole("button", { name: "Cerrar sesión" }));
+    fireEvent.click(logoutBtn);
     await waitFor(() => {
       expect(routerPushMock).toHaveBeenCalledWith("/");
     });
   });
 });
 
+function fillValidParticipantFields(): void {
+  fireEvent.change(screen.getByLabelText(/Nombre completo/), {
+    target: { value: "Elena Prueba" },
+  });
+  fireEvent.change(screen.getByLabelText(/Correo electrónico/), {
+    target: { value: "elena@oak-demo.invalid" },
+  });
+  fireEvent.change(screen.getByLabelText(/Fecha de nacimiento/), {
+    target: { value: "1990-01-01" },
+  });
+  fireEvent.change(screen.getByLabelText(/Teléfono/), { target: { value: "600000111" } });
+  fireEvent.change(screen.getByLabelText(/Contacto de emergencia/), {
+    target: { value: "Carlos 600000222" },
+  });
+  fireEvent.change(screen.getByLabelText(/Club o equipo/), { target: { value: "Club OAK" } });
+}
+
 describe("Step components remaining error, offline and edge branches", () => {
   it("covers ModalityStep offline, malformed payload, catch, dismiss, closed event and same-modality continue", async () => {
     const fetchMock = vi.mocked(fetch);
-    const user = userEvent.setup();
     render(
       <RegistrationModalityStep
         event={makeEventSummary()}
@@ -490,19 +506,20 @@ describe("Step components remaining error, offline and edge branches", () => {
       />,
     );
     expect(screen.getByText("Inscripción anterior cancelada")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Cerrar aviso" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
 
+    const continueBtn = screen.getByRole("button", { name: "Continuar a datos" });
     setOnline(false);
-    await user.click(screen.getByRole("button", { name: "Continuar a datos" }));
+    fireEvent.click(continueBtn);
     expect(await screen.findByText("Sin conexión a internet")).toBeInTheDocument();
 
     setOnline(true);
     fetchMock.mockResolvedValueOnce(makeJsonRes(200, { bad: true }));
-    await user.click(screen.getByRole("button", { name: "Continuar a datos" }));
+    fireEvent.click(continueBtn);
     expect(await screen.findByText("No hemos podido confirmar el borrador")).toBeInTheDocument();
 
     fetchMock.mockRejectedValueOnce(new Error("offline"));
-    await user.click(screen.getByRole("button", { name: "Continuar a datos" }));
+    fireEvent.click(continueBtn);
     expect(await screen.findByText("Sin conexión con el servidor")).toBeInTheDocument();
 
     cleanup();
@@ -512,7 +529,7 @@ describe("Step components remaining error, offline and edge branches", () => {
         initialDraft={makeDraftClient({ status: "DRAFT" })}
       />,
     );
-    await user.click(screen.getByRole("button", { name: "Continuar a datos" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continuar a datos" }));
     expect(routerPushMock).toHaveBeenCalledWith(
       `/inscripciones/${EVENT_ID}/datos?draftId=${DRAFT_ID}`,
     );
@@ -527,9 +544,7 @@ describe("Step components remaining error, offline and edge branches", () => {
     expect(screen.getByText("Inscripciones no disponibles")).toBeInTheDocument();
   });
 
-  it("covers ParticipantStep field error clearing, offline, 410, malformed, catch and server field mapping", async () => {
-    const fetchMock = vi.mocked(fetch);
-    const user = userEvent.setup();
+  it("covers ParticipantStep empty-profile notice, dismiss and client error clearing on change", () => {
     render(
       <RegistrationParticipantStep
         event={makeEventSummary()}
@@ -538,27 +553,28 @@ describe("Step components remaining error, offline and edge branches", () => {
       />,
     );
     expect(screen.getByText("Completa los datos del participante")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Cerrar aviso" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
 
-    // Trigger client errors across all fields then clear each on change
-    await user.click(screen.getByRole("button", { name: "Continuar a revisión" }));
-    fireEvent.change(screen.getByLabelText(/Nombre completo/), {
-      target: { value: "Elena Prueba" },
-    });
-    fireEvent.change(screen.getByLabelText(/Correo electrónico/), {
-      target: { value: "elena@oak-demo.invalid" },
-    });
-    fireEvent.change(screen.getByLabelText(/Fecha de nacimiento/), {
-      target: { value: "1990-01-01" },
-    });
-    fireEvent.change(screen.getByLabelText(/Teléfono/), { target: { value: "600000111" } });
-    fireEvent.change(screen.getByLabelText(/Contacto de emergencia/), {
-      target: { value: "Carlos 600000222" },
-    });
-    fireEvent.change(screen.getByLabelText(/Club o equipo/), { target: { value: "Club OAK" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continuar a revisión" }));
+    expect(screen.getByLabelText(/Nombre completo/)).toHaveAttribute("aria-invalid", "true");
+    fillValidParticipantFields();
+    expect(screen.getByLabelText(/Nombre completo/)).not.toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("covers ParticipantStep offline, 422 server field mapping and clearing", async () => {
+    const fetchMock = vi.mocked(fetch);
+    render(
+      <RegistrationParticipantStep
+        event={makeEventSummary()}
+        initialDraft={makeDraftClient()}
+        profilePrefill={null}
+      />,
+    );
+    fillValidParticipantFields();
+    const submitBtn = screen.getByRole("button", { name: "Continuar a revisión" });
 
     setOnline(false);
-    await user.click(screen.getByRole("button", { name: "Continuar a revisión" }));
+    fireEvent.click(submitBtn);
     expect(await screen.findByText("Sin conexión a internet")).toBeInTheDocument();
 
     setOnline(true);
@@ -575,9 +591,8 @@ describe("Step components remaining error, offline and edge branches", () => {
         ],
       }),
     );
-    await user.click(screen.getByRole("button", { name: "Continuar a revisión" }));
+    fireEvent.click(submitBtn);
     expect(await screen.findByText("e1")).toBeInTheDocument();
-    // Clear each server error on change
     fireEvent.change(screen.getByLabelText(/Nombre completo/), { target: { value: "Elena P" } });
     fireEvent.change(screen.getByLabelText(/Correo electrónico/), {
       target: { value: "e@oak-demo.invalid" },
@@ -590,9 +605,23 @@ describe("Step components remaining error, offline and edge branches", () => {
       target: { value: "Carlos 600000223" },
     });
     fireEvent.change(screen.getByLabelText(/Club o equipo/), { target: { value: "Club 2" } });
+    expect(screen.queryByText("e1")).not.toBeInTheDocument();
+  });
+
+  it("covers ParticipantStep 401, malformed payload, network catch and 410 expired draft", async () => {
+    const fetchMock = vi.mocked(fetch);
+    render(
+      <RegistrationParticipantStep
+        event={makeEventSummary()}
+        initialDraft={makeDraftClient()}
+        profilePrefill={null}
+      />,
+    );
+    fillValidParticipantFields();
+    const submitBtn = screen.getByRole("button", { name: "Continuar a revisión" });
 
     fetchMock.mockResolvedValueOnce(makeJsonRes(401, { code: "UNAUTHORIZED" }));
-    await user.click(screen.getByRole("button", { name: "Continuar a revisión" }));
+    fireEvent.click(submitBtn);
     await waitFor(() => {
       expect(routerPushMock).toHaveBeenCalledWith(
         expect.stringContaining("motivo=sesion-expirada"),
@@ -600,22 +629,21 @@ describe("Step components remaining error, offline and edge branches", () => {
     });
 
     fetchMock.mockResolvedValueOnce(makeJsonRes(200, { invalid: true }));
-    await user.click(screen.getByRole("button", { name: "Continuar a revisión" }));
+    fireEvent.click(submitBtn);
     expect(
       await screen.findByText("No hemos podido confirmar los datos guardados"),
     ).toBeInTheDocument();
 
     fetchMock.mockRejectedValueOnce(new Error("net"));
-    await user.click(screen.getByRole("button", { name: "Continuar a revisión" }));
+    fireEvent.click(submitBtn);
     expect(await screen.findByText("Sin conexión con el servidor")).toBeInTheDocument();
 
     fetchMock.mockResolvedValueOnce(makeJsonRes(410, { code: "REGISTRATION_DRAFT_EXPIRED" }));
-    await user.click(screen.getByRole("button", { name: "Continuar a revisión" }));
+    fireEvent.click(submitBtn);
     expect(await screen.findByText("Tu borrador ha caducado")).toBeInTheDocument();
   });
 
-  it("covers ReviewStep DialogSheet footer close, blocked submit and refresh price errors", async () => {
-    const fetchMock = vi.mocked(fetch);
+  it("covers ReviewStep DialogSheet footer close and blocked submit when price changed", async () => {
     const user = userEvent.setup();
     render(
       <RegistrationReviewStep
@@ -645,10 +673,20 @@ describe("Step components remaining error, offline and edge branches", () => {
     expect(reviewForm).not.toBeNull();
     fireEvent.submit(reviewForm!);
     expect(await screen.findByText("Actualiza primero la tarifa vigente")).toBeInTheDocument();
+  });
 
+  it("covers ReviewStep refresh price offline, 401, 500, malformed, catch and 410", async () => {
+    const fetchMock = vi.mocked(fetch);
+    render(
+      <RegistrationReviewStep
+        event={makeEventSummary()}
+        initialDraft={makeDraftClient({ completedStage: 2, priceChangedSinceDraft: true })}
+      />,
+    );
     const refreshBtn = screen.getByRole("button", {
       name: "Actualizar importe con tarifa vigente",
     });
+
     setOnline(false);
     fireEvent.click(refreshBtn);
     expect(await screen.findByText("Sin conexión a internet")).toBeInTheDocument();
@@ -677,9 +715,8 @@ describe("Step components remaining error, offline and edge branches", () => {
     expect(await screen.findByText("Tu borrador ha caducado")).toBeInTheDocument();
   });
 
-  it("covers ReviewStep submit errors, offline, communications=true and PRICE_TIER_CHANGED", async () => {
+  it("covers ReviewStep submit offline, 401, 500, malformed, catch, communications=true and PRICE_TIER_CHANGED", async () => {
     const fetchMock = vi.mocked(fetch);
-    const user = userEvent.setup();
     render(
       <RegistrationReviewStep
         event={makeEventSummary()}
@@ -688,8 +725,8 @@ describe("Step components remaining error, offline and edge branches", () => {
     );
 
     const checkboxes = screen.getAllByRole("checkbox");
-    await user.click(checkboxes[0]!);
-    await user.click(checkboxes[1]!);
+    fireEvent.click(checkboxes[0]!);
+    fireEvent.click(checkboxes[1]!);
     const submitBtn = screen.getByRole("button", { name: "Continuar al pago" });
 
     setOnline(false);
@@ -717,9 +754,11 @@ describe("Step components remaining error, offline and edge branches", () => {
     expect(
       (await screen.findAllByText("La tarifa vigente ha cambiado")).length,
     ).toBeGreaterThanOrEqual(1);
-    await user.click(screen.getByRole("button", { name: "Cerrar aviso" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
+  });
 
-    cleanup();
+  it("covers ReviewStep submit 410 REGISTRATION_DRAFT_EXPIRED", async () => {
+    const fetchMock = vi.mocked(fetch);
     render(
       <RegistrationReviewStep
         event={makeEventSummary()}
@@ -732,10 +771,9 @@ describe("Step components remaining error, offline and edge branches", () => {
     expect(await screen.findByText("Tu borrador ha caducado")).toBeInTheDocument();
   });
 
-  it("covers PaymentStep active PENDING_PAYMENT countdown, resume checkout, cancel errors and REFUNDED state", async () => {
+  it("covers PaymentStep active PENDING_PAYMENT countdown, resume checkout and REFUNDED state", async () => {
     const fetchMock = vi.mocked(fetch);
     const navSpy = vi.fn();
-    const user = userEvent.setup();
 
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(
@@ -767,16 +805,38 @@ describe("Step components remaining error, offline and edge branches", () => {
         pricing: { unitAmountCents: 2200, feeCents: 150, totalCents: 2350, currency: "EUR" },
       }),
     );
-    await user.click(screen.getByRole("button", { name: "Retomar pago seguro" }));
+    fireEvent.click(screen.getByRole("button", { name: "Retomar pago seguro" }));
     await waitFor(() => {
       expect(navSpy).toHaveBeenCalledWith("https://checkout.stripe.com/c/pay/cs_test_resume_123");
     });
 
+    cleanup();
+    render(
+      <RegistrationPaymentStep
+        event={makeEventSummary()}
+        initialDraft={makeDraftClient({ status: "REFUNDED", completedStage: 4 })}
+      />,
+    );
+    expect(screen.getByText("Inscripción reembolsada")).toBeInTheDocument();
+  });
+
+  it("covers PaymentStep active PENDING_PAYMENT cancel offline, 401, 500, malformed, catch and 200", async () => {
+    const fetchMock = vi.mocked(fetch);
+    render(
+      <RegistrationPaymentStep
+        event={makeEventSummary()}
+        initialDraft={makeDraftClient({
+          status: "PENDING_PAYMENT",
+          completedStage: 3,
+          reservedUntilUtc: new Date(Date.now() + 10 * 60_000).toISOString(),
+        })}
+      />,
+    );
     const cancelBtn = screen.getByRole("button", { name: "Cancelar intento" });
     setOnline(false);
     fireEvent.click(cancelBtn);
     expect(await screen.findByText("Sin conexión a internet")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Cerrar aviso" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
     setOnline(true);
 
     fetchMock.mockResolvedValueOnce(makeJsonRes(401, { code: "UNAUTHORIZED" }));
@@ -801,20 +861,10 @@ describe("Step components remaining error, offline and edge branches", () => {
     fireEvent.click(cancelBtn);
     expect(await screen.findByText("Intento cancelado y plaza liberada")).toBeInTheDocument();
     expect(screen.getByText("Inscripción cancelada")).toBeInTheDocument();
-
-    cleanup();
-    render(
-      <RegistrationPaymentStep
-        event={makeEventSummary()}
-        initialDraft={makeDraftClient({ status: "REFUNDED", completedStage: 4 })}
-      />,
-    );
-    expect(screen.getByText("Inscripción reembolsada")).toBeInTheDocument();
   });
 
-  it("covers PaymentStep refresh price, free confirm errors, checkout errors and idempotency key rotation", async () => {
+  it("covers PaymentStep refresh price offline, 401, 500, malformed, catch and 200", async () => {
     const fetchMock = vi.mocked(fetch);
-
     render(
       <RegistrationPaymentStep
         event={makeEventSummary()}
@@ -865,7 +915,19 @@ describe("Step components remaining error, offline and edge branches", () => {
     await waitFor(() => {
       expect(screen.getByText("Importe actualizado con la tarifa vigente")).toBeInTheDocument();
     });
+  });
 
+  it("covers PaymentStep free confirm offline, malformed, catch, PRICE_TIER_CHANGED and 410", async () => {
+    const fetchMock = vi.mocked(fetch);
+    render(
+      <RegistrationPaymentStep
+        event={makeEventSummary()}
+        initialDraft={makeDraftClient({
+          completedStage: 3,
+          pricing: { unitAmountCents: 0, feeCents: 0, totalCents: 0, currency: "EUR" },
+        })}
+      />,
+    );
     const freeBtn = screen.getByRole("button", { name: "Confirmar inscripción gratuita" });
     setOnline(false);
     fireEvent.click(freeBtn);
@@ -887,8 +949,10 @@ describe("Step components remaining error, offline and edge branches", () => {
     fetchMock.mockResolvedValueOnce(makeJsonRes(410, { code: "REGISTRATION_DRAFT_EXPIRED" }));
     fireEvent.click(screen.getByRole("button", { name: "Actualizar importe con tarifa vigente" }));
     expect(await screen.findByText("Tu borrador ha caducado")).toBeInTheDocument();
+  });
 
-    cleanup();
+  it("covers PaymentStep PAYMENT_REQUIRED / FREE_MUST_CONFIRM_DIRECTLY reload and idempotency key rotation", async () => {
+    const fetchMock = vi.mocked(fetch);
     render(
       <RegistrationPaymentStep
         event={makeEventSummary()}
@@ -956,8 +1020,10 @@ describe("Step components remaining error, offline and edge branches", () => {
     fetchMock.mockResolvedValueOnce(makeJsonRes(410, { code: "REGISTRATION_DRAFT_EXPIRED" }));
     fireEvent.click(restoredFreeBtn);
     expect(await screen.findByText("Tu borrador ha caducado")).toBeInTheDocument();
+  });
 
-    cleanup();
+  it("covers PaymentStep paid checkout 409 PRICE_TIER_CHANGED and 410 REGISTRATION_DRAFT_EXPIRED", async () => {
+    const fetchMock = vi.mocked(fetch);
     render(
       <RegistrationPaymentStep
         event={makeEventSummary()}
@@ -1066,7 +1132,6 @@ describe("Step components remaining error, offline and edge branches", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancelar intento y empezar de nuevo" }));
     expect(await screen.findByText("Tu inscripción ya está confirmada")).toBeInTheDocument();
 
-    // Pure sanity checks
     expect(isSafeStripeCheckoutUrl("https://checkout.stripe.com/ok")).toBe(true);
     expect(extractRegistrationClientDataFromPayload({ id: DRAFT_ID })).toBeNull();
     expect(parseRegistrationApiError(429, {}, null, "E").description).toContain("unos segundos");

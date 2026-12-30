@@ -44,10 +44,11 @@
 - `corepack pnpm run security:sast`: `PASS (6/6)`
 - `corepack pnpm run security:secrets`: `PASS (files=745, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH)`
 - `corepack pnpm exec vitest run tests/integration/catalog-discovery.test.ts --project integration --no-file-parallelism`: `PASS (15/15)` *(corrida sobre `src/modules/catalog/**`, sin cambios posteriores en `catalog`)*
-- `corepack pnpm run test:unit`: `PASS (41/41 suites, 376/376 tests, failures=0, errors=0)`
-- `corepack pnpm run test:coverage`: `PASS`
-  - **Global:** `98.52%` Lines (`9449/9590`) / `98.49%` Statements (`9609/9756`) / `99.05%` Functions (`1686/1702`) / `95.35%` Branches (`7467/7831`)
-  - **Diff `src/` (`git diff -U0 master -- src/` + archivos nuevos en `src/`):** **`97.05%` Lines (`954/983`) / `93.04%` Branches (`829/891`)**
+- `corepack pnpm run test:unit`: `PASS (41/41 suites, 376/376 tests, failures=0, errors=0)` *(corrida previa a la partición de `registration-wizard-branches.test.tsx`)*
+- `corepack pnpm exec vitest run tests/unit/registration-wizard.test.tsx tests/unit/registration-wizard-branches.test.tsx --project unit`: `PASS (2/2 suites, 36/36 tests, 17.08s; registration-wizard-branches: 22 tests, máx. 796ms)` *(tras `PEER_REVIEW FAIL c9d7b768`)*
+- `corepack pnpm run test:coverage` *(paralelismo por defecto, sin `--no-file-parallelism`)*: `PASS (41/41 suites, 389/389 tests, 73.87s, 0 timeouts; registration-wizard-branches: 22 tests, 316ms–1730ms, máx. 1730ms < 5000ms)`
+  - **Global:** `98.52%` Lines (`9449/9590`) / `98.50%` Statements (`9610/9756`) / `99.05%` Functions (`1686/1702`) / `95.36%` Branches (`7468/7831`)
+  - **Diff `src/` (`git diff -U0 master -- src/`):** **`97.05%` Lines (`954/983`) / `93.15%` Branches (`830/891`)**
     - `src/modules/catalog/application/get-public-event-detail-by-id.ts`: `100.00% L / 100.00% B`
     - `src/modules/catalog/infrastructure/catalog-repository.ts` (diff): `100.00% L / 96.67% B`
     - `src/components/catalog/catalog-format.ts` (diff): `100.00% L / 100.00% B`
