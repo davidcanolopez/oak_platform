@@ -1,0 +1,28 @@
+﻿# Comandos de verificación ejecutados — P4-008 (branch feat/p4-008-registration-wizard)
+
+# 1. Dependencias (instalación previa en worktree limpio)
+corepack pnpm install --frozen-lockfile --force  # exit 0 (+1189 packages)
+
+# 2. Integración catalog (ejecutado sobre src/modules/catalog/** sin cambios posteriores en catalog)
+corepack pnpm exec vitest run tests/integration/catalog-discovery.test.ts --project integration --no-file-parallelism  # exit 0 (15/15)
+
+# 3. Cadena estática, contratos, seguridad y build (tras corrección de contraste en RegistrationWizardShell.tsx y eslint fix en tests/unit/registration-wizard-branches.test.tsx)
+corepack pnpm run format:check      # exit 0 (All matched files use Prettier code style!)
+corepack pnpm run lint              # exit 0 (files=331, errors=0, warnings=0)
+corepack pnpm run typecheck         # exit 0
+corepack pnpm run test:contract     # exit 0 (11/11)
+corepack pnpm run security:sca      # exit 0 (high=0, critical=0, moderate=6, low=1)
+corepack pnpm run security:sast     # exit 0 (6/6)
+corepack pnpm run security:secrets  # exit 0 (files=745, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH)
+corepack pnpm run build             # exit 0 (Next.js 16.4.6 Turbopack; 4 rutas dinámicas, sin layout.tsx ni resultado)
+
+# 4. Unit tests y cobertura global + diff src/
+corepack pnpm run test:unit         # exit 0 (41/41 suites, 376/376 tests, failures=0, errors=0)
+corepack pnpm run test:coverage     # exit 0 (Global: 98.52% L / 98.49% S / 99.05% F / 95.35% B; Diff src/: 97.05% L [954/983] / 93.04% B [829/891])
+
+# 5. E2E y accesibilidad WCAG 2.2 AA
+$env:OAK_UPDATE_EVIDENCE="1"; corepack pnpm exec playwright test tests/e2e/registration-wizard.spec.ts --project=chromium-desktop --retries=0  # exit 0 (3/3, 1.6m, 20/20 axe-core, 0 violations)
+# discovery-catalog.spec.ts ejecutado contra startLocalE2eStack() (runner en scratch dir fuera del repo)
+corepack pnpm exec tsx <scratch>/run-discovery-e2e.ts  # exit 0 (5/5, 30.8s)
+corepack pnpm run test:e2e:critical  # exit 0 (expected=26 unexpected=0 flaky=0 skipped=0 engine=system-chrome)
+corepack pnpm run test:a11y          # exit 0 (tests=8 matrix=30/30 blockingCriticalSerious=0 engine=system-chrome)

@@ -124,6 +124,10 @@ export {
   type GetPublicEventDetailDependencies,
 } from "./application/get-public-event-detail";
 export {
+  getPublicEventDetailById,
+  type GetPublicEventDetailByIdDependencies,
+} from "./application/get-public-event-detail-by-id";
+export {
   listMyFavourites,
   type ListMyFavouritesDependencies,
 } from "./application/list-my-favourites";
@@ -146,6 +150,7 @@ export {
   type CatalogRepository,
   type CatalogRepositoryActor,
   type CatalogSearchFilters,
+  type GetPublicEventDetailByIdRepoInput,
   type GetPublicEventDetailRepoInput,
   type ListMyFavouritesRepoInput,
   type ListPublishedEventsRepoInput,

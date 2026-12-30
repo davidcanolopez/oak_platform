@@ -221,7 +221,7 @@ test.describe("Discovery Catalog E2E (@p0 / @p1)", () => {
     const registerCta = page.getByRole("link", { name: "Iniciar inscripción" });
     await expect(registerCta).toHaveAttribute(
       "href",
-      `/entrar?returnTo=${encodeURIComponent(`/retos/${OPEN_EVENT_SLUG}`)}&intent=register`,
+      `/entrar?returnTo=${encodeURIComponent(`/inscripciones/${OPEN_EVENT_ID}/modalidad`)}`,
     );
     const ctaBox = await registerCta.boundingBox();
     expect(ctaBox).not.toBeNull();

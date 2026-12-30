@@ -63,6 +63,12 @@ export interface GetPublicEventDetailRepoInput {
   readonly referenceNowUtc: Date;
 }
 
+export interface GetPublicEventDetailByIdRepoInput {
+  readonly actor: CatalogRepositoryActor;
+  readonly eventId: string;
+  readonly referenceNowUtc: Date;
+}
+
 export interface ListMyFavouritesRepoInput {
   readonly actor: CatalogRepositoryActor;
   readonly referenceNowUtc: Date;
@@ -88,6 +94,9 @@ export interface CatalogRepository {
   listPublishedEvents(input: ListPublishedEventsRepoInput): Promise<PublishedEventsPage>;
   getPublicEventDetailBySlug(
     input: GetPublicEventDetailRepoInput,
+  ): Promise<PublicEventDetail | null>;
+  getPublicEventDetailById?(
+    input: GetPublicEventDetailByIdRepoInput,
   ): Promise<PublicEventDetail | null>;
   listMyFavourites(input: ListMyFavouritesRepoInput): Promise<PublishedEventsPage>;
   addFavourite(input: MutateFavouriteRepoInput): Promise<AddFavouriteRepoResult>;
@@ -598,6 +607,263 @@ function toRlsActorContext(actor: CatalogRepositoryActor): RlsActorContext {
   return { kind: "anonymous" };
 }
 
+type PublicEventDetailLookup =
+  | { readonly kind: "slug"; readonly value: string }
+  | { readonly kind: "id"; readonly value: string };
+
+async function loadPublicEventDetail(
+  executor: DbExecutor | undefined,
+  input: {
+    readonly actor: CatalogRepositoryActor;
+    readonly referenceNowUtc: Date;
+    readonly lookup: PublicEventDetailLookup;
+  },
+): Promise<PublicEventDetail | null> {
+  const rlsActor = toRlsActorContext(input.actor);
+  const isAuthenticated = rlsActor.kind === "authenticated";
+  const favColumn = isAuthenticated
+    ? `EXISTS (
+            SELECT 1
+            FROM public.favourites f
+            WHERE f.event_id = e.id
+              AND f.user_id = $2::uuid
+          ) AS is_favourite`
+    : `false AS is_favourite`;
+  const wherePredicate = input.lookup.kind === "id" ? "e.id = $1::uuid" : "e.slug = $1";
+
+  const eventSql = `
+SELECT
+  e.id,
+  e.slug,
+  e.title,
+  e.discipline,
+  e.status,
+  e.region,
+  e.municipality,
+  e.location_name,
+  e.starts_at_utc,
+  e.registration_closes_at_utc,
+  e.timezone,
+  e.regulation_summary,
+  e.cancellation_policy_summary,
+  e.public_contact_email,
+  o.id AS org_id,
+  o.slug AS org_slug,
+  o.display_name AS org_display_name,
+  o.municipality AS org_municipality,
+  ${favColumn}
+FROM public.events e
+INNER JOIN public.organizations o
+  ON o.id = e.organization_id
+WHERE ${wherePredicate}
+  AND o.status = 'ACTIVE'
+  AND (
+    e.status = 'PUBLISHED'
+    OR (
+      e.status IN ('CLOSED', 'CANCELLED', 'COMPLETED')
+      AND e.published_at_utc IS NOT NULL
+    )
+  )
+LIMIT 1
+`;
+  const eventParams: unknown[] = isAuthenticated
+    ? [input.lookup.value, rlsActor.userId]
+    : [input.lookup.value];
+
+  return withRlsContext(
+    rlsActor,
+    async (tx) => {
+      const eventResult = await tx.query<Record<string, unknown>>(eventSql, eventParams);
+      const eventRow = eventResult.rows[0] as unknown as PublicEventDetailRow | undefined;
+      if (!eventRow) {
+        return null;
+      }
+
+      const modalitiesResult = await tx.query<Record<string, unknown>>(
+        `SELECT
+           em.id,
+           em.name,
+           em.distance_meters,
+           em.elevation_gain_meters,
+           em.level,
+           em.time_limit_minutes,
+           em.capacity_limit,
+           em.reserved_count
+         FROM public.event_modalities em
+         WHERE em.event_id = $1::uuid
+         ORDER BY em.distance_meters ASC, em.id ASC`,
+        [eventRow.id],
+      );
+      const modalityRows = modalitiesResult.rows as unknown as readonly PublicModalityRow[];
+      if (modalityRows.length === 0) {
+        return null;
+      }
+
+      const modalityIds = modalityRows.map((row) => row.id);
+      const tiersResult = await tx.query<Record<string, unknown>>(
+        `SELECT
+           pt.id,
+           pt.event_modality_id,
+           pt.label,
+           pt.amount_cents,
+           pt.management_fee_cents,
+           pt.total_cents,
+           pt.currency,
+           pt.valid_from_utc,
+           pt.valid_until_utc,
+           pt.max_quantity
+         FROM public.price_tiers pt
+         WHERE pt.event_modality_id = ANY($1::uuid[])
+           AND pt.currency = 'EUR'
+         ORDER BY pt.valid_from_utc ASC, pt.total_cents ASC, pt.id ASC`,
+        [modalityIds],
+      );
+
+      const tiersByModality = new Map<string, PublicPriceTierDto[]>();
+      for (const rawTier of tiersResult.rows as unknown as readonly PublicPriceTierRow[]) {
+        const validFromUtc = toUtcIsoString(rawTier.valid_from_utc);
+        const validUntilUtc = toUtcIsoString(rawTier.valid_until_utc);
+        const dto: PublicPriceTierDto = {
+          id: rawTier.id,
+          label: rawTier.label,
+          amountCents: Number(rawTier.amount_cents),
+          managementFeeCents: Number(rawTier.management_fee_cents),
+          totalCents: Number(rawTier.total_cents),
+          currency: rawTier.currency,
+          validFromUtc,
+          validUntilUtc,
+          maxQuantity: Number(rawTier.max_quantity),
+          isCurrentlyActive: isPriceTierActiveAt(
+            { validFromUtc, validUntilUtc },
+            input.referenceNowUtc,
+          ),
+        };
+        const list = tiersByModality.get(rawTier.event_modality_id);
+        if (list) {
+          list.push(dto);
+        } else {
+          tiersByModality.set(rawTier.event_modality_id, [dto]);
+        }
+      }
+
+      const modalities: PublicModalityDto[] = [];
+      for (const modRow of modalityRows) {
+        const priceTiers = tiersByModality.get(modRow.id);
+        if (!priceTiers || priceTiers.length === 0) {
+          continue;
+        }
+        const capacityLimit = Number(modRow.capacity_limit);
+        const reservedCount = Number(modRow.reserved_count);
+        const remainingSpots = Math.max(capacityLimit - reservedCount, 0);
+        let activePriceTier: PublicPriceTierDto | null = null;
+        for (const tier of priceTiers) {
+          if (!tier.isCurrentlyActive) {
+            continue;
+          }
+          if (activePriceTier === null || tier.totalCents < activePriceTier.totalCents) {
+            activePriceTier = tier;
+          }
+        }
+        modalities.push({
+          id: modRow.id,
+          name: modRow.name,
+          distanceMeters: Number(modRow.distance_meters),
+          elevationGainMeters: Number(modRow.elevation_gain_meters),
+          level: modRow.level,
+          timeLimitMinutes: Number(modRow.time_limit_minutes),
+          capacityLimit,
+          reservedCount,
+          remainingSpots,
+          availabilityState: resolveModalityAvailabilityState(remainingSpots),
+          activePriceTier,
+          priceTiers,
+        });
+      }
+
+      if (modalities.length === 0) {
+        return null;
+      }
+
+      const mediaResult = await tx.query<Record<string, unknown>>(
+        `SELECT
+           m.id,
+           m.sort_order,
+           m.storage_path,
+           m.mime_type,
+           m.size_bytes,
+           m.width_px,
+           m.height_px,
+           m.exif_stripped,
+           m.is_decorative,
+           m.alt_text,
+           m.rights_owner,
+           m.provenance_note
+         FROM public.event_media m
+         WHERE m.event_id = $1::uuid
+           AND m.exif_stripped = true
+         ORDER BY m.sort_order ASC, m.id ASC`,
+        [eventRow.id],
+      );
+
+      const media: EventMediaDto[] = (mediaResult.rows as unknown as readonly EventMediaRow[]).map(
+        (row) => ({
+          id: row.id,
+          sortOrder: Number(row.sort_order),
+          storagePath: row.storage_path,
+          mimeType: row.mime_type,
+          sizeBytes: Number(row.size_bytes),
+          widthPx: Number(row.width_px),
+          heightPx: Number(row.height_px),
+          exifStripped: true,
+          isDecorative: Boolean(row.is_decorative),
+          altText: row.alt_text,
+          rightsOwner: row.rights_owner,
+          provenanceNote: row.provenance_note,
+        }),
+      );
+
+      const registrationClosesAtUtc = toUtcIsoString(eventRow.registration_closes_at_utc);
+      const availability = evaluateEventRegistrationAvailability(
+        {
+          status: eventRow.status,
+          registrationClosesAtUtc,
+          modalityRemainingSpots: modalities.map((mod) => mod.remainingSpots),
+        },
+        input.referenceNowUtc,
+      );
+
+      return {
+        id: eventRow.id,
+        slug: eventRow.slug,
+        title: eventRow.title,
+        discipline: eventRow.discipline,
+        status: eventRow.status,
+        region: eventRow.region,
+        municipality: eventRow.municipality,
+        locationName: eventRow.location_name,
+        startsAtUtc: toUtcIsoString(eventRow.starts_at_utc),
+        registrationClosesAtUtc,
+        timezone: eventRow.timezone,
+        regulationSummary: eventRow.regulation_summary,
+        cancellationPolicySummary: eventRow.cancellation_policy_summary,
+        publicContactEmail: eventRow.public_contact_email,
+        organization: {
+          id: eventRow.org_id,
+          slug: eventRow.org_slug,
+          displayName: eventRow.org_display_name,
+          municipality: eventRow.org_municipality,
+        },
+        modalities,
+        media,
+        canRegister: availability.canRegister,
+        registrationBlockedReason: availability.registrationBlockedReason,
+        isFavourite: Boolean(eventRow.is_favourite),
+      };
+    },
+    executor,
+  );
+}
+
 export function createPgCatalogRepository(executor?: DbExecutor): CatalogRepository {
   return {
     async listPublishedEvents(input: ListPublishedEventsRepoInput): Promise<PublishedEventsPage> {
@@ -644,246 +910,21 @@ export function createPgCatalogRepository(executor?: DbExecutor): CatalogReposit
     async getPublicEventDetailBySlug(
       input: GetPublicEventDetailRepoInput,
     ): Promise<PublicEventDetail | null> {
-      const rlsActor = toRlsActorContext(input.actor);
-      const isAuthenticated = rlsActor.kind === "authenticated";
-      const favColumn = isAuthenticated
-        ? `EXISTS (
-            SELECT 1
-            FROM public.favourites f
-            WHERE f.event_id = e.id
-              AND f.user_id = $2::uuid
-          ) AS is_favourite`
-        : `false AS is_favourite`;
+      return loadPublicEventDetail(executor, {
+        actor: input.actor,
+        referenceNowUtc: input.referenceNowUtc,
+        lookup: { kind: "slug", value: input.slug },
+      });
+    },
 
-      const eventSql = `
-SELECT
-  e.id,
-  e.slug,
-  e.title,
-  e.discipline,
-  e.status,
-  e.region,
-  e.municipality,
-  e.location_name,
-  e.starts_at_utc,
-  e.registration_closes_at_utc,
-  e.timezone,
-  e.regulation_summary,
-  e.cancellation_policy_summary,
-  e.public_contact_email,
-  o.id AS org_id,
-  o.slug AS org_slug,
-  o.display_name AS org_display_name,
-  o.municipality AS org_municipality,
-  ${favColumn}
-FROM public.events e
-INNER JOIN public.organizations o
-  ON o.id = e.organization_id
-WHERE e.slug = $1
-  AND o.status = 'ACTIVE'
-  AND (
-    e.status = 'PUBLISHED'
-    OR (
-      e.status IN ('CLOSED', 'CANCELLED', 'COMPLETED')
-      AND e.published_at_utc IS NOT NULL
-    )
-  )
-LIMIT 1
-`;
-      const eventParams: unknown[] = isAuthenticated ? [input.slug, rlsActor.userId] : [input.slug];
-
-      return withRlsContext(
-        rlsActor,
-        async (tx) => {
-          const eventResult = await tx.query<Record<string, unknown>>(eventSql, eventParams);
-          const eventRow = eventResult.rows[0] as unknown as PublicEventDetailRow | undefined;
-          if (!eventRow) {
-            return null;
-          }
-
-          const modalitiesResult = await tx.query<Record<string, unknown>>(
-            `SELECT
-               em.id,
-               em.name,
-               em.distance_meters,
-               em.elevation_gain_meters,
-               em.level,
-               em.time_limit_minutes,
-               em.capacity_limit,
-               em.reserved_count
-             FROM public.event_modalities em
-             WHERE em.event_id = $1::uuid
-             ORDER BY em.distance_meters ASC, em.id ASC`,
-            [eventRow.id],
-          );
-          const modalityRows = modalitiesResult.rows as unknown as readonly PublicModalityRow[];
-          if (modalityRows.length === 0) {
-            return null;
-          }
-
-          const modalityIds = modalityRows.map((row) => row.id);
-          const tiersResult = await tx.query<Record<string, unknown>>(
-            `SELECT
-               pt.id,
-               pt.event_modality_id,
-               pt.label,
-               pt.amount_cents,
-               pt.management_fee_cents,
-               pt.total_cents,
-               pt.currency,
-               pt.valid_from_utc,
-               pt.valid_until_utc,
-               pt.max_quantity
-             FROM public.price_tiers pt
-             WHERE pt.event_modality_id = ANY($1::uuid[])
-               AND pt.currency = 'EUR'
-             ORDER BY pt.valid_from_utc ASC, pt.total_cents ASC, pt.id ASC`,
-            [modalityIds],
-          );
-
-          const tiersByModality = new Map<string, PublicPriceTierDto[]>();
-          for (const rawTier of tiersResult.rows as unknown as readonly PublicPriceTierRow[]) {
-            const validFromUtc = toUtcIsoString(rawTier.valid_from_utc);
-            const validUntilUtc = toUtcIsoString(rawTier.valid_until_utc);
-            const dto: PublicPriceTierDto = {
-              id: rawTier.id,
-              label: rawTier.label,
-              amountCents: Number(rawTier.amount_cents),
-              managementFeeCents: Number(rawTier.management_fee_cents),
-              totalCents: Number(rawTier.total_cents),
-              currency: rawTier.currency,
-              validFromUtc,
-              validUntilUtc,
-              maxQuantity: Number(rawTier.max_quantity),
-              isCurrentlyActive: isPriceTierActiveAt(
-                { validFromUtc, validUntilUtc },
-                input.referenceNowUtc,
-              ),
-            };
-            const list = tiersByModality.get(rawTier.event_modality_id);
-            if (list) {
-              list.push(dto);
-            } else {
-              tiersByModality.set(rawTier.event_modality_id, [dto]);
-            }
-          }
-
-          const modalities: PublicModalityDto[] = [];
-          for (const modRow of modalityRows) {
-            const priceTiers = tiersByModality.get(modRow.id);
-            if (!priceTiers || priceTiers.length === 0) {
-              continue;
-            }
-            const capacityLimit = Number(modRow.capacity_limit);
-            const reservedCount = Number(modRow.reserved_count);
-            const remainingSpots = Math.max(capacityLimit - reservedCount, 0);
-            let activePriceTier: PublicPriceTierDto | null = null;
-            for (const tier of priceTiers) {
-              if (!tier.isCurrentlyActive) {
-                continue;
-              }
-              if (activePriceTier === null || tier.totalCents < activePriceTier.totalCents) {
-                activePriceTier = tier;
-              }
-            }
-            modalities.push({
-              id: modRow.id,
-              name: modRow.name,
-              distanceMeters: Number(modRow.distance_meters),
-              elevationGainMeters: Number(modRow.elevation_gain_meters),
-              level: modRow.level,
-              timeLimitMinutes: Number(modRow.time_limit_minutes),
-              capacityLimit,
-              reservedCount,
-              remainingSpots,
-              availabilityState: resolveModalityAvailabilityState(remainingSpots),
-              activePriceTier,
-              priceTiers,
-            });
-          }
-
-          if (modalities.length === 0) {
-            return null;
-          }
-
-          const mediaResult = await tx.query<Record<string, unknown>>(
-            `SELECT
-               m.id,
-               m.sort_order,
-               m.storage_path,
-               m.mime_type,
-               m.size_bytes,
-               m.width_px,
-               m.height_px,
-               m.exif_stripped,
-               m.is_decorative,
-               m.alt_text,
-               m.rights_owner,
-               m.provenance_note
-             FROM public.event_media m
-             WHERE m.event_id = $1::uuid
-               AND m.exif_stripped = true
-             ORDER BY m.sort_order ASC, m.id ASC`,
-            [eventRow.id],
-          );
-
-          const media: EventMediaDto[] = (
-            mediaResult.rows as unknown as readonly EventMediaRow[]
-          ).map((row) => ({
-            id: row.id,
-            sortOrder: Number(row.sort_order),
-            storagePath: row.storage_path,
-            mimeType: row.mime_type,
-            sizeBytes: Number(row.size_bytes),
-            widthPx: Number(row.width_px),
-            heightPx: Number(row.height_px),
-            exifStripped: true,
-            isDecorative: Boolean(row.is_decorative),
-            altText: row.alt_text,
-            rightsOwner: row.rights_owner,
-            provenanceNote: row.provenance_note,
-          }));
-
-          const registrationClosesAtUtc = toUtcIsoString(eventRow.registration_closes_at_utc);
-          const availability = evaluateEventRegistrationAvailability(
-            {
-              status: eventRow.status,
-              registrationClosesAtUtc,
-              modalityRemainingSpots: modalities.map((mod) => mod.remainingSpots),
-            },
-            input.referenceNowUtc,
-          );
-
-          return {
-            id: eventRow.id,
-            slug: eventRow.slug,
-            title: eventRow.title,
-            discipline: eventRow.discipline,
-            status: eventRow.status,
-            region: eventRow.region,
-            municipality: eventRow.municipality,
-            locationName: eventRow.location_name,
-            startsAtUtc: toUtcIsoString(eventRow.starts_at_utc),
-            registrationClosesAtUtc,
-            timezone: eventRow.timezone,
-            regulationSummary: eventRow.regulation_summary,
-            cancellationPolicySummary: eventRow.cancellation_policy_summary,
-            publicContactEmail: eventRow.public_contact_email,
-            organization: {
-              id: eventRow.org_id,
-              slug: eventRow.org_slug,
-              displayName: eventRow.org_display_name,
-              municipality: eventRow.org_municipality,
-            },
-            modalities,
-            media,
-            canRegister: availability.canRegister,
-            registrationBlockedReason: availability.registrationBlockedReason,
-            isFavourite: Boolean(eventRow.is_favourite),
-          };
-        },
-        executor,
-      );
+    async getPublicEventDetailById(
+      input: GetPublicEventDetailByIdRepoInput,
+    ): Promise<PublicEventDetail | null> {
+      return loadPublicEventDetail(executor, {
+        actor: input.actor,
+        referenceNowUtc: input.referenceNowUtc,
+        lookup: { kind: "id", value: input.eventId },
+      });
     },
 
     async listMyFavourites(input: ListMyFavouritesRepoInput): Promise<PublishedEventsPage> {
