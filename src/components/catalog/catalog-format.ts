@@ -741,8 +741,15 @@ export function buildRetoLoginHref(slug: string): string {
   return `/entrar?returnTo=${encodeURIComponent(`/retos/${slug}`)}`;
 }
 
-export function buildRetoRegisterHref(slug: string): string {
-  return `/entrar?returnTo=${encodeURIComponent(`/retos/${slug}`)}&intent=register`;
+export const REGISTRATION_ADMIN_NOTICE_ES =
+  "Las inscripciones personales están reservadas para deportistas y organizadores.";
+
+export function buildRetoRegisterHref(eventId: string, isAuthenticated = false): string {
+  const target = `/inscripciones/${encodeURIComponent(eventId)}/modalidad`;
+  if (isAuthenticated) {
+    return target;
+  }
+  return `/entrar?returnTo=${encodeURIComponent(target)}`;
 }
 
 export function buildRetoFavouriteAuthReturnHref(slug: string): string {
