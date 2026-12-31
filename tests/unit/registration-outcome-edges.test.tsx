@@ -443,26 +443,88 @@ describe("RegistrationOutcomeView edge & error branches", () => {
     authR.unmount();
   });
 
-  it("covers 409 PRICE_TIER_CHANGED detail reload error branches", async () => {
+  it("covers 409 PRICE_TIER_CHANGED detail reload error branches with explicit assertions", async () => {
     const retryOutcome = makeOutcome({
       registrationStatus: "DRAFT",
       paymentStatus: "FAILED",
       reservedUntilUtc: null,
       canRetryPayment: true,
     });
-    // 409 PRICE_TIER_CHANGED -> detail reload returns 410, 429, 401, 500, invalid, throw
-    const reloadResponses: (() => Promise<Response>)[] = [
-      async () => jsonResponse({ code: "REGISTRATION_DRAFT_EXPIRED" }, 410),
-      async () => jsonResponse({ code: "TOO_MANY_REQUESTS" }, 429),
-      async () => jsonResponse({ code: "UNAUTHORIZED" }, 401),
-      async () => jsonResponse({ code: "INTERNAL_ERROR" }, 500),
-      async () => jsonResponse({ invalid: true }, 200),
-      async () => Promise.reject(new TypeError("detail net")),
+    const cases: {
+      readonly label: string;
+      readonly makeReload: () => Promise<Response>;
+      readonly assertOutcome: (container: HTMLElement) => void;
+    }[] = [
+      {
+        label: "410 draft expired",
+        makeReload: async () => jsonResponse({ code: "REGISTRATION_DRAFT_EXPIRED" }, 410),
+        assertOutcome: (container) => {
+          expect(
+            screen.getByRole("heading", { level: 1, name: "Borrador caducado" }),
+          ).toBeInTheDocument();
+          expect(container.querySelector(`main a[href*="${EVENT_ID}"]`)).toBeNull();
+          expect(container.querySelector("main a[href='/explorar']")).toBeInTheDocument();
+        },
+      },
+      {
+        label: "429 rate limited",
+        makeReload: async () => jsonResponse({ code: "TOO_MANY_REQUESTS" }, 429),
+        assertOutcome: () => {
+          expect(screen.getByText("Demasiadas solicitudes seguidas")).toBeInTheDocument();
+          expect(screen.getByRole("button", { name: "Reintentar pago" })).toBeDisabled();
+          expect(screen.getAllByText(/Espera 60 s/).length).toBeGreaterThanOrEqual(1);
+        },
+      },
+      {
+        label: "401 unauthorized",
+        makeReload: async () => jsonResponse({ code: "UNAUTHORIZED" }, 401),
+        assertOutcome: () => {
+          expect(routerPushMock).toHaveBeenCalledWith(
+            `/entrar?returnTo=${encodeURIComponent(`/inscripciones/${EVENT_ID}/resultado?registrationId=${REG_ID}`)}&motivo=sesion-expirada`,
+          );
+        },
+      },
+      {
+        label: "500 server error",
+        makeReload: async () => jsonResponse({ code: "INTERNAL_ERROR" }, 500),
+        assertOutcome: () => {
+          expect(screen.getByText("La tarifa vigente ha cambiado")).toBeInTheDocument();
+          expect(screen.getByRole("button", { name: "Reintentar pago" })).toBeDisabled();
+          expect(
+            screen.getByRole("link", { name: "Revisar tarifa en el paso de pago" }),
+          ).toHaveAttribute("href", `/inscripciones/${EVENT_ID}/pago?draftId=${REG_ID}`);
+        },
+      },
+      {
+        label: "200 invalid payload",
+        makeReload: async () => jsonResponse({ invalid: true }, 200),
+        assertOutcome: () => {
+          expect(screen.getByText("La tarifa vigente ha cambiado")).toBeInTheDocument();
+          expect(screen.getByRole("button", { name: "Reintentar pago" })).toBeDisabled();
+          expect(
+            screen.getByRole("link", { name: "Revisar tarifa en el paso de pago" }),
+          ).toHaveAttribute("href", `/inscripciones/${EVENT_ID}/pago?draftId=${REG_ID}`);
+        },
+      },
+      {
+        label: "network throw",
+        makeReload: async () => Promise.reject(new TypeError("detail net")),
+        assertOutcome: () => {
+          expect(screen.getByText("La tarifa vigente ha cambiado")).toBeInTheDocument();
+          expect(screen.getByRole("button", { name: "Reintentar pago" })).toBeDisabled();
+          expect(
+            screen.getByRole("link", { name: "Revisar tarifa en el paso de pago" }),
+          ).toHaveAttribute("href", `/inscripciones/${EVENT_ID}/pago?draftId=${REG_ID}`);
+        },
+      },
     ];
-    for (const makeReload of reloadResponses) {
+
+    for (const testCase of cases) {
+      fetchMock.mockReset();
+      routerPushMock.mockReset();
       fetchMock
         .mockResolvedValueOnce(jsonResponse({ code: "PRICE_TIER_CHANGED" }, 409))
-        .mockImplementationOnce(makeReload);
+        .mockImplementationOnce(testCase.makeReload);
       const conflictR = render(
         <RegistrationOutcomeView
           eventId={EVENT_ID}
@@ -475,6 +537,21 @@ describe("RegistrationOutcomeView edge & error branches", () => {
         fireEvent.click(screen.getByRole("button", { name: "Reintentar pago" }));
         await Promise.resolve();
       });
+      expect(
+        fetchMock,
+        `${testCase.label} should POST checkout then GET detail`,
+      ).toHaveBeenCalledTimes(2);
+      expect(String(fetchMock.mock.calls[0]?.[0]), `${testCase.label} checkout URL`).toBe(
+        `/api/v1/registrations/${REG_ID}/checkout`,
+      );
+      expect(String(fetchMock.mock.calls[1]?.[0]), `${testCase.label} detail URL`).toBe(
+        `/api/v1/registrations/${REG_ID}`,
+      );
+      testCase.assertOutcome(conflictR.container);
+      expect(
+        conflictR.container.querySelectorAll("[role='alert'], [aria-live='assertive']"),
+        `${testCase.label} must not emit alert role`,
+      ).toHaveLength(0);
       conflictR.unmount();
     }
   });

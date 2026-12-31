@@ -23,3 +23,10 @@ $env:OAK_UPDATE_EVIDENCE = "1"; corepack pnpm exec playwright test tests/e2e/reg
 corepack pnpm exec playwright test tests/e2e/registration-outcome.spec.ts --project=chromium-mobile --retries=0  # exit 0 (3/3, 1.6m)
 corepack pnpm run test:e2e:critical  # exit 0 (expected=28 unexpected=0 flaky=0 skipped=0 engine=system-chrome, 1.8m)
 corepack pnpm run test:a11y          # exit 0 (tests=8 matrix=30/30 blockingCriticalSerious=0 engine=system-chrome, 58.1s)
+
+# 6. Endurecimiento P2 PEER_REVIEW (aserciones explícitas en tests/unit/registration-outcome-edges.test.tsx:446-557; 0 cambios en src/**)
+corepack pnpm run format:check      # exit 0 (All matched files use Prettier code style!)
+corepack pnpm run lint              # exit 0 (eslint . --max-warnings=0)
+corepack pnpm run typecheck         # exit 0
+corepack pnpm run security:secrets  # exit 0 (files=784, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH)
+corepack pnpm exec vitest run --project unit tests/unit/registration-wizard.test.tsx tests/unit/registration-outcome-logic.test.tsx tests/unit/registration-outcome-view.test.tsx tests/unit/registration-outcome-edges.test.tsx  # exit 0 (4/4 files, 41/41 tests, 14.30s, 0 timeouts, 0 skips)
