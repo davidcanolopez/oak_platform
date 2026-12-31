@@ -1,0 +1,193 @@
+{
+  "schemaVersion": "1.0.0",
+  "taskId": "P4-012",
+  "snapshotSha": "cbb14c1ddc39836ec6718075b648c1677f6d8282",
+  "evaluatedAtUtc": "2026-12-31T07:56:22Z",
+  "dbRuntime": "@electric-sql/pglite@0.5.16 (PG WASM mono-sesión; PostgreSQL real obligatorio en staging/G6)",
+  "overallVerdict": "NO-GO",
+  "blockingReason": "security:sca exit 1 (high=5, critical=0 en devDependencies ws@8.23.0 x4 y js-yaml@4.3.2 x1, publicados la noche 2026-12-30/31) sobre cbb14c1ddc39836ec6718075b648c1677f6d8282; remediación activa en SEC-SCA-01 (chore/sca-remediation, DoR 69465e59) y certificación post-parche en SEC-SCA-01 y P4-014/G5. 0 hallazgos P0/P1 en código OAK.",
+  "outOfSnapshot": [
+    "P4-009 (src/app/inscripciones/[eventId]/resultado/page.tsx)",
+    "P5-008 (src/app/api/v1/pro/events/[eventId]/participants/export/route.ts / SafeCsvCell)",
+    "uploadEventMedia (P5-002 diferido)",
+    "exportMyPersonalData / requestAccountDeletionAndAnonymization (P7-007)",
+    "supportLookupRegistrationByExactId (P7-005)"
+  ],
+  "negativeCases": [
+    {
+      "id": "NT-01",
+      "threats": ["TM-01"],
+      "status": "VERIFIED_IN_CODE_AND_PGLITE",
+      "evidence": [
+        "tests/integration/rls-isolation.test.ts (10/10 PASS)",
+        "src/modules/organizer-ops/infrastructure/organizer-participants-repository.ts:60-136"
+      ],
+      "notes": "ORG1 vs ORG2, DRAFT 404, FORCE RLS 17/17 y FK compuesta EventPrivateOps verificados; export CSV (P5-008) y briefing (P5-011) fuera de snapshot."
+    },
+    {
+      "id": "NT-02",
+      "threats": ["TM-02"],
+      "status": "VERIFIED_IN_CODE_AND_PGLITE",
+      "evidence": [
+        "tests/integration/rls-isolation.test.ts (10/10 PASS)",
+        "tests/integration/checkout-outcome.test.ts:171 (1/1 PASS)",
+        "src/modules/payments/application/get-checkout-outcome.ts:54-56"
+      ],
+      "notes": "GET /outcome devuelve 404 uniforme para atleta B y ORG_OWNER del mismo evento sin filtrar PII."
+    },
+    {
+      "id": "NT-03",
+      "threats": ["TM-02"],
+      "status": "VERIFIED_IN_CODE_AND_PGLITE",
+      "evidence": [
+        "tests/integration/rls-isolation.test.ts (10/10 PASS)",
+        "supabase/migrations/20261219000001_rls_hardening.sql:251-302"
+      ],
+      "notes": "INVITED/REVOKED bloqueados; ORG_VIEWER write-deny; briefing (P5-011) futuro."
+    },
+    {
+      "id": "NT-04",
+      "threats": ["TM-03"],
+      "status": "VERIFIED_IN_CODE_AND_PGLITE",
+      "evidence": [
+        "supabase/migrations/20261217000001_initial_schema.sql:401-403",
+        "supabase/migrations/20261230000001_payment_webhook_rpcs.sql:535-545,755-760"
+      ],
+      "notes": "CHECK reserved_count <= capacity_limit y FOR UPDATE ORDER BY id ASC verificados; contención multi-sesión 25x en PG real pendiente en staging/G6 (P4-011/P7-003)."
+    },
+    {
+      "id": "NT-05",
+      "threats": ["TM-04"],
+      "status": "VERIFIED_IN_CODE_AND_PGLITE",
+      "evidence": [
+        "tests/integration/payment-webhook.test.ts:193 (PASS)",
+        "src/modules/payments/application/process-stripe-webhook.ts:93-190"
+      ],
+      "notes": "Firma inválida/ausente -> 401 + AL-01; config faltante -> 500 + AL-01/AL-06; livemode=true -> 422 + AL-06; body > 262144 B -> 400."
+    },
+    {
+      "id": "NT-06",
+      "threats": ["TM-04"],
+      "status": "VERIFIED_IN_CODE_AND_PGLITE",
+      "evidence": [
+        "tests/integration/payment-webhook.test.ts:336,454,594 (PASS)",
+        "supabase/migrations/20261230000001_payment_webhook_rpcs.sql:240-384,744-824,903-947"
+      ],
+      "notes": "Replay 20x concurrente produce 1 confirmación/outbox/audit; Rama A preserva FAILED; Rama B + charge.refunded cierra PROCESSED sin mutar FAILED ni cupo."
+    },
+    {
+      "id": "NT-07",
+      "threats": ["TM-05"],
+      "status": "VERIFIED_IN_CODE_AND_PGLITE",
+      "evidence": [
+        "tests/integration/payments-checkout.test.ts:202,305 (PASS)",
+        "supabase/migrations/20261229000001_payment_checkout_rpcs.sql:245-279"
+      ],
+      "notes": "Importes enteros EUR recalculados en servidor; campos cliente inyectados rechazados por Zod strictObject (422); mismatch importe webhook -> 422 + AL-01."
+    },
+    {
+      "id": "NT-08",
+      "threats": ["TM-06"],
+      "status": "NOT_IMPLEMENTED_ON_SNAPSHOT",
+      "evidence": [],
+      "notes": "Export CSV de participantes (P5-008 / SafeCsvCell) no está fusionado en cbb14c1d."
+    },
+    {
+      "id": "NT-09",
+      "threats": ["TM-07"],
+      "status": "VERIFIED_IN_CODE_AND_PGLITE",
+      "evidence": [
+        "src/modules/identity/infrastructure/supabase-ssr-auth-gateway.ts:413-484",
+        "tests/integration/rls-isolation.test.ts:996,2051"
+      ],
+      "notes": "No-enumeración en signup/login/recover y 404 para DRAFT ajenos; DAST staging pendiente (P7-006)."
+    },
+    {
+      "id": "NT-10",
+      "threats": ["TM-08"],
+      "status": "VERIFIED_IN_CODE_AND_PGLITE",
+      "evidence": [
+        "src/shared/env.ts:173-197",
+        "src/shared/public-env.ts:57-105",
+        "CI Baseline run 52849364409 (job 163602824260, gitleaks v8.30.1 PASS)",
+        "reports/security/next-static-secret-scan.json (32 files, 0 hits)"
+      ],
+      "notes": "0 secretos locales y en CI; guardias sk_live_/pk_live_/rk_live_ y demo seed verificados por test:contract (11/11). Nota: SCA vivo devolvió high=5 en devDeps."
+    },
+    {
+      "id": "NT-11",
+      "threats": ["TM-09"],
+      "status": "PARTIAL",
+      "evidence": [
+        "eslint.config.mjs:61-74",
+        "scripts/security/run-sast.ts:60-67 (6/6 PASS)",
+        "src/modules/communications/domain/confirmation-outbox.ts:494-583"
+      ],
+      "notes": "XSS sinks bloqueados y escape HTML en plantilla correo verificados; faltan CSP/HSTS en next.config.ts (SEC-HDR-CSP-HSTS P2) y endpoint uploadEventMedia (P5-002 diferido)."
+    },
+    {
+      "id": "NT-12",
+      "threats": ["TM-10"],
+      "status": "VERIFIED_IN_CODE_AND_PGLITE",
+      "evidence": [
+        "src/modules/identity/infrastructure/supabase-ssr-auth-gateway.ts:170-178,267-336",
+        "scripts/security/run-sast.ts:60-67 (0 localStorage/sessionStorage)"
+      ],
+      "notes": "Cookies HttpOnly + SameSite=Lax (+ Secure en preview/staging/prod/https) y assertSameOriginMutation en las 19 rutas mutantes autenticadas; DAST pendiente (P7-006)."
+    },
+    {
+      "id": "NT-13",
+      "threats": ["TM-11"],
+      "status": "PARTIAL",
+      "evidence": [
+        "src/modules/identity/infrastructure/rate-limiter.ts:42-128",
+        "src/modules/payments/infrastructure/webhook-rate-limit.ts:1-52"
+      ],
+      "notes": "429 y TTL 15m implementados; defecto P2 pre-G6 AMB-P412-05 abierto por x-forwarded-for sin trusted proxies y createInMemoryRateLimiter FIFO (escala a P1 en multi-réplica)."
+    },
+    {
+      "id": "NT-14",
+      "threats": ["TM-12"],
+      "status": "VERIFIED_IN_CODE_AND_PGLITE",
+      "evidence": [
+        "ops:observability-check (4/4 PASS)",
+        "src/modules/audit-observability/domain/scrubber.ts:6-30,216-246,508-516",
+        "src/modules/audit-observability/infrastructure/sentry-sanitizer.ts:21-30,244-253",
+        "tests/integration/payment-webhook.test.ts:336 (PASS)"
+      ],
+      "notes": "0 PII en logs/Sentry/AuditLog.metadataSafe; defecto heredado P2 DEF-P5-004-01 abierto para audit_logs.reason en cancelEvent; verificación Sentry real en staging/G6 pendiente."
+    },
+    {
+      "id": "NT-15",
+      "threats": ["TM-13"],
+      "status": "PARTIAL",
+      "evidence": [
+        "supabase/migrations/20261217000001_initial_schema.sql:181,745-747",
+        "src/modules/identity/domain/actor.ts:140-149"
+      ],
+      "notes": "CHECK users_admin_mfa_check, audit_logs_admin_reason_check y assertAdminMfaActor verificados; endpoint /soporte (supportLookupRegistrationByExactId) aún ausente hasta P7-005."
+    },
+    {
+      "id": "NT-16",
+      "threats": ["TM-14", "TM-15"],
+      "status": "VERIFIED_IN_CODE_AND_PGLITE",
+      "evidence": [
+        "tests/integration/rls-isolation.test.ts:1573 (PASS)",
+        "tests/integration/checkout-outcome.test.ts:171 (PASS)",
+        "scripts/security/run-sast.ts:36-58,144-213 (6/6 PASS)"
+      ],
+      "notes": "Sin saltos DRAFT->CONFIRMED en pago; GET /outcome ignora ?status=success; 0 bypass fuera de allowlist y 0 supabase.from/pg en UI. Página /resultado (P4-009) fuera de snapshot."
+    },
+    {
+      "id": "NT-17",
+      "threats": ["TM-16", "TM-17"],
+      "status": "PARTIAL",
+      "evidence": [
+        "tests/integration/communications-outbox.test.ts:100,178 (PASS)",
+        "src/modules/communications/application/dispatch-confirmation-emails.ts:68-177",
+        "src/modules/communications/infrastructure/resend-email-client.ts:15,82-87,132-196"
+      ],
+      "notes": "TM-16 (Resend outbox, idempotencia, backoff, skip anonimizado, fallo no revierte CONFIRMED, guardia RFC 2606) VERIFIED_IN_CODE_AND_PGLITE; TM-17 (exportación/borrado RGPD con auth_time <= 15m) aún ausente hasta P7-007."
+    }
+  ]
+}

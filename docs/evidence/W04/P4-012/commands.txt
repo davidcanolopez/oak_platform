@@ -1,0 +1,81 @@
+# P4-012 — Registro reproducible de comandos y códigos de salida exactos
+# Branch: audit/p4-012-payment-security-review
+# Snapshot SHA: cbb14c1ddc39836ec6718075b648c1677f6d8282
+# Runtime: Node v24.16.0 | pnpm 10.34.9 | Windows
+
+[01] corepack pnpm install --frozen-lockfile --prefer-offline
+     exit_code=0 | duration=124.7s
+     summary: Lockfile up to date; +976 packages installed; ignored build scripts: esbuild@0.28.2
+
+[02] gh run view 52849364409 (master @ cbb14c1ddc39836ec6718075b648c1677f6d8282)
+     exit_code=0 | status=completed | conclusion=success | created=2026-12-30T22:04:49Z | updated=2026-12-30T22:06:21Z
+     jobs: Production Build (163602823589=success), Static Quality & Unit Tests (163602824038=success), SCA & Secret Scan (Gitleaks) (163602824260=success)
+     job_163602824260_key_lines:
+       GITLEAKS_VERSION="8.30.1" | gitleaks_8.30.1_linux_x64.tar.gz: OK | 8.30.1
+       [SCA] PASS (high=0, critical=0, moderate=6, low=1) -> reports/security/sca-audit.json
+       [SECRET_SCAN] PASS (files=793, findings=0, gitleaks=PASS) -> reports/security/secret-scan.json
+
+[03] corepack pnpm run lint
+     exit_code=0 | started=2026-12-31T07:51:48.097Z | duration=104758ms
+     summary: reports/static/eslint.json -> files=359, errors=0, warnings=0
+
+[04] corepack pnpm run typecheck
+     exit_code=0 | started=2026-12-31T07:53:32.924Z | duration=68207ms
+     summary: tsc --noEmit passed
+
+[05] corepack pnpm run test:contract
+     exit_code=0 | started=2026-12-31T07:54:41.136Z | duration=6153ms
+     summary: [CONTRACT] PASS (11/11) -> reports/contract/fail-closed.json
+
+[06] corepack pnpm run ops:observability-check
+     exit_code=0 | started=2026-12-31T07:54:47.294Z | duration=5562ms
+     summary: [OBSERVABILITY_CHECK] PASS (4/4) -> reports/ops/observability.json
+
+[07] corepack pnpm run security:sca
+     exit_code=1 | started=2026-12-31T07:51:59.536Z | duration=9501ms
+     summary: [SCA] FAIL (exit=1, high=5, critical=0) -> reports/security/sca-audit.json
+     counts_all: info=0, low=5 (4 unique), moderate=13 (10 unique), high=5 (5 unique), critical=0, totalDependencies=1190
+     counts_prod (corepack pnpm audit --prod --json): info=0, low=4, moderate=7, high=0, critical=0
+     high_advisories (devDependencies only):
+       - GHSA-rx28-c24h-x234 | ws@8.23.0 | >=8.23.2 | .>@lhci/cli>lighthouse>puppeteer-core>ws
+       - GHSA-w7p6-25gg-jppr | ws@8.23.0 | >=8.23.2 | .>@lhci/cli>lighthouse>puppeteer-core>ws
+       - GHSA-8862-65x6-997w | ws@8.23.0 | >=8.23.4 | .>@lhci/cli>lighthouse>puppeteer-core>ws
+       - GHSA-25qv-j4h4-x525 | ws@8.23.0 | >=8.23.4 | .>@lhci/cli>lighthouse>puppeteer-core>ws
+       - GHSA-2xrw-5p2q-h55j | js-yaml@4.3.2 | >=4.3.3 | .>eslint>@eslint/eslintrc>js-yaml
+
+[08] corepack pnpm run security:secrets
+     exit_code=0 | started=2026-12-31T07:52:09.082Z | duration=12294ms
+     summary: [SECRET_SCAN] PASS (files=793, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH) -> reports/security/secret-scan.json
+
+[09] corepack pnpm run security:sast
+     exit_code=0 | started=2026-12-31T07:52:21.459Z | duration=191383ms
+     summary: [SAST] PASS (6/6) -> reports/security/sast-fail-closed.json (files=359, errors=0, warnings=0)
+
+[10] corepack pnpm run db:migrate:fresh
+     exit_code=0 | started=2026-12-31T07:52:08.936Z | duration=18128ms
+     summary: [DB_MIGRATE_FRESH] PASS (mode=pglite-dev, migrations=9, tables=17/17, forceRls=17/17, secCtrl04IndexesPresent=true, appendOnlyRevocationsVerified=true, d109ConstraintsVerified=true)
+
+[11] corepack pnpm run db:migrate:previous
+     exit_code=0 | started=2026-12-31T07:52:27.136Z | duration=19951ms
+     summary: [DB_MIGRATE_FROM_PREVIOUS] PASS (mode=pglite-dev, appliedFromPrevious=20261231000001, tables=17/17, forceRls=17/17, refErrors=0)
+
+[12] corepack pnpm exec vitest run --project integration --no-file-parallelism tests/integration/payment-webhook.test.ts tests/integration/payments-checkout.test.ts tests/integration/checkout-outcome.test.ts tests/integration/rls-isolation.test.ts tests/integration/communications-outbox.test.ts
+     exit_code=0 | started=2026-12-31T07:52:57.715Z | duration=109190ms (vitest 103.85s)
+     summary: Test Files 5 passed (5) | Tests 20 passed (20)
+       - rls-isolation.test.ts: 10 passed (9538ms)
+       - communications-outbox.test.ts: 2 passed (15236ms)
+       - payment-webhook.test.ts: 4 passed (25154ms)
+       - payments-checkout.test.ts: 3 passed (20420ms)
+       - checkout-outcome.test.ts: 1 passed (6263ms)
+
+[13] corepack pnpm run build
+     exit_code=0 | started=2026-12-31T07:54:58.150Z | duration=83666ms
+     summary: Next.js 16.4.6 (Turbopack); compiled 31.0s; tsc 38.2s; /inscripciones/[eventId]/resultado absent; /api/webhooks/stripe, /checkout, /outcome, /participants dynamic (f)
+
+[14] .next/static/** secret leak scan (node inline script -> reports/security/next-static-secret-scan.json)
+     exit_code=0 | started=2026-12-31T07:56:21.856Z | duration=266ms
+     patterns: STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, RESEND_API_KEY, SUPABASE_SERVICE_ROLE_KEY, MIGRATION_DATABASE_URL, sk_live_, pk_live_, rk_live_ (+6 regexes literales)
+     summary: scannedFiles=32, hitsCount=0, hits=[]
+
+[15] corepack pnpm exec prettier --check docs/agentic/packets/P4-012.md docs/evidence/W04/P4-012/*.md
+     exit_code=0 | summary: All matched files use Prettier code style!
