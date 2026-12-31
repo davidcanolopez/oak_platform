@@ -1,0 +1,39 @@
+# Comandos ejecutados y códigos de salida — P5-009 (base 231d81c39c90d85388fcb0a28c4b06b10471dd8c)
+
+1. corepack pnpm install --frozen-lockfile --prefer-offline
+   -> exit 0 (1m 47.9s, pnpm 10.34.9)
+
+2. corepack pnpm exec vitest run tests/unit/organizer-analytics.test.ts --reporter=default
+   -> exit 0 (1/1 file, 11/11 tests, 215ms)
+
+3. corepack pnpm exec vitest run tests/integration/organizer-analytics.test.ts --no-file-parallelism --reporter=default
+   -> exit 0 (1/1 file, 4/4 tests, 12093ms)
+
+4. corepack pnpm format:check
+   -> exit 0 (All matched files use Prettier code style!)
+
+5. corepack pnpm lint
+   -> exit 0 (eslint . --max-warnings=0; files=373, errors=0, warnings=0)
+
+6. corepack pnpm typecheck
+   -> exit 0 (tsc --noEmit)
+
+7. corepack pnpm test:contract
+   -> exit 0 (PASS 11/11 -> reports/contract/fail-closed.json)
+
+8. corepack pnpm security:sast
+   -> exit 0 (PASS 6/6 -> reports/security/sast-fail-closed.json)
+
+9. corepack pnpm security:secrets
+   -> exit 0 (PASS files=816, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH -> reports/security/secret-scan.json)
+
+10. corepack pnpm test:coverage
+    -> exit 0 (48/48 unit files, 442/442 tests, 106.98s)
+    -> Global: 98.64% L (10449/10593), 95.42% B (8215/8609), 99.08% F (1842/1859), 98.61% S (10612/10761)
+    -> P5-009 diff src/: 100.00% L (135/135), 100.00% B (68/68)
+
+11. corepack pnpm exec vitest run --project integration --no-file-parallelism --reporter=default
+    -> exit 0 (22/22 integration files, 100/100 tests, 335.68s; organizer-analytics.test.ts 4/4 en 10522ms)
+
+12. corepack pnpm build
+    -> exit 0 (Next.js 16.4.6 Turbopack; rutas activas /api/v1/pro/events/[eventId]/analytics y /api/v1/pro/organizations/[organizationId]/summary)
