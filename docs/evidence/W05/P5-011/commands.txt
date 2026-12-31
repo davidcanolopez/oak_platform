@@ -1,0 +1,74 @@
+# Comandos ejecutados y resultados verificables — P5-011 (Vía B)
+# Base: master @ 7d07a7cdb82347273f101b4cea9dceabf653b5b0
+# Rama: feat/p5-011-organizer-briefing
+
+$ corepack pnpm install --frozen-lockfile --prefer-offline
+EXIT=0 (Lockfile is up to date, +976 packages, 1m 38.3s)
+
+$ corepack pnpm run db:migrate:fresh
+[DB_MIGRATE_FRESH] PASS (mode=pglite-dev, tables=17/17, forceRls=17/17) -> reports/db/migrate-fresh.json (DEV_PRECHECK_ONLY)
+
+$ corepack pnpm run db:migrate:previous
+[DB_MIGRATE_FROM_PREVIOUS] PASS (mode=pglite-dev, tables=17/17, forceRls=17/17, refErrors=0) -> reports/db/migrate-previous.json (DEV_PRECHECK_ONLY)
+
+$ corepack pnpm run db:seed:check
+[SEED_IDEMPOTENCY_CHECK] PASS (mode=pglite-dev, tables=17/17, forceRls=17/17, regCents=18650, payCents=17050) -> reports/db/seed-check.json (DEV_PRECHECK_ONLY)
+
+$ corepack pnpm run format:check
+All matched files use Prettier code style!
+EXIT_FMT=0
+
+$ corepack pnpm run lint
+EXIT_LINT=0 (files=372 errors=0 warnings=0)
+
+$ corepack pnpm run typecheck
+EXIT_TSC=0
+
+$ corepack pnpm run test:contract
+[CONTRACT] PASS (11/11) -> reports/contract/fail-closed.json
+EXIT_CONTRACT=0
+
+$ corepack pnpm run ops:observability-check
+[OBSERVABILITY_CHECK] PASS (4/4) -> reports/ops/observability.json
+EXIT_OBS=0
+
+$ corepack pnpm run security:sca
+[SCA] PASS (high=0, critical=0, moderate=13, low=5) -> reports/security/sca-audit.json
+EXIT_SCA=0
+
+$ corepack pnpm run security:sast
+[SAST] PASS (6/6) -> reports/security/sast-fail-closed.json
+EXIT_SAST=0
+
+$ corepack pnpm run security:secrets
+[SECRET_SCAN] PASS (files=812, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH) -> reports/security/secret-scan.json
+EXIT_SECRETS=0
+
+$ corepack pnpm run test:coverage
+Test Files  47 passed (47)
+     Tests  432 passed (432)
+EXIT_COV=0
+GLOBAL LINES: 98.64% (10666/10812)
+GLOBAL BRANCHES: 95.25% (8351/8767)
+TOTAL_DIFF_SRC: L=547/549 (99.64%) B=304/334 (91.02%)
+  - src/modules/communications/domain/briefing-outbox.ts: L=141/141 (100.00%) B=69/71 (97.18%)
+  - src/modules/communications/application/list-event-communications.ts: L=17/17 (100.00%) B=7/8 (87.50%)
+  - src/modules/communications/application/preview-organizer-briefing.ts: L=32/32 (100.00%) B=15/18 (83.33%)
+  - src/modules/communications/application/send-organizer-briefing.ts: L=63/63 (100.00%) B=37/40 (92.50%)
+  - src/modules/communications/application/retry-briefing-batch.ts: L=47/47 (100.00%) B=37/38 (97.37%)
+  - src/modules/communications/infrastructure/briefing-rate-limiter.ts: L=14/14 (100.00%) B=6/6 (100.00%)
+  - src/modules/communications/infrastructure/communication-outbox-repository.ts (diff): L=88/88 (100.00%) B=52/52 (100.00%)
+  - src/modules/communications/infrastructure/resend-email-client.ts (diff): L=33/33 (100.00%) B=22/25 (88.00%)
+  - src/modules/communications/index.ts (diff): L=96/98 (97.96%) B=59/76 (77.63%)
+  - src/app/api/v1/pro/events/[eventId]/communications/route.ts: L=4/4 (100.00%) B=0/0 (100.00%)
+  - src/app/api/v1/pro/events/[eventId]/communications/preview/route.ts: L=4/4 (100.00%) B=0/0 (100.00%)
+  - src/app/api/v1/pro/events/[eventId]/communications/send/route.ts: L=4/4 (100.00%) B=0/0 (100.00%)
+  - src/app/api/v1/pro/events/[eventId]/communications/batches/[batchId]/retry/route.ts: L=4/4 (100.00%) B=0/0 (100.00%)
+
+$ corepack pnpm exec vitest run --project integration --no-file-parallelism
+Test Files  21 passed (21)
+     Tests  97 passed (97)
+EXIT_INT=0
+
+$ corepack pnpm run build
+EXIT_BUILD=0 (Next.js 16.4.6 Turbopack; 4 dynamic communications routes compiled)

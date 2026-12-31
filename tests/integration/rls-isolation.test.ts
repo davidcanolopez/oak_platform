@@ -707,6 +707,7 @@ describe("P2-006 Exhaustive RLS Isolation & Hardening Suite (17/17 business tabl
       "20261229000001",
       "20261230000001",
       "20261231000001",
+      "20270101000001",
     ]);
 
     const fnRes = await sharedExecutor.query<{ proname: string; prosecdef: boolean }>(
@@ -2139,5 +2140,118 @@ describe("P2-006 Exhaustive RLS Isolation & Hardening Suite (17/17 business tabl
       },
       sharedExecutor,
     );
+  });
+
+  it("enforces P5-011 briefing_batches FORCE RLS (0 policies), ACLs and SYSTEM_COMPENSATION-only briefing RPCs", async () => {
+    const rlsRes = await sharedExecutor.query<{
+      relrowsecurity: boolean;
+      relforcerowsecurity: boolean;
+    }>(
+      `SELECT c.relrowsecurity, c.relforcerowsecurity
+         FROM pg_class c
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relname = 'briefing_batches'`,
+    );
+    expect(rlsRes.rows).toEqual([{ relrowsecurity: true, relforcerowsecurity: true }]);
+
+    const policyCount = await sharedExecutor.query<{ count: string }>(
+      `SELECT count(*)::text AS count
+         FROM pg_policies
+        WHERE schemaname = 'public' AND tablename = 'briefing_batches'`,
+    );
+    expect(Number(policyCount.rows[0]?.count ?? -1)).toBe(0);
+
+    const briefingRpcs = [
+      "oak_assert_briefing_event_access",
+      "oak_resolve_briefing_recipients",
+      "oak_store_briefing_preview",
+      "oak_commit_briefing_batch",
+      "oak_claim_briefing_batch_outbox",
+      "oak_mark_briefing_outbox_sent",
+      "oak_mark_briefing_outbox_failed",
+      "oak_get_briefing_batch_status",
+      "oak_list_briefing_batches",
+    ];
+    const fnRes = await sharedExecutor.query<{ proname: string; prosecdef: boolean }>(
+      `SELECT p.proname, p.prosecdef
+         FROM pg_proc p
+         JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public' AND p.proname = ANY($1::text[])
+        ORDER BY p.proname`,
+      [briefingRpcs],
+    );
+    expect(fnRes.rows).toHaveLength(9);
+    for (const row of fnRes.rows) {
+      expect(row.prosecdef).toBe(true);
+    }
+
+    const deniedCalls = [
+      `SELECT * FROM public.briefing_batches`,
+      `SELECT * FROM public.oak_assert_briefing_event_access('${IDS.owner1}'::uuid, '${IDS.evOrg1Pub}'::uuid, ARRAY['ORG_OWNER']::text[], true)`,
+      `SELECT * FROM public.oak_resolve_briefing_recipients('${IDS.owner1}'::uuid, '${IDS.evOrg1Pub}'::uuid, NULL, NULL, ARRAY['ORG_OWNER']::text[])`,
+      `SELECT * FROM public.oak_store_briefing_preview('${IDS.owner1}'::uuid, '${IDS.evOrg1Pub}'::uuid, repeat('a', 64), '2026-12-31T10:15:00Z'::timestamptz, repeat('b', 64), 'Asunto', 'Mensaje de prueba', 1, '2026-12-31T10:00:00Z'::timestamptz)`,
+      `SELECT * FROM public.oak_commit_briefing_batch('${IDS.owner1}'::uuid, '${IDS.evOrg1Pub}'::uuid, gen_random_uuid(), repeat('a', 64), repeat('c', 64), repeat('b', 64), 'Asunto', 'Mensaje de prueba', ARRAY['${IDS.athleteA}'::uuid], ARRAY['${IDS.regAConfirmed}'::uuid], gen_random_uuid())`,
+      `SELECT * FROM public.oak_claim_briefing_batch_outbox('${IDS.owner1}'::uuid, '${IDS.evOrg1Pub}'::uuid, gen_random_uuid(), 'SEND')`,
+      `SELECT * FROM public.oak_mark_briefing_outbox_sent('${IDS.commAOrg1}'::uuid, gen_random_uuid(), 'msg_denied')`,
+      `SELECT * FROM public.oak_mark_briefing_outbox_failed('${IDS.commAOrg1}'::uuid, gen_random_uuid(), 'ERR', false, 60, 5)`,
+      `SELECT * FROM public.oak_get_briefing_batch_status('${IDS.owner1}'::uuid, '${IDS.evOrg1Pub}'::uuid, gen_random_uuid())`,
+      `SELECT * FROM public.oak_list_briefing_batches('${IDS.owner1}'::uuid, '${IDS.evOrg1Pub}'::uuid, 10, 0)`,
+    ];
+
+    for (const ctx of [
+      { kind: "anonymous" as const },
+      { kind: "authenticated" as const, userId: IDS.owner1 },
+      { kind: "authenticated" as const, userId: IDS.adminMfa },
+    ]) {
+      for (const sql of deniedCalls) {
+        await expect(
+          withRlsContext(ctx, async (tx) => tx.query(sql), sharedExecutor),
+        ).rejects.toThrow(/permission denied|OAK_FORBIDDEN/i);
+      }
+    }
+
+    for (const sql of deniedCalls) {
+      await expect(
+        sharedExecutor.transaction(async (tx) => {
+          await tx.query("SET LOCAL ROLE oak_app_runtime");
+          await tx.query(sql);
+        }),
+      ).rejects.toThrow(/permission denied|OAK_FORBIDDEN/i);
+    }
+
+    for (const wrongScope of ["SYSTEM_WEBHOOK", "MIGRATION_OR_SEED", "ADMIN_SUPPORT"] as const) {
+      await expect(
+        withSystemBypassTx(
+          {
+            scope: wrongScope,
+            correlationId: IDS.correlationId,
+            reason: `Negative test wrong scope ${wrongScope} on briefing RPC`,
+          },
+          async (tx) =>
+            tx.query(`SELECT * FROM public.oak_list_briefing_batches($1::uuid, $2::uuid, 10, 0)`, [
+              IDS.owner1,
+              IDS.evOrg1Pub,
+            ]),
+          sharedExecutor,
+        ),
+      ).rejects.toThrow(/OAK_FORBIDDEN/i);
+    }
+
+    // Direct call to RPC for SUSPENDED organization must be rejected even with SYSTEM_COMPENSATION.
+    await expect(
+      withSystemBypassTx(
+        {
+          scope: "SYSTEM_COMPENSATION",
+          correlationId: IDS.correlationId,
+          reason: "Ensure SUSPENDED organization is denied inside briefing RPC",
+        },
+        async (tx) =>
+          tx.query(`SELECT * FROM public.oak_list_briefing_batches($1::uuid, $2::uuid, 10, 0)`, [
+            IDS.owner1,
+            IDS.evOrgSuspPub,
+          ]),
+        sharedExecutor,
+      ),
+    ).rejects.toThrow(/OAK_FORBIDDEN/i);
   });
 });
