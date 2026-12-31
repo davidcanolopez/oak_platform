@@ -96,7 +96,11 @@
   "type": "module",
   "pnpm": {
     "overrides": {
-      "eslint>cross-spawn": "7.1.2"
+      "eslint>cross-spawn": "7.1.2",
+      "puppeteer-core>ws": "8.23.4",
+      "storybook>ws": "8.23.4",
+      "@eslint/eslintrc>js-yaml": "4.3.3",
+      "@secretlint/formatter>js-yaml": "4.3.3"
     }
   }
 }
