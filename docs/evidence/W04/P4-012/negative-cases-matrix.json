@@ -5,7 +5,7 @@
   "evaluatedAtUtc": "2026-12-31T07:56:22Z",
   "dbRuntime": "@electric-sql/pglite@0.5.16 (PG WASM mono-sesión; PostgreSQL real obligatorio en staging/G6)",
   "overallVerdict": "NO-GO",
-  "blockingReason": "security:sca exit 1 (high=5, critical=0 en devDependencies ws@8.23.0 x4 y js-yaml@4.3.2 x1); 0 hallazgos P0/P1 en código OAK.",
+  "blockingReason": "security:sca exit 1 (high=5, critical=0 en devDependencies ws@8.23.0 x4 y js-yaml@4.3.2 x1, publicados la noche 2026-12-30/31) sobre cbb14c1ddc39836ec6718075b648c1677f6d8282; remediación activa en SEC-SCA-01 (chore/sca-remediation, DoR 69465e59) y certificación post-parche en SEC-SCA-01 y P4-014/G5. 0 hallazgos P0/P1 en código OAK.",
   "outOfSnapshot": [
     "P4-009 (src/app/inscripciones/[eventId]/resultado/page.tsx)",
     "P5-008 (src/app/api/v1/pro/events/[eventId]/participants/export/route.ts / SafeCsvCell)",

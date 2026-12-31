@@ -32,7 +32,7 @@ PRs fusionados incluidos en el snapshot `master @ cbb14c1ddc39836ec6718075b648c1
 
 | ID | Severidad | Ámbito | Ubicación exacta / Evidencia | Impacto y remediación requerida |
 | --- | --- | --- | --- | --- |
-| **`SCA-HIGH-20261231`** | **`HIGH` (Bloqueante `NO-GO` por `AMB-P412-03` y `G5`)** | Dependencias (`devDependencies`) | `pnpm-lock.yaml` (`69ac4ee`, sin cambios desde `P3-MNT-03`); `reports/security/sca-audit.json` (`2026-12-31T07:52:08.597Z`) | `5` advisories **`HIGH`** nuevos en el feed npm vivo (`ws@8.23.0` x4 vía `@lhci/cli`, `js-yaml@4.3.2` x1 vía `eslint`). **`0` en `--prod` (`high=0, critical=0`).** Remediación: PR `P4-MNT-02` (`devops-release`) aplicando `pnpm.overrides` / actualización a `ws >=8.23.4` y `js-yaml >=4.3.3` y re-ejecutando `security:sca`. |
+| **`SCA-HIGH-20261231`** | **`HIGH` (Bloqueante `NO-GO` por `AMB-P412-03` y `G5`)** | Dependencias (`devDependencies`) | `pnpm-lock.yaml` (`69ac4ee`, sin cambios desde `P3-MNT-03`); `reports/security/sca-audit.json` (`2026-12-31T07:52:08.597Z`) | `5` advisories **`HIGH`** dev-only publicados la noche `2026-12-30/31` en el feed npm vivo (`ws@8.23.0` x4 vía `@lhci/cli`, `js-yaml@4.3.2` x1 vía `eslint`) sobre **`cbb14c1d`**. **`0` en `--prod` (`high=0, critical=0`).** Remediación activa en curso: **`SEC-SCA-01` (`chore/sca-remediation`, DoR `69465e59`)**; la certificación `security:sca = PASS` post-parche recaerá en `SEC-SCA-01` y en `P4-014`/`G5`. |
 | **`DOC-AL04-CONFLICT`** | **`P2` pre-`G6`** | Documental / Alertas (`AMB-P412-02`) | `docs/security/THREAT_MODEL.md:111` vs `docs/architecture/contracts/oak-events.v1.json:56,851` | Conflicto normativo: `THREAT_MODEL.md:111` define `AL-04` como `5xx > 2%` / caída `/api/health`, mientras `oak-events.v1.json:56,851` y `process-stripe-webhook.ts:198-215,285-300` asignan `AL-04` a `LATE_SETTLEMENT_CONFLICT`. Sin editar ninguno de los dos documentos congelados. Remediación pre-`G6`: micro-enmienda aprobada asignando ID único (p. ej. `AL-07`) a `LATE_SETTLEMENT_CONFLICT` o actualizando `THREAT_MODEL.md`. |
 | **`AMB-P412-05`** | **`P2` pre-`G6`** *(escala a **`P1`** si staging/prod es multi-réplica o sin trusted proxy)* | Rate limiting & IP (`TM-11`) | `src/modules/identity/infrastructure/rate-limiter.ts:42-61,63-128`; `src/modules/payments/infrastructure/webhook-rate-limit.ts:1-52`; `src/modules/{athlete,catalog,registration}/infrastructure/*-rate-limiter.ts` | (1) `extractClientIp` (`:47-60`) confía en el primer hop de `x-forwarded-for` (controlable por cliente si el proxy no sobrescribe/elimina) con fallback `x-real-ip` y `"127.0.0.1"` compartido (riesgo de denegación entre usuarios si faltan cabeceras). (2) `createInMemoryRateLimiter` (`:63-128`) es un `Map` por proceso con `maxEntries=10_000` y expulsión **FIFO** (`:80-85`): rotando `X-Forwarded-For` un atacante puede evadir límites IP o expulsar buckets activos incluso en instancia única, y en multi-réplica cada réplica mantiene su propio contador. **Mitigaciones hoy:** pre-staging mono-instancia, HMAC `stripe-signature` obligatorio, anti-enumeración `TM-07` y límites por `userId` en checkout/`/pro`. **Remediación pre-`G6`:** leer IP real solo desde cabecera de proxy de confianza o índice right-to-left con `TRUSTED_PROXY_HOPS` + store distribuido compartido (Redis/Upstash/WAF edge). |
 | **`SEC-HDR-CSP-HSTS`** | **`P2` pre-`G5`/`G6`** | Cabeceras HTTP (`TM-09`) | `next.config.ts:3-8` | Existen `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` y `poweredByHeader: false`, pero **faltan `Content-Security-Policy` (CSP) y `Strict-Transport-Security` (HSTS)**. Exigible antes de `DAST`/`G5` y despliegue `staging`/`G6`. |
@@ -61,11 +61,11 @@ PRs fusionados incluidos en el snapshot `master @ cbb14c1ddc39836ec6718075b648c1
 
 | GHSA | Paquete | Parche | Ruta (`pnpm audit`) | Ámbito | Remediación / Fecha límite |
 | --- | --- | --- | --- | --- | --- |
-| `GHSA-rx28-c24h-x234` | `ws@8.23.0` | `>=8.23.2` | `.>@lhci/cli>lighthouse>puppeteer-core>ws` | `devDep` | `P4-MNT-02` inmediato (pre-`G5`) |
-| `GHSA-w7p6-25gg-jppr` | `ws@8.23.0` | `>=8.23.2` | `.>@lhci/cli>lighthouse>puppeteer-core>ws` | `devDep` | `P4-MNT-02` inmediato (pre-`G5`) |
-| `GHSA-8862-65x6-997w` | `ws@8.23.0` | `>=8.23.4` | `.>@lhci/cli>lighthouse>puppeteer-core>ws` | `devDep` | `P4-MNT-02` inmediato (pre-`G5`) |
-| `GHSA-25qv-j4h4-x525` | `ws@8.23.0` | `>=8.23.4` | `.>@lhci/cli>lighthouse>puppeteer-core>ws` | `devDep` | `P4-MNT-02` inmediato (pre-`G5`) |
-| `GHSA-2xrw-5p2q-h55j` | `js-yaml@4.3.2` | `>=4.3.3` | `.>eslint>@eslint/eslintrc>js-yaml` | `devDep` | `P4-MNT-02` inmediato (pre-`G5`) |
+| `GHSA-rx28-c24h-x234` | `ws@8.23.0` | `>=8.23.2` | `.>@lhci/cli>lighthouse>puppeteer-core>ws` | `devDep` | `SEC-SCA-01` (`chore/sca-remediation`, en curso) |
+| `GHSA-w7p6-25gg-jppr` | `ws@8.23.0` | `>=8.23.2` | `.>@lhci/cli>lighthouse>puppeteer-core>ws` | `devDep` | `SEC-SCA-01` (`chore/sca-remediation`, en curso) |
+| `GHSA-8862-65x6-997w` | `ws@8.23.0` | `>=8.23.4` | `.>@lhci/cli>lighthouse>puppeteer-core>ws` | `devDep` | `SEC-SCA-01` (`chore/sca-remediation`, en curso) |
+| `GHSA-25qv-j4h4-x525` | `ws@8.23.0` | `>=8.23.4` | `.>@lhci/cli>lighthouse>puppeteer-core>ws` | `devDep` | `SEC-SCA-01` (`chore/sca-remediation`, en curso) |
+| `GHSA-2xrw-5p2q-h55j` | `js-yaml@4.3.2` | `>=4.3.3` | `.>eslint>@eslint/eslintrc>js-yaml` | `devDep` | `SEC-SCA-01` (`chore/sca-remediation`, en curso) |
 
 #### Severidad `MODERATE` (`10` únicos / `13` rutas — mitigación y triaje en `P7-005` / `G5`)
 
@@ -91,7 +91,7 @@ PRs fusionados incluidos en el snapshot `master @ cbb14c1ddc39836ec6718075b648c1
 | `GHSA-2mvf-44v5-7m6v` | `minimatch@11.0.9` | `>=11.0.11` | `1` (`@lhci/cli` + **`--prod`** `@sentry/bundler-plugins`) | `P7-005` |
 | `GHSA-w4g8-mp59-hhc3` | `glob@14.0.6,13.0.7` | `>=15.0.14` | `2` (`@lhci/cli`/`storybook` + **`--prod`** `@sentry/bundler-plugins`) | `P7-005` |
 
-*(Owner de remediación `HIGH`: `devops-release` vía `P4-MNT-02`; triaje `MODERATE`/`LOW` + sustitución de `@cyclonedx/cdxgen` para `security:sbom`: `P7-005`.)*
+*(Owner de remediación `HIGH`: `devops-release` vía **`SEC-SCA-01` (`chore/sca-remediation`, DoR `69465e59`)** — certificación `security:sca = PASS` post-parche en `SEC-SCA-01` y `P4-014`/`G5`; triaje `MODERATE`/`LOW` + sustitución de `@cyclonedx/cdxgen` para `security:sbom`: `P7-005`.)*
 
 ---
 
@@ -132,6 +132,6 @@ PRs fusionados incluidos en el snapshot `master @ cbb14c1ddc39836ec6718075b648c1
 
 ## 7. Limitaciones honestas y criterios de salida para revertir `NO-GO`
 
-1. **Disparador único de `NO-GO`:** remediar los `5` advisories `HIGH` en `devDependencies` (`ws@8.23.0` x4, `js-yaml@4.3.2` x1) mediante PR de mantenimiento acotado (`P4-MNT-02`) y verificar `corepack pnpm run security:sca` en `exit 0` (`high=0, critical=0`). *(Nota: cuando se abra el PR documental de `P4-012`, el job remoto `SCA & Secret Scan (Gitleaks)` también consultará el feed npm vivo y es esperable que falle con `high=5` hasta fusionar `P4-MNT-02`.)*
+1. **Disparador único de `NO-GO` (`cbb14c1ddc39836ec6718075b648c1677f6d8282`):** `P4-012` conserva fielmente `high=5, critical=0` sobre `cbb14c1d` (sin mezclar resultados de otro SHA). Los `5` advisories dev-only (`ws@8.23.0` x4, `js-yaml@4.3.2` x1, publicados la noche `2026-12-30/31`) tienen remediación activa en curso en **`SEC-SCA-01` (`chore/sca-remediation`, DoR `69465e59`)**; la certificación `security:sca = PASS` post-parche recaerá en **`SEC-SCA-01`** y en **`P4-014`/`G5`**. *(Nota: en el PR documental de `P4-012`, el job remoto `SCA & Secret Scan (Gitleaks)` también consultará el feed npm vivo y es esperable que falle con `high=5` hasta integrar `SEC-SCA-01`.)*
 2. **PostgreSQL real obligatorio en `staging`/`G6`:** `PGlite@0.5.16` es mono-sesión WASM; la contención multi-sesión (`25x` última plaza, `20x` webhook, `SKIP LOCKED`) debe revalidarse bajo `G3_DB_MODE=ephemeral-pg-url`.
 3. **Sin tráfico real ni credenciales vivas:** `0` llamadas reales a Stripe/Resend; no se ha ejecutado `DAST`, `SBOM` (`exit 2`), `test:perf`, `test:load` ni `a11y` manual.
