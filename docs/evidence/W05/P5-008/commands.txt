@@ -1,0 +1,49 @@
+# Comandos exactos ejecutados — P5-008 (feat/p5-008-participants-csv-export desde master @ 3f24e9d00f7e8b8cdd0651d06cb85cc6271db67a)
+
+1. corepack pnpm install --frozen-lockfile --prefer-offline
+   -> EXIT 0 (Packages: +976, Done in 1m 53.1s using pnpm v10.34.9)
+
+2. corepack pnpm run test:contract
+   -> EXIT 0 ([CONTRACT] PASS (11/11) -> reports/contract/fail-closed.json)
+
+3. corepack pnpm run security:secrets
+   -> EXIT 0 ([SECRET_SCAN] PASS (files=787, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH) -> reports/security/secret-scan.json)
+
+4. corepack pnpm run security:sca
+   -> EXIT 0 ([SCA] PASS (high=0, critical=0, moderate=6, low=1) -> reports/security/sca-audit.json)
+
+5. corepack pnpm run format:check
+   -> EXIT 0 (All matched files use Prettier code style!)
+
+6. corepack pnpm run typecheck
+   -> EXIT 0 (tsc --noEmit)
+
+7. corepack pnpm run lint
+   -> EXIT 0 (eslint . --max-warnings=0; 0 errors, 0 warnings)
+
+8. corepack pnpm run security:sast
+   -> EXIT 0 ([SAST] PASS (6/6), files=358 errors=0 warnings=0 -> reports/security/sast-fail-closed.json)
+
+9. corepack pnpm run test:coverage
+   -> EXIT 0 (Test Files: 46 passed (46); Tests: 420 passed (420))
+   -> Global: Lines 98.58% (10015/10159), Branches 95.31% (7873/8260), Functions 99.05% (1783/1800), Statements 98.55% (10178/10327)
+   -> Diff P5-008 src/: Lines 100.00% (178/178), Branches 93.98% (78/83)
+   -> domain/participants-csv.ts: L=87/87 (100%), B=41/41 (100%), F=17/17 (100%)
+   -> application/export-participants-csv.ts: L=19/19 (100%), B=12/12 (100%), F=1/1 (100%)
+   -> infrastructure/participants-csv-repository.ts: L=37/37 (100%), B=16/16 (100%), F=6/6 (100%)
+   -> infrastructure/organizer-events-rate-limiter.ts: L=14/14 (100%), B=6/6 (100%), F=4/4 (100%) [diff: 4/4 L, 2/2 B]
+   -> app/api/v1/pro/events/[eventId]/participants/export.csv/route.ts: L=6/6 (100%), B=2/2 (100%), F=1/1 (100%)
+   -> modules/organizer-ops/index.ts [diff]: L=25/25 (100%), B=5/10 (50%)
+
+   (Nota: una primera ejecución de test:coverage concurrente con security:sast sufrió un timeout de 5s en tests/unit/explorar-catalog.test.tsx por contención CPU; re-ejecutada en solitario pasó 46/46, 420/420.)
+
+10. corepack pnpm exec vitest run --project integration --no-file-parallelism --reporter=default
+    -> 19/20 files passed, 89/89 tests passed (incl. organizer-csv-export.test.ts 4/4 en 9072ms y organizer-participants.test.ts 4/4 en 12691ms)
+    -> 1 file ajeno (tests/integration/db-seed.test.ts) excedió hookTimeout 20_000ms en beforeAll (5 skipped)
+
+11. corepack pnpm exec vitest run tests/integration/db-seed.test.ts --no-file-parallelism --reporter=default
+    -> EXIT 0 (Test Files: 1 passed (1); Tests: 5 passed (5) en 13695ms)
+    -> Combinado verificado: 20/20 files, 94/94 tests (0 skips)
+
+12. corepack pnpm run build
+    -> EXIT 0 (Next.js 16.4.6 Turbopack; ruta activa ƒ /api/v1/pro/events/[eventId]/participants/export.csv)

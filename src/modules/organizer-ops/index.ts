@@ -31,6 +31,7 @@ import {
   unpublishEvent,
   updateEventDraftOrEditableFields,
 } from "./application/organizer-events-service";
+import { exportParticipantsCsv } from "./application/export-participants-csv";
 import { listEventParticipants } from "./application/organizer-participants-service";
 import {
   OrganizerOpsDomainError,
@@ -52,6 +53,10 @@ import {
   createPgOrganizerParticipantsRepository,
   type OrganizerParticipantsRepository,
 } from "./infrastructure/organizer-participants-repository";
+import {
+  createPgParticipantsCsvRepository,
+  type ParticipantsCsvRepository,
+} from "./infrastructure/participants-csv-repository";
 
 export {
   assertPatchPayloadDoesNotMutateStatus,
@@ -148,6 +153,7 @@ export {
 export {
   assertOrganizerEventsReadRateLimit,
   assertOrganizerEventsWriteRateLimit,
+  assertOrganizerParticipantsCsvExportRateLimit,
   getDefaultOrganizerEventsRateLimiter,
   ORGANIZER_EVENTS_RATE_LIMIT_POLICIES,
 } from "./infrastructure/organizer-events-rate-limiter";
@@ -188,6 +194,51 @@ export {
   type ListEventParticipantsRepoInput,
   type OrganizerParticipantsRepository,
 } from "./infrastructure/organizer-participants-repository";
+export {
+  ANONYMIZED_FULL_NAME,
+  buildCsvContentDisposition,
+  buildParticipantsCsvExportAuditMetadata,
+  createParticipantsCsvReadableStream,
+  CSV_CRLF,
+  CSV_EXPORT_EVENT_TIMEZONE,
+  CSV_EXPORT_FORMAT,
+  CSV_EXPORT_HEADERS,
+  CSV_EXPORT_STREAM_BATCH_SIZE,
+  CSV_FILENAME_FALLBACK_SLUG,
+  CSV_FILENAME_MAX_SLUG_LENGTH,
+  CsvExportEventIdParamSchema,
+  csvExportLimitExceededError,
+  escapeRfc4180Field,
+  formatCsvCell,
+  formatCsvHeaderRow,
+  formatCsvRow,
+  formatNonNegativeCentsForCsv,
+  formatUtcOffsetMinutes,
+  formatUtcToMadridIso,
+  MAX_CSV_EXPORT_ROWS,
+  neutralizeCsvFormulaCell,
+  ParticipantsCsvExportQuerySchema,
+  projectParticipantCsvRow,
+  sanitizeCsvExportSlug,
+  type ParticipantCsvCells,
+  type ParticipantCsvDbInput,
+  type ParticipantsCsvExportAuditMetadata,
+  type ParticipantsCsvExportAuditMetadataInput,
+  type ParticipantsCsvExportQuery,
+} from "./domain/participants-csv";
+export {
+  exportParticipantsCsv,
+  type ExportParticipantsCsvDependencies,
+  type ExportParticipantsCsvResult,
+} from "./application/export-participants-csv";
+export {
+  createPgParticipantsCsvRepository,
+  insertParticipantsExportAuditLog,
+  type ExportEventParticipantsCsvRepoInput,
+  type ExportEventParticipantsCsvRepoOutput,
+  type InsertParticipantsExportAuditLogInput,
+  type ParticipantsCsvRepository,
+} from "./infrastructure/participants-csv-repository";
 
 const MAX_EVENT_BODY_BYTES = 65_536;
 
@@ -198,11 +249,26 @@ export interface OrganizerOpsRuntimeOverrides {
   readonly organizerEventsRepository?: OrganizerEventsRepository;
   readonly organizerEventLifecycleRepository?: OrganizerEventLifecycleRepository;
   readonly organizerParticipantsRepository?: OrganizerParticipantsRepository;
+  readonly participantsCsvRepository?: ParticipantsCsvRepository;
   readonly rateLimiter?: AuthRateLimiter;
   readonly appUrl?: string;
   readonly appEnv?: string;
   readonly nowUtc?: Date;
 }
+
+export type OrganizerOpsCsvRouteResult =
+  | {
+      readonly kind: "csv";
+      readonly status: 200;
+      readonly stream: ReadableStream<Uint8Array>;
+      readonly headers: Record<string, string>;
+    }
+  | {
+      readonly kind: "error";
+      readonly status: number;
+      readonly body: unknown;
+      readonly headers: Record<string, string>;
+    };
 
 export interface OrganizerOpsRouteResult {
   readonly status: number;
@@ -792,5 +858,56 @@ export async function executeListEventParticipantsRoute(
     };
   } catch (error) {
     return buildErrorResult(error, correlationId, baseHeaders);
+  }
+}
+
+export async function executeExportEventParticipantsCsvRoute(
+  request: Request,
+  eventId: string,
+  overrides?: OrganizerOpsRuntimeOverrides,
+): Promise<OrganizerOpsCsvRouteResult> {
+  const correlationId = resolveCorrelationId(request.headers);
+  const baseHeaders = buildBaseHeaders(correlationId);
+
+  try {
+    const actor = await resolveProActor(request, overrides);
+    const rawQuery = extractListQueryObject(request.url);
+    const rateLimiter = overrides?.rateLimiter ?? getDefaultOrganizerEventsRateLimiter();
+    const organizationRepository =
+      overrides?.organizationRepository ?? createPgOrganizationRepository();
+    const organizerEventsRepository =
+      overrides?.organizerEventsRepository ?? createPgOrganizerEventsRepository();
+    const participantsCsvRepository =
+      overrides?.participantsCsvRepository ?? createPgParticipantsCsvRepository();
+    const nowUtc = overrides?.nowUtc ?? new Date();
+
+    const exported = await exportParticipantsCsv(eventId, rawQuery, {
+      actor,
+      organizationRepository,
+      organizerEventsRepository,
+      participantsCsvRepository,
+      rateLimiter,
+      correlationId,
+      nowUtc,
+      enforceRateLimit: true,
+    });
+
+    return {
+      kind: "csv",
+      status: 200,
+      stream: exported.stream,
+      headers: {
+        ...baseHeaders,
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": exported.contentDisposition,
+        "X-Content-Type-Options": "nosniff",
+      },
+    };
+  } catch (error) {
+    const errorResult = buildErrorResult(error, correlationId, baseHeaders);
+    return {
+      kind: "error",
+      ...errorResult,
+    };
   }
 }

@@ -17,6 +17,11 @@ export const ORGANIZER_EVENTS_RATE_LIMIT_POLICIES = {
     maxRequests: 20,
     windowMs: 60_000,
   },
+  CSV_EXPORT: {
+    policyId: "pro-csv-export-10per5m",
+    maxRequests: 10,
+    windowMs: 300_000,
+  },
 } as const satisfies Record<string, RateLimitPolicy>;
 
 export function getDefaultOrganizerEventsRateLimiter(): AuthRateLimiter {
@@ -40,6 +45,17 @@ export function assertOrganizerEventsWriteRateLimit(
 ): void {
   const key = hashRateLimitIdentifier(`pro-write:${userId}`);
   const result = rateLimiter.consume(key, ORGANIZER_EVENTS_RATE_LIMIT_POLICIES.WRITE);
+  if (!result.allowed) {
+    throw organizerOpsRateLimitExceededError(result.retryAfterSeconds);
+  }
+}
+
+export function assertOrganizerParticipantsCsvExportRateLimit(
+  rateLimiter: AuthRateLimiter,
+  userId: string,
+): void {
+  const key = hashRateLimitIdentifier(`pro-csv-export:${userId}`);
+  const result = rateLimiter.consume(key, ORGANIZER_EVENTS_RATE_LIMIT_POLICIES.CSV_EXPORT);
   if (!result.allowed) {
     throw organizerOpsRateLimitExceededError(result.retryAfterSeconds);
   }

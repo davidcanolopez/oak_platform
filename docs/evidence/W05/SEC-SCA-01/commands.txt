@@ -1,0 +1,41 @@
+# Comandos ejecutados y resultados verificados — SEC-SCA-01 (base master @ cbb14c1ddc39836ec6718075b648c1677f6d8282)
+
+0. Baseline previo a overrides (branch chore/sca-remediation):
+   git checkout -b chore/sca-remediation cbb14c1ddc39836ec6718075b648c1677f6d8282 -> EXIT=0
+   corepack pnpm audit --audit-level=high --json -> EXIT=1 (high=5, critical=0, moderate=13, low=5, totalDependencies=1190)
+   - 1255200 high ws >=8.0.0 <8.23.2 GHSA-rx28-c24h-x234 (8.23.0)
+   - 1255210 high js-yaml >=4.0.0 <4.3.3 GHSA-2xrw-5p2q-h55j (4.3.2)
+   - 1255213 high ws >=8.0.0 <8.23.2 GHSA-w7p6-25gg-jppr (8.23.0)
+   - 1255226 high ws >=8.0.0 <8.23.4 GHSA-8862-65x6-997w (8.23.0)
+   - 1255230 high ws >=8.0.0 <8.23.4 GHSA-25qv-j4h4-x525 (8.23.0)
+
+1. corepack pnpm install --no-frozen-lockfile -> EXIT=0 (Packages: +976, resolved 1188, pnpm v10.34.9)
+2. corepack pnpm install --frozen-lockfile -> EXIT=0 (Lockfile is up to date, resolution step is skipped)
+3. Verificación package.json y pnpm-lock.yaml vs cbb14c1d -> EXIT=0
+   deps_count=13 identical=true, devDeps_count=36 identical=true
+   scripts/engines/packageManager/type identical=true, badDeps=0, badOverrides=0
+   lock_ws_8_23_0=0, lock_ws_8_23_4=2, lock_js_yaml_4_3_2=0, lock_js_yaml_4_3_3=2, lock_js_yaml_5_5_0=2
+4. corepack pnpm why ws -> EXIT=0 (Found 1 version of ws: ws@8.23.4)
+5. corepack pnpm why js-yaml -> EXIT=0 (Found 2 versions: js-yaml@4.3.3 en @eslint/eslintrc y @secretlint/formatter; js-yaml@5.5.0 en @lhci/utils y rc-config-loader)
+6. Smoke toolchain y resolución runtime createRequire:
+   corepack pnpm exec lhci --version -> 0.16.1 (EXIT=0)
+   corepack pnpm exec storybook --version -> EXIT=1 ("pnpm" no se reconoce en PATH Windows; dispatcher.js delega subcomandos fuera de dev/build/index/ai/tools/skills a pnpm global para @storybook/cli)
+   corepack pnpm exec storybook build --help -> EXIT=0 (dist/bin/core.js)
+   createRequire -> storybook->ws=8.23.4, puppeteer-core->ws=8.23.4, @eslint/eslintrc->js-yaml=4.3.3, @secretlint/formatter->js-yaml=4.3.3, rc-config-loader->js-yaml=5.5.0, @lhci/utils->js-yaml=5.5.0 (EXIT=0)
+7. corepack pnpm run security:sca -> EXIT=0 (PASS high=0, critical=0, moderate=13, low=5 -> reports/security/sca-audit.json)
+8. corepack pnpm audit --prod --audit-level=high -> EXIT=0 (11 vulnerabilities found: 4 low | 7 moderate, totalDependencies=365)
+9. corepack pnpm run format:check -> EXIT=0 (re-ejecutado tras redactar los .md)
+10. corepack pnpm run lint -> EXIT=0 (files=359, errors=0, warnings=0)
+11. corepack pnpm run typecheck -> EXIT=0 (tsc --noEmit)
+12. corepack pnpm run security:sast -> EXIT=0 (PASS 6/6 -> reports/security/sast-fail-closed.json)
+13. corepack pnpm run security:secrets -> EXIT=0 (PASS files=793 pre-docs / files=797 post-docs, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH)
+14. corepack pnpm run test:contract -> EXIT=0 (PASS 11/11 -> reports/contract/fail-closed.json)
+15. corepack pnpm run build -> EXIT=0 (Next.js 16.4.6 Turbopack -> reports/build/next-build.log)
+16. corepack pnpm run test:coverage -> EXIT=0 (45/45 files, 421/421 tests, skipped=0; lines=98.60%, statements=98.57%, functions=99.06%, branches=95.40%)
+17. G3_DB_MODE=pglite-dev (DEV_PRECHECK_ONLY — NO_CERTIFIES_G3_TCP conforme a ADR-001 §2.5):
+    corepack pnpm run db:migrate:fresh -> EXIT=0 (tables=17/17, forceRls=17/17)
+    corepack pnpm run db:migrate:previous -> EXIT=0 (tables=17/17, forceRls=17/17, refErrors=0)
+    corepack pnpm run db:seed:check -> EXIT=0 (tables=17/17, forceRls=17/17, regCents=18650, payCents=17050)
+18. corepack pnpm exec vitest run --project integration --no-file-parallelism -> EXIT=0 (20/20 files, 92/92 tests, skipped=0)
+19. corepack pnpm run test:e2e:critical -> EXIT=0 (PASS expected=26 unexpected=0 flaky=0 skipped=0 engine=system-chrome)
+20. corepack pnpm run test:a11y -> EXIT=0 (PASS tests=8 matrix=30/30 blockingCriticalSerious=0 engine=system-chrome)
