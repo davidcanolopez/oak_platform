@@ -185,13 +185,27 @@ const SECRET_RULES: readonly SecretReplacementRule[] = [
   },
 ];
 
-export function scrubString(input: string): string {
+const STRIPE_REFUND_ID_KEYS = new Set(["providerRefundId", "provider_refund_id"]);
+const STRIPE_REFUND_ID_PATTERN = /^re_[A-Za-z0-9]{14,28}$/;
+
+function isExemptStripeRefundId(entryKey: string | undefined, value: string): boolean {
+  return (
+    entryKey !== undefined &&
+    STRIPE_REFUND_ID_KEYS.has(entryKey) &&
+    STRIPE_REFUND_ID_PATTERN.test(value)
+  );
+}
+
+function scrubStringInternal(input: string, exemptResendApiKey: boolean): string {
   if (input.length === 0) {
     return input;
   }
 
   let output = input;
   for (const rule of SECRET_RULES) {
+    if (exemptResendApiKey && rule.tag === "resend_api_key") {
+      continue;
+    }
     rule.regex.lastIndex = 0;
     output = output.replace(rule.regex, rule.replace);
   }
@@ -213,13 +227,20 @@ export function scrubString(input: string): string {
   return output;
 }
 
-export function detectSensitiveStringIssues(input: string): string[] {
+export function scrubString(input: string): string {
+  return scrubStringInternal(input, false);
+}
+
+function detectSensitiveStringIssuesInternal(input: string, exemptResendApiKey: boolean): string[] {
   if (input.length === 0) {
     return [];
   }
 
   const issues: string[] = [];
   for (const rule of SECRET_RULES) {
+    if (exemptResendApiKey && rule.tag === "resend_api_key") {
+      continue;
+    }
     rule.regex.lastIndex = 0;
     if (rule.regex.test(input)) {
       issues.push(rule.tag);
@@ -243,6 +264,10 @@ export function detectSensitiveStringIssues(input: string): string[] {
   }
 
   return issues;
+}
+
+export function detectSensitiveStringIssues(input: string): string[] {
+  return detectSensitiveStringIssuesInternal(input, false);
 }
 
 export class PiiViolationError extends Error {
@@ -274,13 +299,14 @@ function scrubNode(
   ancestors: WeakSet<object>,
   shouldOmitKey: (key: string) => boolean,
   maxDepth: number,
+  entryKey?: string,
 ): unknown {
   if (value === null || value === undefined) {
     return value;
   }
 
   if (typeof value === "string") {
-    return scrubString(value);
+    return scrubStringInternal(value, isExemptStripeRefundId(entryKey, value));
   }
 
   if (typeof value === "number" || typeof value === "boolean") {
@@ -340,7 +366,14 @@ function scrubNode(
         }
         entries.push([
           scrubString(keyStr),
-          scrubNode(mapVal, depth + 1, ancestors, shouldOmitKey, maxDepth),
+          scrubNode(
+            mapVal,
+            depth + 1,
+            ancestors,
+            shouldOmitKey,
+            maxDepth,
+            typeof mapKey === "string" ? mapKey : undefined,
+          ),
         ]);
       }
       return Object.fromEntries(entries);
@@ -363,14 +396,22 @@ function scrubNode(
       return Object.fromEntries(baseEntries);
     }
 
-    const source = isPlainOrRecordObject(value) ? value : { ...value };
+    const isPlain = isPlainOrRecordObject(value);
+    const source = isPlain ? value : { ...value };
     const cleanEntries: Array<[string, unknown]> = [];
 
     for (const [key, entryValue] of Object.entries(source)) {
       if (PROTOTYPE_POLLUTION_KEYS.has(key) || shouldOmitKey(key)) {
         continue;
       }
-      const scrubbed = scrubNode(entryValue, depth + 1, ancestors, shouldOmitKey, maxDepth);
+      const scrubbed = scrubNode(
+        entryValue,
+        depth + 1,
+        ancestors,
+        shouldOmitKey,
+        maxDepth,
+        isPlain ? key : undefined,
+      );
       if (scrubbed !== undefined) {
         cleanEntries.push([scrubString(key), scrubbed]);
       }
@@ -412,13 +453,17 @@ function inspectNode(
   depth: number,
   ancestors: WeakSet<object>,
   violations: string[],
+  entryKey?: string,
 ): void {
   if (value === null || value === undefined) {
     return;
   }
 
   if (typeof value === "string") {
-    for (const issue of detectSensitiveStringIssues(value)) {
+    for (const issue of detectSensitiveStringIssuesInternal(
+      value,
+      isExemptStripeRefundId(entryKey, value),
+    )) {
       violations.push(`${issue}:${pathPrefix}`);
     }
     return;
@@ -475,12 +520,17 @@ function inspectNode(
       }
     }
 
-    const entries =
-      value instanceof Map
-        ? Array.from(value.entries(), ([k, v]) => [String(k), v] as const)
-        : Object.entries(value);
+    const isMap = value instanceof Map;
+    const isPlain = isPlainOrRecordObject(value);
+    const entries: ReadonlyArray<readonly [string, unknown, string | undefined]> = isMap
+      ? Array.from(value.entries(), ([k, v]) => [
+          String(k),
+          v,
+          typeof k === "string" ? k : undefined,
+        ])
+      : Object.entries(value).map(([k, v]) => [k, v, isPlain ? k : undefined]);
 
-    for (const [key, entryValue] of entries) {
+    for (const [key, entryValue, exemptionKey] of entries) {
       const childPath = `${pathPrefix}.${key}`;
       if (isForbiddenAuditKey(key)) {
         violations.push(`forbidden_key:${childPath}`);
@@ -489,7 +539,7 @@ function inspectNode(
       for (const keyIssue of detectSensitiveStringIssues(key)) {
         violations.push(`sensitive_key_${keyIssue}:${pathPrefix}`);
       }
-      inspectNode(entryValue, childPath, depth + 1, ancestors, violations);
+      inspectNode(entryValue, childPath, depth + 1, ancestors, violations, exemptionKey);
     }
   } finally {
     ancestors.delete(value);

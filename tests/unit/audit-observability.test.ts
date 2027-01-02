@@ -828,3 +828,300 @@ describe("Sentry sanitizers, sampling config and instrumentation", () => {
     ).not.toThrow();
   }, 15000);
 });
+
+describe("DEF-P4-011-01 Stripe refund ID exemption (hardened Option A)", () => {
+  // Dynamically constructed so scripts/security/secret-scan.mjs never sees long re_* literals.
+  const stripeRefund14 = ["re", "1234567890abcd"].join("_");
+  const stripeRefund17 = ["re", "3P411TtlBranchB01"].join("_");
+  const stripeRefund24 = ["re", "3P411TtlBranchB012345678"].join("_");
+  const stripeRefund28 = ["re", "3P411TtlBranchB0123456789012"].join("_");
+  const stripeRefund7 = ["re", "1234567"].join("_");
+  const stripeRefund13 = ["re", "1234567890abc"].join("_");
+  const stripeRefund29 = ["re", "3P411TtlBranchB01234567890123"].join("_");
+  const resendStyleUnderscore = ["re", "12345678", "AbCdEfGhIjKlMnOpQrStUvWx"].join("_");
+  const resendStyleDash = ["re", "3P411Ttl-BranchB01"].join("_");
+  const shortUnderscoreRefund = ["re", "p411", "ttl", "b", "01"].join("_");
+
+  it("AC-01: symmetrically preserves strict Stripe refund IDs for exact keys in plain/null-proto objects, Maps, logs and Sentry", () => {
+    const nullProtoPayload = Object.create(null) as Record<string, unknown>;
+    nullProtoPayload.provider_refund_id = stripeRefund14;
+
+    const payload: Record<string, unknown> = {
+      providerRefundId: stripeRefund17,
+      provider_refund_id: stripeRefund24,
+      nested: {
+        providerRefundId: stripeRefund28,
+        nullProto: nullProtoPayload,
+        refundMap: new Map<string, unknown>([
+          ["providerRefundId", stripeRefund17],
+          ["provider_refund_id", stripeRefund24],
+        ]),
+      },
+      nullableRefund: {
+        providerRefundId: null,
+      },
+    };
+
+    expect(inspectAuditMetadataViolations(payload)).toEqual([]);
+    expect(assertAuditMetadataSafe(payload)).toEqual({
+      providerRefundId: stripeRefund17,
+      provider_refund_id: stripeRefund24,
+      nested: {
+        providerRefundId: stripeRefund28,
+        nullProto: { provider_refund_id: stripeRefund14 },
+        refundMap: {
+          providerRefundId: stripeRefund17,
+          provider_refund_id: stripeRefund24,
+        },
+      },
+      nullableRefund: {
+        providerRefundId: null,
+      },
+    });
+
+    for (const redactAllTelemetryKeys of [false, true]) {
+      const scrubbed = scrubAuditMetadata(payload, { redactAllTelemetryKeys });
+      expect(scrubbed.providerRefundId).toBe(stripeRefund17);
+      expect(scrubbed.provider_refund_id).toBe(stripeRefund24);
+      const nested = scrubbed.nested as Record<string, unknown>;
+      expect(nested.providerRefundId).toBe(stripeRefund28);
+      expect((nested.nullProto as Record<string, unknown>).provider_refund_id).toBe(stripeRefund14);
+      expect(nested.refundMap).toEqual({
+        providerRefundId: stripeRefund17,
+        provider_refund_id: stripeRefund24,
+      });
+    }
+
+    const lines: string[] = [];
+    const logEntry = emitStructuredLog(
+      {
+        level: "info",
+        event: "payment.refund.recorded",
+        metadataSafe: {
+          providerRefundId: stripeRefund17,
+          provider_refund_id: stripeRefund24,
+        },
+      },
+      (line) => lines.push(line),
+    );
+    expect(logEntry.metadataSafe).toEqual({
+      providerRefundId: stripeRefund17,
+      provider_refund_id: stripeRefund24,
+    });
+    expect(lines[0]).toContain(stripeRefund17);
+    expect(lines[0]).toContain(stripeRefund24);
+
+    const sentryEvent = beforeSendSentryEvent({
+      type: undefined,
+      extra: {
+        providerRefundId: stripeRefund17,
+        provider_refund_id: stripeRefund24,
+      },
+      tags: {
+        providerRefundId: stripeRefund17,
+      },
+    });
+    expect(sentryEvent?.extra).toEqual({
+      providerRefundId: stripeRefund17,
+      provider_refund_id: stripeRefund24,
+    });
+    expect(sentryEvent?.tags).toEqual({
+      providerRefundId: stripeRefund17,
+    });
+  });
+
+  it("AC-02.1: blocks and redacts underscores or hyphens after re_ even under exact refund keys", () => {
+    const invalidTokens = [
+      syntheticResend,
+      resendStyleUnderscore,
+      resendStyleDash,
+      shortUnderscoreRefund,
+    ];
+
+    for (const key of ["providerRefundId", "provider_refund_id"] as const) {
+      for (const badValue of invalidTokens) {
+        const candidate = Object.fromEntries([[key, badValue]]);
+        const violations = inspectAuditMetadataViolations(candidate);
+        expect(violations.some((v) => v.startsWith("resend_api_key:"))).toBe(true);
+        expect(() => assertAuditMetadataSafe(candidate)).toThrow(PiiViolationError);
+
+        const scrubbed = scrubAuditMetadata(candidate, { redactAllTelemetryKeys: false });
+        expect(Reflect.get(scrubbed, key)).toBe(REDACTED_SECRET);
+        expect(JSON.stringify(scrubbed)).not.toContain(badValue);
+      }
+    }
+  });
+
+  it("AC-02.2: blocks and redacts out-of-range lengths, extra text, Arrays, Sets, URLs, Errors and class instances", () => {
+    class RefundRecord {
+      readonly providerRefundId = stripeRefund17;
+    }
+
+    const errorWithProp = Object.assign(new Error(stripeRefund17), {
+      name: stripeRefund17,
+      providerRefundId: stripeRefund17,
+      cause: new Error(stripeRefund24),
+    });
+
+    const cases: Array<{ label: string; payload: Record<string, unknown>; leak: string }> = [
+      { label: "len 7", payload: { providerRefundId: stripeRefund7 }, leak: stripeRefund7 },
+      { label: "len 13", payload: { providerRefundId: stripeRefund13 }, leak: stripeRefund13 },
+      { label: "len 29", payload: { providerRefundId: stripeRefund29 }, leak: stripeRefund29 },
+      {
+        label: "extra prefix",
+        payload: { providerRefundId: `ref=${stripeRefund17}` },
+        leak: stripeRefund17,
+      },
+      {
+        label: "array value",
+        payload: { providerRefundId: [stripeRefund17] },
+        leak: stripeRefund17,
+      },
+      {
+        label: "set value",
+        payload: { providerRefundId: new Set([stripeRefund17]) },
+        leak: stripeRefund17,
+      },
+      {
+        label: "url value",
+        payload: { providerRefundId: new URL(`https://oak.invalid/refunds/${stripeRefund17}`) },
+        leak: stripeRefund17,
+      },
+      {
+        label: "error name/message/cause/ownProp",
+        payload: { providerRefundId: errorWithProp },
+        leak: stripeRefund17,
+      },
+      {
+        label: "class instance",
+        payload: { refund: new RefundRecord() },
+        leak: stripeRefund17,
+      },
+    ];
+
+    for (const testCase of cases) {
+      const violations = inspectAuditMetadataViolations(testCase.payload);
+      expect(violations.length, testCase.label).toBeGreaterThan(0);
+      expect(
+        violations.some((v) => v.startsWith("resend_api_key:")),
+        testCase.label,
+      ).toBe(true);
+      expect(() => assertAuditMetadataSafe(testCase.payload), testCase.label).toThrow(
+        PiiViolationError,
+      );
+
+      for (const redactAllTelemetryKeys of [false, true]) {
+        const scrubbed = scrubAuditMetadata(testCase.payload, { redactAllTelemetryKeys });
+        const serialized = JSON.stringify(scrubbed);
+        expect(serialized, testCase.label).not.toContain(testCase.leak);
+        expect(serialized, testCase.label).toContain(REDACTED_SECRET);
+      }
+    }
+  });
+
+  it("AC-02.3: still runs every other secret and PII rule on exact refund keys", () => {
+    const cases: Array<{ value: string; expectedIssue: string; forbiddenSubstr: string }> = [
+      {
+        value: syntheticLiveStripe,
+        expectedIssue: "stripe_key",
+        forbiddenSubstr: syntheticLiveStripe,
+      },
+      {
+        value: syntheticWebhook,
+        expectedIssue: "stripe_webhook_secret",
+        forbiddenSubstr: syntheticWebhook,
+      },
+      {
+        value: nonReservedEmail,
+        expectedIssue: "non_reserved_email",
+        forbiddenSubstr: nonReservedEmail,
+      },
+      { value: syntheticDni, expectedIssue: "dni_or_nie_pattern", forbiddenSubstr: syntheticDni },
+      { value: syntheticNie, expectedIssue: "dni_or_nie_pattern", forbiddenSubstr: syntheticNie },
+      {
+        value: `https://oak.invalid/cb?token=${syntheticJwt}`,
+        expectedIssue: "sensitive_query_param",
+        forbiddenSubstr: syntheticJwt,
+      },
+      {
+        value: syntheticJwt,
+        expectedIssue: "jwt_token",
+        forbiddenSubstr: syntheticJwt,
+      },
+      {
+        value: `${stripeRefund17} ${nonReservedEmail}`,
+        expectedIssue: "non_reserved_email",
+        forbiddenSubstr: stripeRefund17,
+      },
+    ];
+
+    for (const testCase of cases) {
+      const payload = { providerRefundId: testCase.value };
+      const violations = inspectAuditMetadataViolations(payload);
+      expect(violations.some((v) => v.startsWith(`${testCase.expectedIssue}:`))).toBe(true);
+      expect(() => assertAuditMetadataSafe(payload)).toThrow(PiiViolationError);
+
+      const scrubbed = scrubAuditMetadata(payload, { redactAllTelemetryKeys: false });
+      expect(String(scrubbed.providerRefundId)).not.toContain(testCase.forbiddenSubstr);
+    }
+
+    const combinedPayload = { providerRefundId: `${stripeRefund17} ${nonReservedEmail}` };
+    const combinedViolations = inspectAuditMetadataViolations(combinedPayload);
+    expect(combinedViolations.some((v) => v.startsWith("resend_api_key:"))).toBe(true);
+    expect(combinedViolations.some((v) => v.startsWith("non_reserved_email:"))).toBe(true);
+    expect(scrubAuditMetadata(combinedPayload).providerRefundId).toBe(
+      `${REDACTED_SECRET} ${REDACTED_EMAIL}`,
+    );
+  });
+
+  it("AC-02.4: blocks and redacts non-allowlisted keys, casing variants, hyphenated keys and non-string Map keys", () => {
+    for (const key of [
+      "otherKey",
+      "note",
+      "PROVIDER_REFUND_ID",
+      "provider-refund-id",
+      "providerrefundid",
+      "ProviderRefundId",
+    ]) {
+      const payload = Object.fromEntries([[key, stripeRefund17]]);
+      const violations = inspectAuditMetadataViolations(payload);
+      expect(violations.some((v) => v.startsWith("resend_api_key:"))).toBe(true);
+      expect(() => assertAuditMetadataSafe(payload)).toThrow(PiiViolationError);
+      expect(Reflect.get(scrubAuditMetadata(payload, { redactAllTelemetryKeys: false }), key)).toBe(
+        REDACTED_SECRET,
+      );
+    }
+
+    const spoofedMapKey = { toString: () => "providerRefundId" };
+    const mapPayload = { refundMap: new Map<unknown, unknown>([[spoofedMapKey, stripeRefund17]]) };
+    expect(
+      inspectAuditMetadataViolations(mapPayload).some((v) => v.startsWith("resend_api_key:")),
+    ).toBe(true);
+    expect(JSON.stringify(scrubAuditMetadata(mapPayload))).not.toContain(stripeRefund17);
+  });
+
+  it("AC-02.5: fails closed for keyless helpers and when a Stripe refund ID is used as an object or Map key", () => {
+    expect(detectSensitiveStringIssues(stripeRefund17)).toContain("resend_api_key");
+    expect(scrubString(stripeRefund17)).toBe(REDACTED_SECRET);
+
+    const objKeyPayload = Object.fromEntries([[stripeRefund17, "ok"]]);
+    expect(
+      inspectAuditMetadataViolations(objKeyPayload).some((v) =>
+        v.startsWith("sensitive_key_resend_api_key:"),
+      ),
+    ).toBe(true);
+    expect(() => assertAuditMetadataSafe(objKeyPayload)).toThrow(PiiViolationError);
+    const scrubbedObjKey = scrubAuditMetadata(objKeyPayload, { redactAllTelemetryKeys: false });
+    expect(JSON.stringify(scrubbedObjKey)).not.toContain(stripeRefund17);
+    expect(Reflect.get(scrubbedObjKey, REDACTED_SECRET)).toBe("ok");
+
+    const mapKeyPayload = { refundMap: new Map<string, unknown>([[stripeRefund17, "ok"]]) };
+    expect(
+      inspectAuditMetadataViolations(mapKeyPayload).some((v) =>
+        v.startsWith("sensitive_key_resend_api_key:"),
+      ),
+    ).toBe(true);
+    const scrubbedMapKey = scrubAuditMetadata(mapKeyPayload, { redactAllTelemetryKeys: false });
+    expect(JSON.stringify(scrubbedMapKey)).not.toContain(stripeRefund17);
+  });
+});

@@ -1,0 +1,19 @@
+git rev-parse HEAD -> exit 0 (e2f1403307f7e439ac4378b215da9041377ac237)
+git checkout -b fix/def-p4-011-01-refund-id-scrubber e2f1403307f7e439ac4378b215da9041377ac237 -> exit 0
+corepack pnpm install --frozen-lockfile -> exit 0 (Done in 1m 57.3s using pnpm v10.34.9; +976 packages)
+corepack pnpm exec prettier --write src/modules/audit-observability/domain/scrubber.ts tests/unit/audit-observability.test.ts -> exit 0
+corepack pnpm exec vitest run --project unit tests/unit/audit-observability.test.ts --coverage --coverage.reportsDirectory=reports/coverage-focus --coverage.reporter=text --coverage.include=src/modules/audit-observability/domain/scrubber.ts -> exit 0 (16/16 tests; scrubber.ts 98.59% L / 98.06% B; uncovered pre-existing lines 144,341,445)
+corepack pnpm exec prettier --write tests/unit/audit-observability.test.ts -> exit 0 (after replacing 3 bracket lookups with Reflect.get for security/detect-object-injection)
+corepack pnpm run format:check -> exit 0 (All matched files use Prettier code style!)
+corepack pnpm run lint -> exit 0 (eslint . --max-warnings=0)
+corepack pnpm run typecheck -> exit 0 (tsc --noEmit)
+corepack pnpm run security:sca -> exit 0 (PASS high=0, critical=0, moderate=13, low=5 -> reports/security/sca-audit.json)
+corepack pnpm run security:sast -> exit 0 (PASS 6/6, files=389 errors=0 warnings=0 -> reports/security/sast-fail-closed.json)
+corepack pnpm run security:secrets -> exit 0 (PASS files=848, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH -> reports/security/secret-scan.json)
+corepack pnpm run test:contract -> exit 0 (PASS 11/11 -> reports/contract/fail-closed.json)
+corepack pnpm run ops:observability-check -> exit 0 (PASS 4/4 -> reports/ops/observability.json)
+corepack pnpm exec vitest run --project unit --no-file-parallelism --coverage --coverage.reportsDirectory=reports/coverage --coverage.reporter=json-summary --coverage.reporter=lcov --coverage.reporter=text -> exit 0 (52/52 files, 475/475 tests, 928.10s; global 98.48% L / 94.98% B / 98.94% F / 98.43% S; scrubber.ts 98.59% L / 98.06% B; diff src/ 21/21 L 100.00%, 23/23 B 100.00%)
+corepack pnpm run build -> exit 0 (Next.js 16.4.6 Turbopack; Compiled successfully in 38.6s; Finished TypeScript in 92s)
+corepack pnpm exec prettier --write docs/agentic/packets/DEF-P4-011-01.md docs/evidence/W04/DEF-P4-011-01/summary.md docs/evidence/W04/DEF-P4-011-01/approvals.md -> exit 0
+corepack pnpm run format:check -> exit 0 (post-docs re-check)
+corepack pnpm run security:secrets -> exit 0 (post-docs re-check)
