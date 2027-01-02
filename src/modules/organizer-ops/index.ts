@@ -32,6 +32,10 @@ import {
   updateEventDraftOrEditableFields,
 } from "./application/organizer-events-service";
 import { exportParticipantsCsv } from "./application/export-participants-csv";
+import {
+  getEventAnalytics,
+  getOrganizerWorkspaceSummary,
+} from "./application/organizer-analytics-service";
 import { listEventParticipants } from "./application/organizer-participants-service";
 import {
   OrganizerOpsDomainError,
@@ -44,6 +48,10 @@ import {
   assertOrganizerEventsWriteRateLimit,
   getDefaultOrganizerEventsRateLimiter,
 } from "./infrastructure/organizer-events-rate-limiter";
+import {
+  createPgOrganizerAnalyticsRepository,
+  type OrganizerAnalyticsRepository,
+} from "./infrastructure/organizer-analytics-repository";
 import {
   createPgOrganizerEventsRepository,
   type OrganizerEventLifecycleRepository,
@@ -239,6 +247,40 @@ export {
   type InsertParticipantsExportAuditLogInput,
   type ParticipantsCsvRepository,
 } from "./infrastructure/participants-csv-repository";
+export {
+  analyticsEventHasNoCapacityError,
+  AnalyticsEventIdParamSchema,
+  analyticsNumericOverflowError,
+  AnalyticsOrganizationIdParamSchema,
+  buildEventAnalyticsResponse,
+  buildOrganizerWorkspaceSummaryResponse,
+  computeOccupancyPercentage,
+  EventAnalyticsQuerySchema,
+  EventAnalyticsResponseSchema,
+  OrganizerSummaryQuerySchema,
+  OrganizerWorkspaceSummaryResponseSchema,
+  parsePgNonNegativeSafeInt,
+  TEST_MODE_NOTICE_ES,
+  type EventAnalyticsInput,
+  type EventAnalyticsQuery,
+  type EventAnalyticsResponse,
+  type OrganizerSummaryQuery,
+  type OrganizerWorkspaceSummaryInput,
+  type OrganizerWorkspaceSummaryResponse,
+} from "./domain/organizer-analytics";
+export {
+  getEventAnalytics,
+  getOrganizerWorkspaceSummary,
+  type OrganizerEventAnalyticsDependencies,
+  type OrganizerSummaryDependencies,
+} from "./application/organizer-analytics-service";
+export {
+  createPgOrganizerAnalyticsRepository,
+  type EventAnalyticsRepoResult,
+  type GetEventAnalyticsRepoInput,
+  type GetOrganizerWorkspaceSummaryRepoInput,
+  type OrganizerAnalyticsRepository,
+} from "./infrastructure/organizer-analytics-repository";
 
 const MAX_EVENT_BODY_BYTES = 65_536;
 
@@ -250,6 +292,7 @@ export interface OrganizerOpsRuntimeOverrides {
   readonly organizerEventLifecycleRepository?: OrganizerEventLifecycleRepository;
   readonly organizerParticipantsRepository?: OrganizerParticipantsRepository;
   readonly participantsCsvRepository?: ParticipantsCsvRepository;
+  readonly organizerAnalyticsRepository?: OrganizerAnalyticsRepository;
   readonly rateLimiter?: AuthRateLimiter;
   readonly appUrl?: string;
   readonly appEnv?: string;
@@ -909,5 +952,84 @@ export async function executeExportEventParticipantsCsvRoute(
       kind: "error",
       ...errorResult,
     };
+  }
+}
+
+export async function executeGetOrganizerWorkspaceSummaryRoute(
+  request: Request,
+  organizationId: string,
+  overrides?: OrganizerOpsRuntimeOverrides,
+): Promise<OrganizerOpsRouteResult> {
+  const correlationId = resolveCorrelationId(request.headers);
+  const baseHeaders = buildBaseHeaders(correlationId);
+
+  try {
+    const actor = await resolveProActor(request, overrides);
+    const rateLimiter = overrides?.rateLimiter ?? getDefaultOrganizerEventsRateLimiter();
+    assertOrganizerEventsReadRateLimit(rateLimiter, actor.userId);
+
+    const rawQuery = extractListQueryObject(request.url);
+    const organizationRepository =
+      overrides?.organizationRepository ?? createPgOrganizationRepository();
+    const organizerAnalyticsRepository =
+      overrides?.organizerAnalyticsRepository ?? createPgOrganizerAnalyticsRepository();
+
+    const responseBody = await getOrganizerWorkspaceSummary(organizationId, rawQuery, {
+      actor,
+      organizationRepository,
+      organizerAnalyticsRepository,
+      rateLimiter,
+      correlationId,
+      enforceRateLimit: false,
+    });
+
+    return {
+      status: 200,
+      body: responseBody,
+      headers: baseHeaders,
+    };
+  } catch (error) {
+    return buildErrorResult(error, correlationId, baseHeaders);
+  }
+}
+
+export async function executeGetEventAnalyticsRoute(
+  request: Request,
+  eventId: string,
+  overrides?: OrganizerOpsRuntimeOverrides,
+): Promise<OrganizerOpsRouteResult> {
+  const correlationId = resolveCorrelationId(request.headers);
+  const baseHeaders = buildBaseHeaders(correlationId);
+
+  try {
+    const actor = await resolveProActor(request, overrides);
+    const rateLimiter = overrides?.rateLimiter ?? getDefaultOrganizerEventsRateLimiter();
+    assertOrganizerEventsReadRateLimit(rateLimiter, actor.userId);
+
+    const rawQuery = extractListQueryObject(request.url);
+    const organizationRepository =
+      overrides?.organizationRepository ?? createPgOrganizationRepository();
+    const organizerEventsRepository =
+      overrides?.organizerEventsRepository ?? createPgOrganizerEventsRepository();
+    const organizerAnalyticsRepository =
+      overrides?.organizerAnalyticsRepository ?? createPgOrganizerAnalyticsRepository();
+
+    const responseBody = await getEventAnalytics(eventId, rawQuery, {
+      actor,
+      organizationRepository,
+      organizerEventsRepository,
+      organizerAnalyticsRepository,
+      rateLimiter,
+      correlationId,
+      enforceRateLimit: false,
+    });
+
+    return {
+      status: 200,
+      body: responseBody,
+      headers: baseHeaders,
+    };
+  } catch (error) {
+    return buildErrorResult(error, correlationId, baseHeaders);
   }
 }
