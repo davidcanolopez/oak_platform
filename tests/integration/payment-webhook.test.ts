@@ -736,4 +736,558 @@ describe("P4-006 POST /api/webhooks/stripe integration (NT-05, NT-06, NT-14, Ram
       ),
     ).rejects.toThrow(/check constraint|payment_webhook_events_compensation_metadata_check/i);
   });
+
+  it("P4-011 AC-P411-04/06: handles payment_intent.payment_failed (active & out-of-order), oversized/empty body, missing sig, 30rpm invalid-sig 429, registration mismatch and missing payment_intent", async () => {
+    const executor = await createSeededDb();
+    const repo = createPgPaymentWebhookRepository(executor);
+    const rl = createInMemoryRateLimiter();
+    const gw = createStripeWebhookGateway({ secretKey: FAKE_SK_TEST });
+    const createRefundSpy = vi
+      .fn()
+      .mockResolvedValue({ id: "re_should_not_call", status: "succeeded" });
+    const overrides = {
+      webhookRepository: repo,
+      rateLimiter: rl,
+      resolveConfig: () => ({
+        ok: true as const,
+        webhookSecret: FAKE_WHSEC,
+        stripeSecretKey: FAKE_SK_TEST,
+      }),
+      gateway: {
+        verifyAndConstructEvent: gw.verifyAndConstructEvent,
+        createRefund: createRefundSpy,
+      },
+      nowUtc: NOW,
+    };
+
+    // 1. Oversized rawBody (> 262_144 bytes) -> 400 without inserting webhook row
+    const oversizedReq = new Request("https://oak-demo.invalid/api/webhooks/stripe", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "stripe-signature": "t=1,v1=unused",
+        "x-forwarded-for": "198.51.100.10",
+      },
+      body: JSON.stringify({ pad: "x".repeat(262_200) }),
+    });
+    const oversizedRes = await executeStripeWebhookRoute(oversizedReq, overrides);
+    expect(oversizedRes.status).toBe(400);
+
+    // 2. Empty body -> 400
+    const emptyReq = new Request("https://oak-demo.invalid/api/webhooks/stripe", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "stripe-signature": "t=1,v1=unused",
+        "x-forwarded-for": "198.51.100.10",
+      },
+      body: "",
+    });
+    const emptyRes = await executeStripeWebhookRoute(emptyReq, overrides);
+    expect(emptyRes.status).toBe(400);
+
+    // 3. Missing stripe-signature header -> 401
+    const missingSigReq = new Request("https://oak-demo.invalid/api/webhooks/stripe", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-forwarded-for": "198.51.100.11",
+      },
+      body: JSON.stringify({
+        id: "evt_int_nosig_0001",
+        type: "checkout.session.completed",
+        livemode: false,
+      }),
+    });
+    const missingSigRes = await executeStripeWebhookRoute(missingSigReq, overrides);
+    expect(missingSigRes.status).toBe(401);
+
+    // 4. Invalid signature rate limit (30rpm per IP -> 31st returns 429 with Retry-After)
+    const rlInvalidIp = createInMemoryRateLimiter();
+    for (let i = 0; i < 30; i += 1) {
+      const r = await executeStripeWebhookRoute(
+        new Request("https://oak-demo.invalid/api/webhooks/stripe", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "stripe-signature": "t=1,v1=bad",
+            "x-forwarded-for": "198.51.100.77",
+          },
+          body: JSON.stringify({ id: `evt_int_rl_${String(i).padStart(4, "0")}` }),
+        }),
+        { ...overrides, rateLimiter: rlInvalidIp },
+      );
+      expect(r.status).toBe(401);
+    }
+    const rateLimitedRes = await executeStripeWebhookRoute(
+      new Request("https://oak-demo.invalid/api/webhooks/stripe", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "stripe-signature": "t=1,v1=bad",
+          "x-forwarded-for": "198.51.100.77",
+        },
+        body: JSON.stringify({ id: "evt_int_rl_0031" }),
+      }),
+      { ...overrides, rateLimiter: rlInvalidIp },
+    );
+    expect(rateLimitedRes.status).toBe(429);
+    expect(rateLimitedRes.headers["Retry-After"]).toBeTruthy();
+
+    // 5. WEBHOOK_REGISTRATION_MISMATCH -> 422, FAILED, zero mutations
+    const mismatchRegRes = await executeStripeWebhookRoute(
+      signedRequest({
+        id: "evt_int_reg_mismatch_01",
+        type: "checkout.session.completed",
+        livemode: false,
+        data: {
+          object: {
+            id: "cs_test_norm_01",
+            payment_intent: "pi_test_norm_mismatch",
+            payment_status: "paid",
+            amount_total: 2150,
+            currency: "eur",
+            metadata: { oak_registration_id: IDS.regLateA },
+          },
+        },
+      }),
+      overrides,
+    );
+    expect(mismatchRegRes.status).toBe(422);
+
+    // 6. WEBHOOK_MISSING_PAYMENT_INTENT on Rama B conflict -> 422, FAILED, refund NOT called
+    const missingPiRes = await executeStripeWebhookRoute(
+      signedRequest({
+        id: "evt_int_lateb_nopi_01",
+        type: "checkout.session.completed",
+        livemode: false,
+        data: {
+          object: {
+            id: "cs_test_lateb_01",
+            payment_status: "paid",
+            amount_total: 3100,
+            currency: "eur",
+            metadata: { oak_registration_id: IDS.regLateB },
+          },
+        },
+      }),
+      overrides,
+    );
+    expect(missingPiRes.status).toBe(422);
+    expect(createRefundSpy).not.toHaveBeenCalled();
+
+    // 7. payment_intent.payment_failed on active CREATED payment (attach PI first) -> FAILED + slot released
+    await withSystemBypassTx(
+      {
+        scope: "SYSTEM_WEBHOOK",
+        correlationId: IDS.corrId,
+        reason: "Attach test PI for payment_failed",
+      },
+      async (tx) => {
+        await tx.query(
+          `UPDATE public.payments SET provider_payment_intent_id = 'pi_test_norm_fail_01' WHERE id = $1::uuid`,
+          [IDS.payNormal],
+        );
+      },
+      executor,
+    );
+    const piFailedRes = await executeStripeWebhookRoute(
+      signedRequest({
+        id: "evt_int_pi_failed_01",
+        type: "payment_intent.payment_failed",
+        livemode: false,
+        data: {
+          object: {
+            id: "pi_test_norm_fail_01",
+            amount: 2150,
+            currency: "eur",
+            metadata: { oak_registration_id: IDS.regNormal },
+            last_payment_error: {
+              code: "card_declined",
+              message: "Secret cardholder Jane Doe 4242",
+            },
+          },
+        },
+      }),
+      overrides,
+    );
+    expect(piFailedRes.status).toBe(200);
+    expect((piFailedRes.body as { processingStatus: string }).processingStatus).toBe("PROCESSED");
+    const normAfterFail = await executor.query<{
+      r_status: string;
+      p_status: string;
+      reserved: number;
+    }>(
+      `SELECT r.status AS r_status, p.status AS p_status, m.reserved_count AS reserved
+         FROM public.registrations r
+         JOIN public.payments p ON p.id = $2::uuid
+         JOIN public.event_modalities m ON m.id = r.event_modality_id
+        WHERE r.id = $1::uuid`,
+      [IDS.regNormal, IDS.payNormal],
+    );
+    expect(normAfterFail.rows[0]).toEqual({ r_status: "DRAFT", p_status: "FAILED", reserved: 1 });
+
+    // 8. Out-of-order payment_intent.payment_failed after SUCCEEDED -> IGNORED_OUT_OF_ORDER, immutable
+    const oooPiFailRes = await executeStripeWebhookRoute(
+      signedRequest({
+        id: "evt_int_pi_fail_ooo_01",
+        type: "payment_intent.payment_failed",
+        livemode: false,
+        data: {
+          object: {
+            id: "pi_test_canc_01",
+            amount: 2600,
+            currency: "eur",
+            metadata: { oak_registration_id: IDS.regCancelRefund },
+            last_payment_error: { code: "expired_card" },
+          },
+        },
+      }),
+      overrides,
+    );
+    expect(oooPiFailRes.status).toBe(200);
+    expect((oooPiFailRes.body as { processingStatus: string }).processingStatus).toBe(
+      "IGNORED_OUT_OF_ORDER",
+    );
+    const cancelPayAfter = await executor.query<{ status: string }>(
+      `SELECT status FROM public.payments WHERE id = $1::uuid`,
+      [IDS.payCancelSucceeded],
+    );
+    expect(cancelPayAfter.rows[0]?.status).toBe("SUCCEEDED");
+
+    // 9. Verify 0 PII leaked in sanitized_summary or audit_logs
+    const pweRows = await executor.query<{
+      provider_event_id: string;
+      sanitized_summary: Record<string, unknown>;
+    }>(`SELECT provider_event_id, sanitized_summary FROM public.payment_webhook_events`);
+    expect(JSON.stringify(pweRows.rows)).not.toContain("Jane Doe");
+    expect(JSON.stringify(pweRows.rows)).not.toContain("4242");
+    expect(pweRows.rows.some((r) => r.provider_event_id === "evt_int_nosig_0001")).toBe(false);
+    const audits = await executor.query<{ metadata_safe: Record<string, unknown> }>(
+      `SELECT metadata_safe FROM public.audit_logs`,
+    );
+    expect(JSON.stringify(audits.rows)).not.toContain("Jane Doe");
+    expect(JSON.stringify(audits.rows)).not.toContain("4242");
+  });
+
+  it("P4-011 AC-P411-05: Rama B permanent 4xx -> MANUAL_INTERVENTION_REQUIRED, remaining 3 conflictReasons, COMPLETED refund preserves slot, and post-REFUNDED replay is IGNORED_OUT_OF_ORDER", async () => {
+    const executor = await createSeededDb();
+    const repo = createPgPaymentWebhookRepository(executor);
+    const rl = createInMemoryRateLimiter();
+    const baseVerify = createStripeWebhookGateway({
+      secretKey: FAKE_SK_TEST,
+    }).verifyAndConstructEvent;
+
+    const extraIds = {
+      evClosed: "39000000-0000-4000-8000-000000000011",
+      evPastDeadline: "39000000-0000-4000-8000-000000000012",
+      evCompleted: "39000000-0000-4000-8000-000000000013",
+      modClosed: "49000000-0000-4000-8000-000000000011",
+      modPastDeadline: "49000000-0000-4000-8000-000000000012",
+      modCompleted: "49000000-0000-4000-8000-000000000013",
+      tierClosed: "59000000-0000-4000-8000-000000000011",
+      tierPastDeadline: "59000000-0000-4000-8000-000000000012",
+      tierCompleted: "59000000-0000-4000-8000-000000000013",
+      regClosed: "69000000-0000-4000-8000-000000000011",
+      regPastDeadline: "69000000-0000-4000-8000-000000000012",
+      regDupActive: "69000000-0000-4000-8000-000000000013",
+      regCompleted: "69000000-0000-4000-8000-000000000014",
+      payClosed: "79000000-0000-4000-8000-000000000011",
+      payPastDeadline: "79000000-0000-4000-8000-000000000012",
+      payDupActive: "79000000-0000-4000-8000-000000000013",
+      payCompleted: "79000000-0000-4000-8000-000000000014",
+    };
+
+    await withSystemBypassTx(
+      {
+        scope: "MIGRATION_OR_SEED",
+        correlationId: IDS.corrId,
+        reason: "Seed P4-011 conflictReason matrix",
+      },
+      async (tx) => {
+        await tx.query(
+          `INSERT INTO public.events (id, organization_id, slug, title, discipline, status, municipality, location_name, starts_at_utc, registration_closes_at_utc, public_contact_email, published_at_utc) VALUES
+             ($1, $4, 'trail-wh-closed', 'Trail WH Closed', 'trail', 'CLOSED', 'Cercedilla', 'Dehesas', '2027-06-20T08:00:00Z', '2027-06-15T20:00:00Z', 'e11@test.oak.invalid', '2026-12-01T00:00:00Z'),
+             ($2, $4, 'trail-wh-past-dl', 'Trail WH Past DL', 'trail', 'PUBLISHED', 'Cercedilla', 'Dehesas', '2027-06-20T08:00:00Z', now() - INTERVAL '2 days', 'e12@test.oak.invalid', '2026-12-01T00:00:00Z'),
+             ($3, $4, 'trail-wh-done', 'Trail WH Completed', 'trail', 'COMPLETED', 'Cercedilla', 'Dehesas', '2026-10-20T08:00:00Z', '2026-10-15T20:00:00Z', 'e13@test.oak.invalid', '2026-09-01T00:00:00Z')`,
+          [extraIds.evClosed, extraIds.evPastDeadline, extraIds.evCompleted, IDS.org1],
+        );
+        await tx.query(
+          `INSERT INTO public.event_modalities (id, event_id, name, distance_meters, elevation_gain_meters, level, time_limit_minutes, capacity_limit, reserved_count) VALUES
+             ($1, $4, 'Mod Closed', 10000, 200, 'INICIACION', 120, 10, 0),
+             ($2, $5, 'Mod Past DL', 10000, 200, 'INICIACION', 120, 10, 0),
+             ($3, $6, 'Mod Completed', 10000, 200, 'INICIACION', 120, 10, 1)`,
+          [
+            extraIds.modClosed,
+            extraIds.modPastDeadline,
+            extraIds.modCompleted,
+            extraIds.evClosed,
+            extraIds.evPastDeadline,
+            extraIds.evCompleted,
+          ],
+        );
+        await tx.query(
+          `INSERT INTO public.price_tiers (id, event_modality_id, label, amount_cents, management_fee_cents, total_cents, valid_from_utc, valid_until_utc, max_quantity) VALUES
+             ($1, $4, 'T Closed', 2000, 100, 2100, '2026-11-01T00:00:00Z', '2027-06-15T20:00:00Z', 10),
+             ($2, $5, 'T Past DL', 2000, 100, 2100, '2026-01-01T00:00:00Z', '2027-06-15T20:00:00Z', 10),
+             ($3, $6, 'T Done', 2000, 100, 2100, '2026-09-01T00:00:00Z', '2026-10-15T20:00:00Z', 10)`,
+          [
+            extraIds.tierClosed,
+            extraIds.tierPastDeadline,
+            extraIds.tierCompleted,
+            extraIds.modClosed,
+            extraIds.modPastDeadline,
+            extraIds.modCompleted,
+          ],
+        );
+        await tx.query(
+          `INSERT INTO public.registrations (id, registration_code, user_id, event_id, event_modality_id, price_tier_id, status, unit_amount_cents, fee_cents, total_cents, currency, confirmed_at_utc) VALUES
+             ($1, 'OAK-P411-0011', $5, $6, $9, $12, 'DRAFT', 2000, 100, 2100, 'EUR', NULL),
+             ($2, 'OAK-P411-0012', $5, $7, $10, $13, 'DRAFT', 2000, 100, 2100, 'EUR', NULL),
+             ($3, 'OAK-P411-0013', $5, $15, $16, $17, 'DRAFT', 2000, 150, 2150, 'EUR', NULL),
+             ($4, 'OAK-P411-0014', $5, $8, $11, $14, 'CONFIRMED', 2000, 100, 2100, 'EUR', '2026-10-01T10:00:00Z')`,
+          [
+            extraIds.regClosed,
+            extraIds.regPastDeadline,
+            extraIds.regDupActive,
+            extraIds.regCompleted,
+            IDS.athleteA,
+            extraIds.evClosed,
+            extraIds.evPastDeadline,
+            extraIds.evCompleted,
+            extraIds.modClosed,
+            extraIds.modPastDeadline,
+            extraIds.modCompleted,
+            extraIds.tierClosed,
+            extraIds.tierPastDeadline,
+            extraIds.tierCompleted,
+            IDS.evPub,
+            IDS.modCap2,
+            IDS.tierCap2,
+          ],
+        );
+        await tx.query(
+          `INSERT INTO public.payments (id, registration_id, status, amount_cents, currency, idempotency_key, provider_checkout_session_id, provider_payment_intent_id, succeeded_at_utc) VALUES
+             ($1, $5, 'FAILED', 2100, 'EUR', 'reg:p411-closed:1', 'cs_test_p411_closed', 'pi_test_p411_closed', NULL),
+             ($2, $6, 'FAILED', 2100, 'EUR', 'reg:p411-pastdl:1', 'cs_test_p411_pastdl', 'pi_test_p411_pastdl', NULL),
+             ($3, $7, 'FAILED', 2150, 'EUR', 'reg:p411-dupa:1', 'cs_test_p411_dupa', 'pi_test_p411_dupa', NULL),
+             ($4, $8, 'SUCCEEDED', 2100, 'EUR', 'reg:p411-done:1', 'cs_test_p411_done', 'pi_test_p411_done', '2026-10-01T10:00:00Z')`,
+          [
+            extraIds.payClosed,
+            extraIds.payPastDeadline,
+            extraIds.payDupActive,
+            extraIds.payCompleted,
+            extraIds.regClosed,
+            extraIds.regPastDeadline,
+            extraIds.regDupActive,
+            extraIds.regCompleted,
+          ],
+        );
+      },
+      executor,
+    );
+
+    // 1. Rama B permanent 4xx -> MANUAL_INTERVENTION_REQUIRED; replay does NOT retry refund
+    const permanent4xxSpy = vi
+      .fn()
+      .mockRejectedValue({ statusCode: 400, code: "charge_already_refunded" });
+    const permanentPayload = {
+      id: "evt_int_lateb_4xx_01",
+      type: "checkout.session.completed",
+      livemode: false,
+      data: {
+        object: {
+          id: "cs_test_lateb_01",
+          payment_intent: "pi_test_lateb_01",
+          payment_status: "paid",
+          amount_total: 3100,
+          currency: "eur",
+          metadata: { oak_registration_id: IDS.regLateB },
+        },
+      },
+    };
+    const r4xx = await executeStripeWebhookRoute(signedRequest(permanentPayload), {
+      webhookRepository: repo,
+      rateLimiter: rl,
+      resolveConfig: () => ({
+        ok: true as const,
+        webhookSecret: FAKE_WHSEC,
+        stripeSecretKey: FAKE_SK_TEST,
+      }),
+      gateway: { verifyAndConstructEvent: baseVerify, createRefund: permanent4xxSpy },
+      nowUtc: NOW,
+    });
+    expect(r4xx.status).toBe(200);
+    expect((r4xx.body as { processingStatus: string }).processingStatus).toBe(
+      "LATE_SETTLEMENT_CONFLICT",
+    );
+    const meta4xx = await executor.query<{ compensation_metadata: Record<string, unknown> }>(
+      `SELECT compensation_metadata FROM public.payment_webhook_events WHERE provider_event_id = 'evt_int_lateb_4xx_01'`,
+    );
+    expect(meta4xx.rows[0]?.compensation_metadata).toMatchObject({
+      compensationStatus: "MANUAL_INTERVENTION_REQUIRED",
+      conflictReason: "CAPACITY_EXHAUSTED",
+      lastErrorCode: "charge_already_refunded",
+      refundAttemptCount: 1,
+      alertId: "AL-04",
+    });
+
+    const replay4xx = await executeStripeWebhookRoute(signedRequest(permanentPayload), {
+      webhookRepository: repo,
+      rateLimiter: rl,
+      resolveConfig: () => ({
+        ok: true as const,
+        webhookSecret: FAKE_WHSEC,
+        stripeSecretKey: FAKE_SK_TEST,
+      }),
+      gateway: { verifyAndConstructEvent: baseVerify, createRefund: permanent4xxSpy },
+      nowUtc: NOW,
+    });
+    expect((replay4xx.body as { processingStatus: string }).processingStatus).toBe(
+      "DUPLICATE_IGNORED",
+    );
+    expect(permanent4xxSpy).toHaveBeenCalledTimes(1);
+
+    // 2. Remaining 3 conflictReasons (EVENT_CLOSED_OR_CANCELLED, REGISTRATION_DEADLINE_PASSED, DUPLICATE_ACTIVE_REGISTRATION)
+    const okRefundSpy = vi.fn().mockResolvedValue({ id: "re_test_ok_01", status: "succeeded" });
+    const okOverrides = {
+      webhookRepository: repo,
+      rateLimiter: rl,
+      resolveConfig: () => ({
+        ok: true as const,
+        webhookSecret: FAKE_WHSEC,
+        stripeSecretKey: FAKE_SK_TEST,
+      }),
+      gateway: { verifyAndConstructEvent: baseVerify, createRefund: okRefundSpy },
+      nowUtc: NOW,
+    };
+
+    const cases = [
+      {
+        eventId: "evt_int_cr_closed_01",
+        cs: "cs_test_p411_closed",
+        pi: "pi_test_p411_closed",
+        regId: extraIds.regClosed,
+        amount: 2100,
+        expectedReason: "EVENT_CLOSED_OR_CANCELLED",
+      },
+      {
+        eventId: "evt_int_cr_pastdl_01",
+        cs: "cs_test_p411_pastdl",
+        pi: "pi_test_p411_pastdl",
+        regId: extraIds.regPastDeadline,
+        amount: 2100,
+        expectedReason: "REGISTRATION_DEADLINE_PASSED",
+      },
+      {
+        eventId: "evt_int_cr_dupa_01",
+        cs: "cs_test_p411_dupa",
+        pi: "pi_test_p411_dupa",
+        regId: extraIds.regDupActive,
+        amount: 2150,
+        expectedReason: "DUPLICATE_ACTIVE_REGISTRATION",
+      },
+    ] as const;
+
+    for (const c of cases) {
+      const res = await executeStripeWebhookRoute(
+        signedRequest({
+          id: c.eventId,
+          type: "checkout.session.completed",
+          livemode: false,
+          data: {
+            object: {
+              id: c.cs,
+              payment_intent: c.pi,
+              payment_status: "paid",
+              amount_total: c.amount,
+              currency: "eur",
+              metadata: { oak_registration_id: c.regId },
+            },
+          },
+        }),
+        okOverrides,
+      );
+      expect(res.status).toBe(200);
+      expect((res.body as { processingStatus: string }).processingStatus).toBe(
+        "LATE_SETTLEMENT_REFUND_INITIATED",
+      );
+      const row = await executor.query<{ compensation_metadata: Record<string, unknown> }>(
+        `SELECT compensation_metadata FROM public.payment_webhook_events WHERE provider_event_id = $1`,
+        [c.eventId],
+      );
+      expect(row.rows[0]?.compensation_metadata.conflictReason).toBe(c.expectedReason);
+      expect(row.rows[0]?.compensation_metadata.alertId).toBe("AL-04");
+    }
+
+    // 3. charge.refunded on COMPLETED event -> REFUNDED, reserved_count MUST NOT decrement (remains 1)
+    const doneRefundRes = await executeStripeWebhookRoute(
+      signedRequest({
+        id: "evt_int_done_ref_01",
+        type: "charge.refunded",
+        livemode: false,
+        data: {
+          object: {
+            id: "ch_test_p411_done",
+            payment_intent: "pi_test_p411_done",
+            amount: 2100,
+            amount_refunded: 2100,
+            currency: "eur",
+          },
+        },
+      }),
+      okOverrides,
+    );
+    expect(doneRefundRes.status).toBe(200);
+    expect((doneRefundRes.body as { processingStatus: string }).processingStatus).toBe("PROCESSED");
+    const doneCheck = await executor.query<{
+      reserved_count: number;
+      reg_status: string;
+      pay_status: string;
+    }>(
+      `SELECT m.reserved_count, r.status AS reg_status, p.status AS pay_status
+         FROM public.event_modalities m
+         JOIN public.registrations r ON r.id = $2::uuid
+         JOIN public.payments p ON p.id = $3::uuid
+        WHERE m.id = $1::uuid`,
+      [extraIds.modCompleted, extraIds.regCompleted, extraIds.payCompleted],
+    );
+    expect(doneCheck.rows[0]).toEqual({
+      reserved_count: 1,
+      reg_status: "REFUNDED",
+      pay_status: "REFUNDED",
+    });
+
+    // 4. Replay charge.refunded (new event id) post-REFUNDED -> IGNORED_OUT_OF_ORDER, zero extra audit rows
+    const refundAuditBefore = await executor.query<{ cnt: string }>(
+      `SELECT COUNT(*)::text AS cnt FROM public.audit_logs WHERE action = 'PAYMENT_REFUNDED' AND resource_id = $1::uuid`,
+      [extraIds.payCompleted],
+    );
+    const postRefundReplay = await executeStripeWebhookRoute(
+      signedRequest({
+        id: "evt_int_done_ref_02",
+        type: "charge.refunded",
+        livemode: false,
+        data: {
+          object: {
+            id: "ch_test_p411_done",
+            payment_intent: "pi_test_p411_done",
+            amount: 2100,
+            amount_refunded: 2100,
+            currency: "eur",
+          },
+        },
+      }),
+      okOverrides,
+    );
+    expect(postRefundReplay.status).toBe(200);
+    expect((postRefundReplay.body as { processingStatus: string }).processingStatus).toBe(
+      "IGNORED_OUT_OF_ORDER",
+    );
+    const refundAuditAfter = await executor.query<{ cnt: string }>(
+      `SELECT COUNT(*)::text AS cnt FROM public.audit_logs WHERE action = 'PAYMENT_REFUNDED' AND resource_id = $1::uuid`,
+      [extraIds.payCompleted],
+    );
+    expect(refundAuditAfter.rows[0]?.cnt).toBe(refundAuditBefore.rows[0]?.cnt);
+  });
 });

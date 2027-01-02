@@ -1,0 +1,94 @@
+{
+  "taskId": "P4-011",
+  "project": "chromium-mobile",
+  "generatedAtUtc": "2027-01-02T17:49:28.932Z",
+  "standard": [
+    "wcag2a",
+    "wcag2aa",
+    "wcag21a",
+    "wcag21aa",
+    "wcag22aa"
+  ],
+  "checksCount": 6,
+  "blockingCriticalSeriousTotal": 0,
+  "checks": [
+    {
+      "state": "confirmed-after-webhook",
+      "viewport": "mobile-320",
+      "width": 320,
+      "height": 568,
+      "scrollWidth": 320,
+      "innerWidth": 320,
+      "alertRolesCount": 0,
+      "assertiveCount": 0,
+      "tooSmallTargets": [],
+      "blockingCount": 0,
+      "violations": []
+    },
+    {
+      "state": "confirmed-after-webhook",
+      "viewport": "mobile-390",
+      "width": 390,
+      "height": 844,
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "alertRolesCount": 0,
+      "assertiveCount": 0,
+      "tooSmallTargets": [],
+      "blockingCount": 0,
+      "violations": []
+    },
+    {
+      "state": "confirmed-after-webhook",
+      "viewport": "desktop-1440",
+      "width": 1440,
+      "height": 900,
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "alertRolesCount": 0,
+      "assertiveCount": 0,
+      "tooSmallTargets": [],
+      "blockingCount": 0,
+      "violations": []
+    },
+    {
+      "state": "draft-failed-retry",
+      "viewport": "mobile-320",
+      "width": 320,
+      "height": 568,
+      "scrollWidth": 320,
+      "innerWidth": 320,
+      "alertRolesCount": 0,
+      "assertiveCount": 0,
+      "tooSmallTargets": [],
+      "blockingCount": 0,
+      "violations": []
+    },
+    {
+      "state": "draft-failed-retry",
+      "viewport": "mobile-390",
+      "width": 390,
+      "height": 844,
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "alertRolesCount": 0,
+      "assertiveCount": 0,
+      "tooSmallTargets": [],
+      "blockingCount": 0,
+      "violations": []
+    },
+    {
+      "state": "draft-failed-retry",
+      "viewport": "desktop-1440",
+      "width": 1440,
+      "height": 900,
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "alertRolesCount": 0,
+      "assertiveCount": 0,
+      "tooSmallTargets": [],
+      "blockingCount": 0,
+      "violations": []
+    }
+  ]
+}
