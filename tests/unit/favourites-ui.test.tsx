@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import * as nextNavigation from "next/navigation";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildCurrentExploreReturnPath,
@@ -41,6 +42,7 @@ import type {
 import { assertNoBannedMockData } from "../../data/fixtures/schema";
 
 const routerPushMock = vi.fn();
+const routerMock = { push: routerPushMock };
 const redirectMock = vi.fn((url: string) => {
   throw new Error(`NEXT_REDIRECT:${url}`);
 });
@@ -52,7 +54,7 @@ const searchPublishedEventsMock = vi.fn();
 const getPublicEventDetailMock = vi.fn();
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: routerPushMock }),
+  useRouter: () => routerMock,
   redirect: (url: string) => redirectMock(url),
   notFound: () => {
     throw new Error("NEXT_NOT_FOUND");
@@ -625,6 +627,9 @@ describe("Interactive favourites on HomeEditorialGrid and ExplorarResultsGrid", 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(screen.getByRole("status")).toHaveTextContent(FAVOURITE_SAVED_MESSAGE_ES);
+      const savedBtn = screen.getByRole("button", { name: "Quitar Senda de Lozoya de favoritos" });
+      expect(savedBtn).toHaveAttribute("aria-pressed", "true");
+      expect(savedBtn).not.toHaveAttribute("aria-busy");
     });
     expect(window.location.search).toBe("?disciplina=trail");
 
@@ -644,8 +649,108 @@ describe("Interactive favourites on HomeEditorialGrid and ExplorarResultsGrid", 
     );
     await waitFor(() => {
       expect(window.location.search).toBe("?disciplina=trail");
+      expect(screen.getByRole("status")).toHaveTextContent(FAVOURITE_SAVED_MESSAGE_ES);
     });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("does not re-trigger ?intent=fav or issue PUT for EVENT_ID_2 when useRouter returns an unstable reference across renders", async () => {
+    const user = userEvent.setup();
+    const seenRouters: unknown[] = [];
+    const useRouterSpy = vi.spyOn(nextNavigation, "useRouter").mockImplementation(() => {
+      const unstableRouter = { push: routerPushMock };
+      seenRouters.push(unstableRouter);
+      return unstableRouter as unknown as ReturnType<typeof nextNavigation.useRouter>;
+    });
+
+    try {
+      let resolveEvent1!: (value: Response) => void;
+      const fetchMock = vi.fn<typeof fetch>().mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveEvent1 = resolve;
+          }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+
+      const initialItems = [makeEvent({ id: EVENT_ID_1, isFavourite: false })];
+      window.history.replaceState(
+        null,
+        "",
+        `/explorar?disciplina=trail&intent=fav&eventId=${EVENT_ID_1}`,
+      );
+
+      const { rerender } = render(
+        <ExplorarResultsGrid
+          items={initialItems}
+          returnQueryString="disciplina=trail"
+          isAuthenticated={true}
+          canManageFavourites={true}
+        />,
+      );
+
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(fetchMock).toHaveBeenCalledWith(
+          `/api/v1/catalog/favourites/${EVENT_ID_1}`,
+          expect.objectContaining({ method: "PUT" }),
+        );
+      });
+
+      resolveEvent1(jsonResponse({ eventId: EVENT_ID_1, isFavourite: true }, 200));
+
+      await waitFor(() => {
+        expect(screen.getByRole("status")).toHaveTextContent(FAVOURITE_SAVED_MESSAGE_ES);
+        const settledBtn = screen.getByRole("button", {
+          name: "Quitar Senda de Lozoya de favoritos",
+        });
+        expect(settledBtn).toHaveAttribute("aria-pressed", "true");
+        expect(settledBtn).not.toHaveAttribute("aria-busy");
+      });
+
+      expect(new Set(seenRouters).size).toBeGreaterThan(1);
+
+      await user.click(screen.getByRole("button", { name: "Cerrar aviso" }));
+      expect(screen.queryByRole("status")).toBeNull();
+
+      fetchMock.mockClear();
+      window.history.replaceState(
+        null,
+        "",
+        `/explorar?disciplina=trail&intent=fav&eventId=${EVENT_ID_2}`,
+      );
+
+      // Same items ref + new router object must not re-fire ?intent=fav or PUT EVENT_ID_2.
+      rerender(
+        <ExplorarResultsGrid
+          items={initialItems}
+          returnQueryString="disciplina=trail"
+          isAuthenticated={true}
+          canManageFavourites={true}
+        />,
+      );
+      expect(window.location.search).toBe(`?disciplina=trail&intent=fav&eventId=${EVENT_ID_2}`);
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      // New items containing EVENT_ID_2 (isFavourite: true) consumes intent without PUT.
+      rerender(
+        <ExplorarResultsGrid
+          items={[makeEvent({ id: EVENT_ID_2, isFavourite: true })]}
+          returnQueryString="disciplina=trail"
+          isAuthenticated={true}
+          canManageFavourites={true}
+        />,
+      );
+      await waitFor(() => {
+        expect(window.location.search).toBe("?disciplina=trail");
+        expect(screen.getByRole("status")).toHaveTextContent(FAVOURITE_SAVED_MESSAGE_ES);
+      });
+      const event2Calls = fetchMock.mock.calls.filter(([url]) => String(url).includes(EVENT_ID_2));
+      expect(event2Calls).toHaveLength(0);
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      useRouterSpy.mockRestore();
+    }
   });
 
   it("handles FavouritesIntentHandler when target event is not visible on empty/error /explorar views", async () => {

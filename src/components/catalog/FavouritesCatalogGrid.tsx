@@ -126,10 +126,15 @@ export function FavouritesCatalogGrid({
   const inFlightRef = useRef<Set<string>>(new Set());
   const handledIntentRef = useRef<string | null>(null);
 
-  const itemsRef = useRef(items);
+  const routerRef = useRef(router);
   useEffect(() => {
-    itemsRef.current = items;
-  }, [items]);
+    routerRef.current = router;
+  }, [router]);
+
+  const sessionReturnPathRef = useRef(sessionReturnPath);
+  useEffect(() => {
+    sessionReturnPathRef.current = sessionReturnPath;
+  }, [sessionReturnPath]);
 
   const setOverride = useCallback((eventId: string, value: boolean) => {
     setFavouriteOverrides((prev) => {
@@ -161,7 +166,7 @@ export function FavouritesCatalogGrid({
             setOverride(eventId, previousFavourite);
           }
           if (result.kind === "unauthorized") {
-            router.push(buildSessionExpiredLoginHref(sessionReturnPath));
+            routerRef.current.push(buildSessionExpiredLoginHref(sessionReturnPathRef.current));
             return;
           }
           setFeedback({
@@ -189,7 +194,7 @@ export function FavouritesCatalogGrid({
         setInFlightIds(new Set(inFlightRef.current));
       }
     },
-    [router, sessionReturnPath, setOverride],
+    [setOverride],
   );
 
   useEffect(() => {
@@ -203,7 +208,7 @@ export function FavouritesCatalogGrid({
     handledIntentRef.current = pendingEventId;
     replaceCurrentUrlWithoutFavouriteIntent();
 
-    const matchedItem = itemsRef.current.find((item) => item.id.toLowerCase() === pendingEventId);
+    const matchedItem = items.find((item) => item.id.toLowerCase() === pendingEventId);
     if (matchedItem?.isFavourite) {
       queueMicrotask(() => {
         setFeedback({
@@ -219,7 +224,7 @@ export function FavouritesCatalogGrid({
     queueMicrotask(() => {
       void executeToggle(pendingEventId, true, matchedItem ? matchedItem.isFavourite : undefined);
     });
-  }, [canManageFavourites, executeToggle]);
+  }, [canManageFavourites, executeToggle, items]);
 
   return (
     <div className="flex flex-col gap-4">
