@@ -266,7 +266,7 @@ describe("P2-002 Initial Schema, Migrations, FORCE RLS & Security Controls", () 
     expect(report.token).toBe("DB_MIGRATE_FROM_PREVIOUS");
     expect(report.status).toBe("PASS");
     expect(report.baselineMarkerCount).toBe(1);
-    expect(report.appliedFromPreviousVersions).toEqual(expect.arrayContaining(["20261231000001"]));
+    expect(report.appliedFromPreviousVersions).toEqual(expect.arrayContaining(["20270101000001"]));
     expect(report.idempotentRetrySkippedVersions).toEqual(
       expect.arrayContaining([
         "20261217000001",
@@ -278,6 +278,7 @@ describe("P2-002 Initial Schema, Migrations, FORCE RLS & Security Controls", () 
         "20261229000001",
         "20261230000001",
         "20261231000001",
+        "20270101000001",
       ]),
     );
     expect(report.referentialIntegrityErrors).toBe(0);
@@ -885,5 +886,47 @@ describe("P2-002 Initial Schema, Migrations, FORCE RLS & Security Controls", () 
         executor,
       );
     }
+  });
+
+  it("verifies P5-011 auxiliary briefing_batches FORCE RLS, zero policies, and additive communication_logs columns", async () => {
+    const executor = await createMigratedTestDb();
+
+    const rlsRes = await executor.query<{ relrowsecurity: boolean; relforcerowsecurity: boolean }>(
+      `SELECT c.relrowsecurity, c.relforcerowsecurity
+         FROM pg_class c
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relname = 'briefing_batches'`,
+    );
+    expect(rlsRes.rows).toEqual([{ relrowsecurity: true, relforcerowsecurity: true }]);
+
+    const policyRes = await executor.query<{ count: string }>(
+      `SELECT count(*)::text AS count
+         FROM pg_policies
+        WHERE schemaname = 'public' AND tablename = 'briefing_batches'`,
+    );
+    expect(Number(policyRes.rows[0]?.count ?? -1)).toBe(0);
+
+    const colRes = await executor.query<{ column_name: string; is_nullable: string }>(
+      `SELECT column_name, is_nullable
+         FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'communication_logs'
+          AND column_name = ANY($1::text[])
+        ORDER BY column_name`,
+      [["batch_id", "subject_code"]],
+    );
+    expect(colRes.rows).toEqual([
+      { column_name: "batch_id", is_nullable: "YES" },
+      { column_name: "subject_code", is_nullable: "YES" },
+    ]);
+
+    const idxRes = await executor.query<{ indexname: string }>(
+      `SELECT indexname
+         FROM pg_indexes
+        WHERE schemaname = 'public'
+          AND tablename = 'communication_logs'
+          AND indexname = 'communication_logs_briefing_batch_idx'`,
+    );
+    expect(idxRes.rows).toHaveLength(1);
   });
 });
