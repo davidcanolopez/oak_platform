@@ -1,0 +1,14 @@
+# Comandos ejecutados y resultados — P5-MNT-COM-UI
+
+corepack pnpm run format:check -> EXIT 0 (All matched files use Prettier code style!)
+corepack pnpm run lint -> EXIT 0 (eslint . --max-warnings=0, files=402, errors=0, warnings=0)
+corepack pnpm run typecheck -> EXIT 0 (tsc --noEmit)
+corepack pnpm run test:contract -> EXIT 0 (11/11 PASS -> reports/contract/fail-closed.json)
+corepack pnpm run security:sca -> EXIT 0 (high=0, critical=0, moderate=13, low=5 -> reports/security/sca-audit.json)
+corepack pnpm run security:sast -> EXIT 0 (6/6 PASS -> reports/security/sast-fail-closed.json)
+corepack pnpm run security:secrets -> EXIT 0 (files=863, findings=0, gitleaks=NOT_INSTALLED_IN_LOCAL_PATH -> reports/security/secret-scan.json)
+corepack pnpm exec vitest run --project unit --no-file-parallelism --coverage --coverage.reportsDirectory=reports/coverage --coverage.reporter=json-summary --coverage.reporter=lcov --coverage.reporter=text -> EXIT 0 (Global L=98.44% B=94.88%; Diff src/ L=97.58% B=93.14%)
+corepack pnpm run build -> EXIT 0 (Next.js 16.4.6 Turbopack, ruta dinamica /pro/eventos/[eventId]/comunicaciones)
+OAK_UPDATE_EVIDENCE=1 corepack pnpm exec playwright test tests/e2e/pro-communications.spec.ts --project=chromium-desktop --project=chromium-mobile --retries=0 -> EXIT 0 (2/2 passed, 7/7 axe checks, 0 violations)
+corepack pnpm run test:e2e:critical -> EXIT 0 (28/28 passed, unexpected=0, flaky=0, skipped=0, engine=system-chrome -> reports/e2e/critical-results.json)
+corepack pnpm run test:a11y -> EXIT 0 (8/8 passed, matrix=30/30, blockingCriticalSerious=0, engine=system-chrome -> reports/a11y/axe-results.json)
