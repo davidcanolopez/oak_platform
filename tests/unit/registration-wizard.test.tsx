@@ -1286,16 +1286,13 @@ describe("RegistrationPaymentStep (Paso 4)", () => {
 });
 
 describe("P4-008 architectural and CONFLICTO-2 static invariants", () => {
-  it("forbids payments imports, layout/resultado creation, role=alert and /privacidad links across wizard files", () => {
+  it("enforces layout absence, scoped payments import boundary (AMB-P409-09), no role=alert, no /privacidad and no athlete/consents across registration files", () => {
     const wizardDirs = [
       path.resolve(process.cwd(), "src/components/registration"),
       path.resolve(process.cwd(), "src/app/inscripciones/[eventId]"),
     ];
     expect(
       fs.existsSync(path.resolve(process.cwd(), "src/app/inscripciones/[eventId]/layout.tsx")),
-    ).toBe(false);
-    expect(
-      fs.existsSync(path.resolve(process.cwd(), "src/app/inscripciones/[eventId]/resultado")),
     ).toBe(false);
 
     const files: string[] = [];
@@ -1314,15 +1311,37 @@ describe("P4-008 architectural and CONFLICTO-2 static invariants", () => {
       walk(d);
     }
 
+    // AMB-P409-09: sole server-only exception for @/modules/payments; never re-exported by index.ts.
+    const outcomeSsrRelPath = "src/components/registration/registration-outcome-ssr.ts";
+    const barrelSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/registration/index.ts"),
+      "utf8",
+    );
+    expect(barrelSrc).not.toContain("registration-outcome-ssr");
+    expect(barrelSrc).not.toContain("registration-ssr");
+
     for (const file of files) {
+      const relPath = path.relative(process.cwd(), file).replace(/\\/g, "/");
       // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test reads controlled repo source files.
       const src = fs.readFileSync(file, "utf8");
-      expect(src, `${file} imported payments`).not.toMatch(
-        /(?:from|import\s*\()\s*["']@\/(?:modules|shared\/contracts)\/payments/,
-      );
-      expect(src, `${file} used role="alert"`).not.toMatch(/role=["']alert["']/);
-      expect(src, `${file} linked /privacidad`).not.toContain('href="/privacidad"');
-      expect(src, `${file} called athlete/consents`).not.toContain("/api/v1/athlete/consents");
+      if (relPath === outcomeSsrRelPath) {
+        expect(
+          src,
+          `${relPath} must not import stripe, admin-client or payments infra`,
+        ).not.toMatch(
+          /(?:from|import\s*\()\s*["'](?:stripe|@\/modules\/payments\/infrastructure\/|.*admin-client)/,
+        );
+        expect(src, `${relPath} must not import shared/contracts/payments`).not.toMatch(
+          /(?:from|import\s*\()\s*["']@\/shared\/contracts\/payments/,
+        );
+      } else {
+        expect(src, `${relPath} imported payments`).not.toMatch(
+          /(?:from|import\s*\()\s*["']@\/(?:modules|shared\/contracts)\/payments/,
+        );
+      }
+      expect(src, `${relPath} used role="alert"`).not.toMatch(/role=["']alert["']/);
+      expect(src, `${relPath} linked /privacidad`).not.toContain('href="/privacidad"');
+      expect(src, `${relPath} called athlete/consents`).not.toContain("/api/v1/athlete/consents");
     }
   });
 });
