@@ -49,6 +49,14 @@ export const PRO_EVENT_VIEWS = ["edicion", "modalidades", "publicacion", "vista-
 
 export type ProEventView = (typeof PRO_EVENT_VIEWS)[number];
 
+export const PRO_EVENTS_SIGUIENTE_SECTIONS = [
+  "participantes",
+  "comunicaciones",
+  "analitica",
+] as const;
+
+export type ProEventsSiguienteSection = (typeof PRO_EVENTS_SIGUIENTE_SECTIONS)[number];
+
 export const PRO_EVENTS_PAGE_TITLE = "Eventos de organización | OAK Pro";
 export const PRO_EVENTS_PAGE_DESCRIPTION =
   "Gestiona los borradores y eventos de tu organización en la Comunidad de Madrid con aislamiento multi-tenant, horarios en Europe/Madrid e importes en EUR.";
@@ -256,6 +264,7 @@ export function buildProEventsListHref(input: {
   readonly orgId?: string | null;
   readonly estado?: ProEventStatus | null;
   readonly pagina?: number;
+  readonly siguiente?: ProEventsSiguienteSection | null;
 }): string {
   const params = new URLSearchParams();
   if (input.orgId && isValidUuid(input.orgId)) {
@@ -267,6 +276,9 @@ export function buildProEventsListHref(input: {
   if (input.pagina !== undefined && input.pagina > 1) {
     params.set("pagina", String(Math.floor(input.pagina)));
   }
+  if (input.siguiente) {
+    params.set("siguiente", input.siguiente);
+  }
   const query = params.toString();
   return query.length > 0 ? `${PRO_EVENTS_PATH}?${query}` : PRO_EVENTS_PATH;
 }
@@ -274,6 +286,48 @@ export function buildProEventsListHref(input: {
 export function buildProEventDetailHref(eventId: string, view: ProEventView = "edicion"): string {
   const base = `${PRO_EVENTS_PATH}/${encodeURIComponent(eventId)}`;
   return view === "edicion" ? base : `${base}?vista=${view}`;
+}
+
+export function buildProEventSectionHref(
+  eventId: string,
+  section: ProEventsSiguienteSection,
+): string {
+  return `${PRO_EVENTS_PATH}/${encodeURIComponent(eventId)}/${section}`;
+}
+
+export function formatProEventsSiguienteLabel(section: ProEventsSiguienteSection): string {
+  switch (section) {
+    case "participantes":
+      return "Participantes";
+    case "comunicaciones":
+      return "Comunicaciones";
+    case "analitica":
+      return "Analítica";
+  }
+}
+
+export function parseProEventsSiguienteParam(rawValue: string | string[] | undefined): {
+  readonly siguiente: ProEventsSiguienteSection | null;
+  readonly hadInvalidSiguiente: boolean;
+} {
+  if (rawValue === undefined) {
+    return { siguiente: null, hadInvalidSiguiente: false };
+  }
+  if (Array.isArray(rawValue)) {
+    return { siguiente: null, hadInvalidSiguiente: true };
+  }
+  const normalized = rawValue.trim().toLowerCase();
+  if (normalized.length === 0) {
+    return { siguiente: null, hadInvalidSiguiente: false };
+  }
+  if (
+    normalized === "participantes" ||
+    normalized === "comunicaciones" ||
+    normalized === "analitica"
+  ) {
+    return { siguiente: normalized, hadInvalidSiguiente: false };
+  }
+  return { siguiente: null, hadInvalidSiguiente: true };
 }
 
 export function buildProEventsNewHref(orgId?: string | null): string {

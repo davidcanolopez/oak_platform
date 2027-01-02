@@ -783,4 +783,64 @@ describe("Pro UI views, header and RSC guards", () => {
       await loadProEventsSsrData(OWNER_ACTOR, { orgId: ORG_1, estado: null, pagina: 1 }),
     ).toEqual({ status: "error" });
   });
+
+  it("supports ?siguiente= allowlist on ProEventsListClient and quick ops links on ProEventEditorWorkspace", () => {
+    const orgs = toProOrgSummaries(OWNER_ACTOR.activeOrganizations);
+    const item = toProEventListItem({
+      id: EVENT_1,
+      slug: "demo-1",
+      title: "Trail Sierra Norte Demo",
+      discipline: "trail",
+      status: "PUBLISHED",
+      municipality: "Alcalá de Henares",
+      startsAtUtc: "2027-06-15T07:30:00Z",
+      timezone: "Europe/Madrid",
+      totalCapacityLimit: 120,
+      totalReservedCount: 10,
+      confirmedCount: 5,
+    });
+
+    const { rerender } = render(
+      <ProEventsListClient
+        organizations={orgs}
+        activeOrganization={orgs[0]!}
+        items={[item]}
+        activeStatus={null}
+        pagina={1}
+        pageSize={12}
+        totalItems={1}
+        totalPages={1}
+        siguiente="participantes"
+      />,
+    );
+    expect(screen.getByText("Selecciona un evento para abrir Participantes")).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Abrir Participantes" })[0]).toHaveAttribute(
+      "href",
+      `/pro/eventos/${EVENT_1}/participantes`,
+    );
+    expect(screen.getByRole("link", { name: "Quitar acceso directo" })).toHaveAttribute(
+      "href",
+      `/pro/eventos?org=${ORG_1}`,
+    );
+
+    rerender(
+      <ProEventEditorWorkspace
+        event={toProEventEditorData(SAMPLE_DETAIL)}
+        activeView="edicion"
+        orgRole="ORG_OWNER"
+      />,
+    );
+    expect(screen.getByRole("link", { name: "Participantes" })).toHaveAttribute(
+      "href",
+      `/pro/eventos/${EVENT_1}/participantes`,
+    );
+    expect(screen.getByRole("link", { name: "Analítica" })).toHaveAttribute(
+      "href",
+      `/pro/eventos/${EVENT_1}/analitica`,
+    );
+    expect(screen.getByRole("link", { name: "Comunicaciones" })).toHaveAttribute(
+      "href",
+      `/pro/eventos/${EVENT_1}/comunicaciones`,
+    );
+  });
 });

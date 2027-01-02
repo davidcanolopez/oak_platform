@@ -4,6 +4,7 @@ import {
   buildProEventsListHref,
   buildProLoginHref,
   parseProEventsListParams,
+  parseProEventsSiguienteParam,
   PRO_EVENTS_PAGE_DESCRIPTION,
   PRO_EVENTS_PAGE_SIZE,
   PRO_EVENTS_PAGE_TITLE,
@@ -129,10 +130,12 @@ export async function loadProEventsSsrData(
 export default async function ProEventsPage({ searchParams }: ProEventsPageProps) {
   const rawParams = searchParams ? await searchParams : {};
   const parsed = parseProEventsListParams(rawParams);
+  const parsedSiguiente = parseProEventsSiguienteParam(rawParams.siguiente);
   const currentHref = buildProEventsListHref({
     orgId: parsed.orgId,
     estado: parsed.estado,
     pagina: parsed.pagina,
+    siguiente: parsedSiguiente.siguiente,
   });
   const loginHref = buildProLoginHref(currentHref);
 
@@ -219,7 +222,8 @@ export default async function ProEventsPage({ searchParams }: ProEventsPageProps
         pageSize={loaded.pageSize}
         totalItems={loaded.totalItems}
         totalPages={loaded.totalPages}
-        hadInvalidParams={parsed.hadInvalidParams}
+        hadInvalidParams={parsed.hadInvalidParams || parsedSiguiente.hadInvalidSiguiente}
+        siguiente={parsedSiguiente.siguiente}
       />
     </ProPageChrome>
   );
