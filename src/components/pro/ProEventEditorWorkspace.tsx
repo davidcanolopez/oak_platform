@@ -1,9 +1,10 @@
-import { InlineAlert, StatusBadge, SubNavTabs } from "@/components/ui";
+import { InlineAlert, OakLink, StatusBadge, SubNavTabs } from "@/components/ui";
 import { ProEventChecklistSection } from "./ProEventChecklistSection";
 import { ProEventEditForm } from "./ProEventEditForm";
 import { ProEventModalitiesReadonly } from "./ProEventModalitiesReadonly";
 import {
   buildProEventDetailHref,
+  buildProEventSectionHref,
   formatDisciplineLabel,
   formatEventStatusBadge,
   formatMadridMunicipalityLabel,
@@ -80,6 +81,33 @@ export function ProEventEditorWorkspace({
       </div>
 
       <SubNavTabs ariaLabel="Vistas de gestión del evento" tabs={tabs} />
+
+      <nav aria-label="Accesos rápidos de operativa del evento" className="flex flex-wrap gap-2">
+        <OakLink
+          href={buildProEventSectionHref(event.id, "participantes")}
+          variant="return"
+          surface="light"
+          icon="pro-participants"
+        >
+          Participantes
+        </OakLink>
+        <OakLink
+          href={buildProEventSectionHref(event.id, "analitica")}
+          variant="return"
+          surface="light"
+          icon="pro-analytics"
+        >
+          Analítica
+        </OakLink>
+        <OakLink
+          href={buildProEventSectionHref(event.id, "comunicaciones")}
+          variant="return"
+          surface="light"
+          icon="pro-comms"
+        >
+          Comunicaciones
+        </OakLink>
+      </nav>
 
       {hadInvalidView ? (
         <InlineAlert

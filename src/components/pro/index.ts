@@ -1,6 +1,10 @@
 export * from "./pro-events-api";
 export * from "./pro-events-client";
 export * from "./pro-events-format";
+export * from "./pro-ops-api";
+export * from "./pro-ops-format";
+export * from "./ProAnalyticsWorkspace";
+export * from "./ProDashboardSummary";
 export * from "./ProEventChecklistSection";
 export * from "./ProEventCreateForm";
 export * from "./ProEventEditForm";
@@ -12,3 +16,4 @@ export * from "./ProEventsListClient";
 export * from "./ProHeaderNav";
 export * from "./ProModalityDraftEditor";
 export * from "./ProPageChrome";
+export * from "./ProParticipantsWorkspace";
