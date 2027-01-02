@@ -1,0 +1,18 @@
+# P4-011 Reproducible Verification Commands (rebased on origin/master 4bbe723b003580664850b2d5c1590649dda8e9a2)
+git fetch origin
+git rebase origin/master
+corepack pnpm run format:check
+corepack pnpm run lint
+corepack pnpm run typecheck
+corepack pnpm run security:sca
+corepack pnpm run security:sast
+corepack pnpm run security:secrets
+corepack pnpm run test:contract
+corepack pnpm exec vitest run --project integration --no-file-parallelism --reporter=default --reporter=junit --outputFile=reports/integration/junit.xml
+corepack pnpm run build
+corepack pnpm run test:e2e:full
+corepack pnpm run test:a11y
+corepack pnpm run test:e2e:critical
+# Anti-flake 3/3 consecutive clean passes (--retries=0):
+# tests/e2e/registration-payment-full.spec.ts (chromium-desktop + chromium-mobile)
+# + tests/e2e/registration-outcome.spec.ts (chromium-desktop) -> docs/evidence/W04/P4-011/flake-payment-outcome.json

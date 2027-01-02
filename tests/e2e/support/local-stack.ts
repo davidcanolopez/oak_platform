@@ -11,6 +11,10 @@ import { createPgliteDbExecutor } from "../../../src/shared/infrastructure/db/po
 
 export const E2E_VERIFIED_ATHLETE_ID = "20000000-0000-4000-8000-000000000010";
 export const E2E_VERIFIED_ATHLETE_EMAIL = "atleta-e2e@test.oak.invalid";
+export const E2E_SECOND_ATHLETE_ID = "20000000-0000-4000-8000-000000000011";
+export const E2E_SECOND_ATHLETE_EMAIL = "atleta-b-e2e@test.oak.invalid";
+export const E2E_ADMIN_ID = "20000000-0000-4000-8000-000000000012";
+export const E2E_ADMIN_EMAIL = "admin-e2e@test.oak.invalid";
 export const E2E_SAMPLE_EVENT_ID = "40000000-0000-4000-8000-000000000001";
 export const E2E_PUBLISHED_EVENT_SLUG = "trail-puentes-viejas-lozoya";
 export const E2E_CANONICAL_PUBLISHED_COUNT = 6;
@@ -312,6 +316,16 @@ async function seedE2ePaginationEvents(pglite: PGlite): Promise<void> {
   });
 }
 
+export interface StartLocalE2eStackOptions {
+  /**
+   * When true, generates an ephemeral runtime STRIPE_WEBHOOK_SECRET and sets
+   * MIGRATION_DATABASE_URL pointing exclusively to the loopback PGlite wire bridge
+   * so POST /api/webhooks/stripe executes real HMAC verification and atomic DB writes.
+   * Defaults to false so specs validating fail-closed 503 behavior stay unchanged.
+   */
+  readonly enableSyntheticStripeWebhook?: boolean;
+}
+
 export interface LocalE2eStack {
   readonly baseUrl: string;
   readonly appPort: number;
@@ -319,6 +333,13 @@ export interface LocalE2eStack {
   readonly pgPort: number;
   readonly verifiedEmail: string;
   readonly verifiedPassword: string;
+  readonly secondAthleteId: string;
+  readonly secondAthleteEmail: string;
+  readonly secondAthletePassword: string;
+  readonly adminId: string;
+  readonly adminEmail: string;
+  readonly adminPassword: string;
+  readonly stripeWebhookSecret: string | null;
   stop(): Promise<void>;
 }
 
@@ -327,6 +348,7 @@ interface SyntheticAuthUser {
   readonly email: string;
   readonly password: string;
   readonly emailConfirmedAt: string | null;
+  readonly mfaEnabled?: boolean;
 }
 
 interface SyntheticSessionRecord {
@@ -473,9 +495,18 @@ async function startPgliteWireServer(): Promise<{
     `INSERT INTO public.users
        (id, email, platform_role, mfa_enabled, email_verified_at_utc, last_auth_at_utc, created_at_utc, updated_at_utc)
      VALUES
-       ($1::uuid, $2, 'ATHLETE', false, NOW(), NULL, NOW(), NOW())
+       ($1::uuid, $2, 'ATHLETE', false, NOW(), NULL, NOW(), NOW()),
+       ($3::uuid, $4, 'ATHLETE', false, NOW(), NULL, NOW(), NOW()),
+       ($5::uuid, $6, 'ADMIN', true, NOW(), NULL, NOW(), NOW())
      ON CONFLICT (id) DO NOTHING`,
-    [E2E_VERIFIED_ATHLETE_ID, E2E_VERIFIED_ATHLETE_EMAIL],
+    [
+      E2E_VERIFIED_ATHLETE_ID,
+      E2E_VERIFIED_ATHLETE_EMAIL,
+      E2E_SECOND_ATHLETE_ID,
+      E2E_SECOND_ATHLETE_EMAIL,
+      E2E_ADMIN_ID,
+      E2E_ADMIN_EMAIL,
+    ],
   );
 
   interface SocketState {
@@ -692,8 +723,13 @@ function createSyntheticJwt(user: SyntheticAuthUser, hmacSecret: string): string
       email: user.email,
       aud: "authenticated",
       role: "authenticated",
-      aal: "aal1",
-      amr: [{ method: "password", timestamp: nowSec }],
+      aal: user.mfaEnabled ? "aal2" : "aal1",
+      amr: user.mfaEnabled
+        ? [
+            { method: "password", timestamp: nowSec },
+            { method: "totp", timestamp: nowSec },
+          ]
+        : [{ method: "password", timestamp: nowSec }],
       iat: nowSec,
       exp: nowSec + 3600,
     }),
@@ -751,25 +787,44 @@ function writeJson(res: http.ServerResponse, status: number, body: unknown): voi
   res.end(text);
 }
 
-async function startGoTrueEmulator(verifiedPassword: string): Promise<{
+interface GoTrueSeedPasswords {
+  readonly athletePassword: string;
+  readonly secondAthletePassword: string;
+  readonly adminPassword: string;
+}
+
+async function startGoTrueEmulator(passwords: GoTrueSeedPasswords): Promise<{
   readonly url: string;
   close(): Promise<void>;
 }> {
   const hmacSecret = crypto.randomBytes(24).toString("hex");
-  const usersByEmail = new Map<string, SyntheticAuthUser>([
-    [
-      E2E_VERIFIED_ATHLETE_EMAIL,
-      {
-        id: E2E_VERIFIED_ATHLETE_ID,
-        email: E2E_VERIFIED_ATHLETE_EMAIL,
-        password: verifiedPassword,
-        emailConfirmedAt: "2026-12-20T09:00:00Z",
-      },
-    ],
-  ]);
-  const usersById = new Map<string, SyntheticAuthUser>([
-    [E2E_VERIFIED_ATHLETE_ID, usersByEmail.get(E2E_VERIFIED_ATHLETE_EMAIL)!],
-  ]);
+  const seedUsers: readonly SyntheticAuthUser[] = [
+    {
+      id: E2E_VERIFIED_ATHLETE_ID,
+      email: E2E_VERIFIED_ATHLETE_EMAIL,
+      password: passwords.athletePassword,
+      emailConfirmedAt: "2026-12-20T09:00:00Z",
+      mfaEnabled: false,
+    },
+    {
+      id: E2E_SECOND_ATHLETE_ID,
+      email: E2E_SECOND_ATHLETE_EMAIL,
+      password: passwords.secondAthletePassword,
+      emailConfirmedAt: "2026-12-20T09:00:00Z",
+      mfaEnabled: false,
+    },
+    {
+      id: E2E_ADMIN_ID,
+      email: E2E_ADMIN_EMAIL,
+      password: passwords.adminPassword,
+      emailConfirmedAt: "2026-12-20T09:00:00Z",
+      mfaEnabled: true,
+    },
+  ];
+  const usersByEmail = new Map<string, SyntheticAuthUser>(
+    seedUsers.map((user) => [user.email, user]),
+  );
+  const usersById = new Map<string, SyntheticAuthUser>(seedUsers.map((user) => [user.id, user]));
   const sessions = new Map<string, SyntheticSessionRecord>();
 
   const server = http.createServer(async (req, res) => {
@@ -919,7 +974,9 @@ async function waitForHealth(baseUrl: string, child: ChildProcess, logs: string[
   throw new Error(`Timed out waiting for ${baseUrl}/api/health (${lastError}).\n${logs.join("")}`);
 }
 
-export async function startLocalE2eStack(): Promise<LocalE2eStack> {
+export async function startLocalE2eStack(
+  options: StartLocalE2eStackOptions = {},
+): Promise<LocalE2eStack> {
   const repoRoot = process.cwd();
   const buildIdPath = path.resolve(repoRoot, ".next", "BUILD_ID");
   if (!fs.existsSync(buildIdPath)) {
@@ -932,11 +989,43 @@ export async function startLocalE2eStack(): Promise<LocalE2eStack> {
   }
 
   const ephemeralPassphrase = crypto.randomBytes(16).toString("hex");
+  const secondAthletePassword = crypto.randomBytes(16).toString("hex");
+  const adminPassword = crypto.randomBytes(16).toString("hex");
+  const stripeWebhookSecret = options.enableSyntheticStripeWebhook
+    ? ["whsec", "test", "e2e", crypto.randomBytes(12).toString("hex")].join("_")
+    : null;
   const pgServer = await startPgliteWireServer();
-  const gotrue = await startGoTrueEmulator(ephemeralPassphrase);
+  const gotrue = await startGoTrueEmulator({
+    athletePassword: ephemeralPassphrase,
+    secondAthletePassword,
+    adminPassword,
+  });
   const appPort = await getFreePort();
   const baseUrl = buildLoopbackHttpUrl(appPort);
+  const loopbackDbUrl = `postgresql://postgres@127.0.0.1:${String(pgServer.port)}/oak_test`;
   const serverLogs: string[] = [];
+
+  const childEnv: NodeJS.ProcessEnv = {
+    ...process.env,
+    NODE_ENV: "production",
+    APP_ENV: "test",
+    NEXT_PUBLIC_APP_URL: baseUrl,
+    DATABASE_URL: loopbackDbUrl,
+    NEXT_PUBLIC_SUPABASE_URL: gotrue.url,
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: "synthetic-anon-key-e2e",
+    OAK_ENABLE_LIVE_PAYMENTS: "false",
+    OAK_ALLOW_DEMO_SEED: "false",
+    OAK_EMAIL_FROM: "avisos@test.oak.invalid",
+    SENTRY_DSN: "",
+    SENTRY_AUTH_TOKEN: "",
+    NEXT_TELEMETRY_DISABLED: "1",
+    RESEND_API_KEY: "",
+    SUPABASE_SERVICE_ROLE_KEY: "",
+    STRIPE_SECRET_KEY: "",
+    NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "",
+    STRIPE_WEBHOOK_SECRET: stripeWebhookSecret ?? "",
+    MIGRATION_DATABASE_URL: stripeWebhookSecret ? loopbackDbUrl : "",
+  };
 
   const child = spawn(
     process.execPath,
@@ -944,20 +1033,7 @@ export async function startLocalE2eStack(): Promise<LocalE2eStack> {
     {
       stdio: ["ignore", "pipe", "pipe"],
       shell: false,
-      env: {
-        ...process.env,
-        NODE_ENV: "production",
-        APP_ENV: "test",
-        NEXT_PUBLIC_APP_URL: baseUrl,
-        DATABASE_URL: `postgresql://postgres@127.0.0.1:${String(pgServer.port)}/oak_test`,
-        NEXT_PUBLIC_SUPABASE_URL: gotrue.url,
-        NEXT_PUBLIC_SUPABASE_ANON_KEY: "synthetic-anon-key-e2e",
-        OAK_ENABLE_LIVE_PAYMENTS: "false",
-        OAK_ALLOW_DEMO_SEED: "false",
-        OAK_EMAIL_FROM: "avisos@test.oak.invalid",
-        SENTRY_DSN: "",
-        NEXT_TELEMETRY_DISABLED: "1",
-      },
+      env: childEnv,
     },
   );
 
@@ -1006,6 +1082,13 @@ export async function startLocalE2eStack(): Promise<LocalE2eStack> {
     pgPort: pgServer.port,
     verifiedEmail: E2E_VERIFIED_ATHLETE_EMAIL,
     verifiedPassword: ephemeralPassphrase,
+    secondAthleteId: E2E_SECOND_ATHLETE_ID,
+    secondAthleteEmail: E2E_SECOND_ATHLETE_EMAIL,
+    secondAthletePassword,
+    adminId: E2E_ADMIN_ID,
+    adminEmail: E2E_ADMIN_EMAIL,
+    adminPassword,
+    stripeWebhookSecret,
     stop,
   };
 }

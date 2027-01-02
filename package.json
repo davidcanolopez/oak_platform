@@ -24,7 +24,7 @@
     "db:migrate:previous": "corepack pnpm exec tsx scripts/db/migrate-from-previous.ts --report reports/db/migrate-previous.json",
     "db:seed:check": "corepack pnpm exec tsx scripts/db/seed-idempotency-check.ts --report reports/db/seed-check.json",
     "test:e2e:critical": "corepack pnpm exec tsx scripts/ci/run-e2e-critical.ts --report reports/e2e/critical-results.json",
-    "test:e2e:full": "node scripts/ci/fail-closed-gate.mjs --token E2E_FULL --phase P4-011/P6-010 --report reports/e2e/full-results.json",
+    "test:e2e:full": "corepack pnpm exec tsx scripts/ci/run-e2e-full.ts --report reports/e2e/full-results.json",
     "test:e2e:flake": "corepack pnpm exec tsx scripts/ci/run-e2e-flake.ts --runs 3 --report reports/e2e/flake-check.json",
     "test:a11y": "corepack pnpm exec tsx scripts/ci/run-a11y-checks.ts --report reports/a11y/axe-results.json",
     "test:a11y:manual-check": "node scripts/ci/fail-closed-gate.mjs --token A11Y_MANUAL --phase P7-001 --report reports/a11y/manual-signoff.json",

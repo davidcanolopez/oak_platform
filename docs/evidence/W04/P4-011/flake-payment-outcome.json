@@ -1,0 +1,61 @@
+{
+  "taskId": "P4-011",
+  "baseSha": "4bbe723b003580664850b2d5c1590649dda8e9a2",
+  "scope": "payment-full (chromium-desktop + chromium-mobile) + registration-outcome (chromium-desktop)",
+  "iterations": 3,
+  "retries": 0,
+  "passedRuns": 3,
+  "failedRuns": 0,
+  "status": "PASS",
+  "generatedAtUtc": "2027-01-02T17:50:15.619Z",
+  "runs": [
+    {
+      "iteration": 1,
+      "status": "PASS",
+      "startedAtUtc": "2027-01-02T17:44:28.625Z",
+      "durationMs": 165660,
+      "stats": {
+        "expected": 9,
+        "unexpected": 0,
+        "flaky": 0,
+        "skipped": 0
+      },
+      "exitCodes": {
+        "paymentFull": 0,
+        "outcome": 0
+      }
+    },
+    {
+      "iteration": 2,
+      "status": "PASS",
+      "startedAtUtc": "2027-01-02T17:47:14.288Z",
+      "durationMs": 90191,
+      "stats": {
+        "expected": 9,
+        "unexpected": 0,
+        "flaky": 0,
+        "skipped": 0
+      },
+      "exitCodes": {
+        "paymentFull": 0,
+        "outcome": 0
+      }
+    },
+    {
+      "iteration": 3,
+      "status": "PASS",
+      "startedAtUtc": "2027-01-02T17:48:44.480Z",
+      "durationMs": 91139,
+      "stats": {
+        "expected": 9,
+        "unexpected": 0,
+        "flaky": 0,
+        "skipped": 0
+      },
+      "exitCodes": {
+        "paymentFull": 0,
+        "outcome": 0
+      }
+    }
+  ]
+}

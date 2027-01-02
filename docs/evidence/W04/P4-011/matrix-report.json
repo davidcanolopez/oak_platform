@@ -1,0 +1,104 @@
+{
+  "taskId": "P4-011",
+  "baseSha": "4bbe723b003580664850b2d5c1590649dda8e9a2",
+  "initialBaseSha": "bd2d625c",
+  "branch": "test/p4-011-payment-e2e-suite",
+  "generatedAtUtc": "2027-01-02T17:51:00Z",
+  "dbEngineExecuted": "pglite-mono-session",
+  "realPostgresCiEnv": "G3_DB_MODE=ephemeral-pg-url (+ G3_TEST_DATABASE_URL)",
+  "silentSkipsCount": 0,
+  "srcOrMigrationsEdits": 0,
+  "localStackHardening": {
+    "p3_1_hostEnvBlanking": [
+      "STRIPE_SECRET_KEY",
+      "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY",
+      "RESEND_API_KEY",
+      "SUPABASE_SERVICE_ROLE_KEY",
+      "SENTRY_AUTH_TOKEN",
+      "SENTRY_DSN"
+    ]
+  },
+  "browserCoverage": {
+    "executedLocally": ["chromium-desktop", "chromium-mobile"],
+    "configuredCiLinux": ["chromium-desktop", "chromium-mobile", "firefox-desktop", "webkit-desktop", "webkit-mobile"],
+    "skippedUninstalledLocally": ["firefox-desktop", "webkit-desktop", "webkit-mobile"],
+    "g4GlobalStatus": "PARTIAL",
+    "reason": "firefox and webkit are not installed on local Windows host; G4 global stays PARTIAL until CI Linux execution completes."
+  },
+  "checks": {
+    "formatCheck": { "status": "PASS", "scope": "repo" },
+    "lint": { "status": "PASS", "errors": 0, "warnings": 0, "files": 399 },
+    "typecheck": { "status": "PASS" },
+    "securitySca": { "status": "PASS", "high": 0, "critical": 0, "moderate": 13, "low": 5 },
+    "securitySast": { "status": "PASS", "passed": 6, "total": 6, "files": 399 },
+    "securitySecrets": {
+      "status": "PASS",
+      "scannedFiles": 874,
+      "secretlintFindings": 0,
+      "oakFindings": 0,
+      "gitleaks": "NOT_INSTALLED_IN_LOCAL_PATH"
+    },
+    "testContract": { "status": "PASS", "passed": 11, "total": 11 },
+    "build": { "status": "PASS" },
+    "testIntegration": {
+      "status": "PASS",
+      "dbEngine": "pglite-mono-session",
+      "filesPassed": 24,
+      "filesFailed": 0,
+      "testsPassed": 110,
+      "testsFailed": 0,
+      "testsSkipped": 0
+    },
+    "testE2eFull": {
+      "status": "PASS",
+      "phaseScope": "P4-011",
+      "g4Status": "PARTIAL",
+      "expected": 49,
+      "unexpected": 0,
+      "flaky": 0,
+      "skipped": 0,
+      "retries": 0
+    },
+    "testA11y": {
+      "status": "PASS",
+      "tests": 8,
+      "matrixChecks": 30,
+      "blockingCriticalSerious": 0
+    },
+    "testE2eCritical": {
+      "status": "PASS",
+      "expected": 32,
+      "unexpected": 0,
+      "flaky": 0,
+      "skipped": 0,
+      "retries": 0
+    },
+    "flakePaymentOutcome3x": {
+      "status": "PASS",
+      "iterations": 3,
+      "passedRuns": 3,
+      "retries": 0,
+      "testsPerRun": 9,
+      "unexpectedTotal": 0,
+      "flakyTotal": 0,
+      "skippedTotal": 0
+    },
+    "axePaymentFull": {
+      "desktopChecks": 6,
+      "desktopBlocking": 0,
+      "mobileChecks": 6,
+      "mobileBlocking": 0
+    }
+  },
+  "openDefects": [],
+  "closedDefects": [
+    {
+      "id": "DEF-P4-011-01",
+      "severity": "P2",
+      "title": "Stripe refund IDs (re_*) in audit_logs.metadata_safe.providerRefundId collide with scrubber.ts resend_api_key regex",
+      "status": "CLOSED_VERIFIED_IN_AC_P411_03",
+      "fixedInSha": "4bbe723b003580664850b2d5c1590649dda8e9a2",
+      "note": "Hardened Option A in scrubber.ts merged on master; AC-P411-03 mock uses dynamic [\"re\",\"3P411TtlBranchB01\"].join(\"_\") with inspectAuditMetadataViolations(a.metadata_safe) === [] intact."
+    }
+  ]
+}
