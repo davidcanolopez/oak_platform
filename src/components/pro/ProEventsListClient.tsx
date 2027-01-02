@@ -5,6 +5,7 @@ import { OakIcon } from "@/components/icons/OakIcons";
 import { InlineAlert, OakLink, SelectField, StateShell, StatusBadge } from "@/components/ui";
 import {
   buildProEventDetailHref,
+  buildProEventSectionHref,
   buildProEventsListHref,
   buildProEventsNewHref,
   formatDisciplineLabel,
@@ -12,10 +13,12 @@ import {
   formatEventStatusBadge,
   formatMadridMunicipalityLabel,
   formatOrgRoleLabel,
+  formatProEventsSiguienteLabel,
   hasOrgWriteRole,
   PRO_STATUS_FILTER_OPTIONS,
   PRO_VIEWER_READONLY_NOTICE_ES,
   type ProEventListItemClient,
+  type ProEventsSiguienteSection,
   type ProEventStatus,
   type ProOrgSummaryClient,
 } from "./pro-events-format";
@@ -30,6 +33,7 @@ export interface ProEventsListClientProps {
   readonly totalItems: number;
   readonly totalPages: number;
   readonly hadInvalidParams?: boolean;
+  readonly siguiente?: ProEventsSiguienteSection | null;
 }
 
 /**
@@ -45,6 +49,7 @@ export function ProEventsListClient({
   totalItems,
   totalPages,
   hadInvalidParams = false,
+  siguiente = null,
 }: ProEventsListClientProps) {
   const router = useRouter();
   const canCreate = hasOrgWriteRole(activeOrganization.orgRole);
@@ -52,7 +57,14 @@ export function ProEventsListClient({
   const clearFilterHref = buildProEventsListHref({
     orgId: activeOrganization.organizationId,
     pagina: 1,
+    siguiente,
   });
+  const clearSiguienteHref = buildProEventsListHref({
+    orgId: activeOrganization.organizationId,
+    estado: activeStatus,
+    pagina,
+  });
+  const siguienteLabel = siguiente ? formatProEventsSiguienteLabel(siguiente) : null;
 
   const pageCapacitySum = items.reduce((sum, ev) => sum + ev.totalCapacityLimit, 0);
   const pageReservedSum = items.reduce((sum, ev) => sum + ev.totalReservedCount, 0);
@@ -100,6 +112,20 @@ export function ProEventsListClient({
         />
       ) : null}
 
+      {siguiente && siguienteLabel ? (
+        <InlineAlert
+          tone="info"
+          title={`Selecciona un evento para abrir ${siguienteLabel}`}
+          description={`Elige una prueba de la lista para ir directamente a su sección de ${siguienteLabel.toLowerCase()}.`}
+          liveMode="off"
+          action={
+            <OakLink href={clearSiguienteHref} variant="return" surface="light">
+              Quitar acceso directo
+            </OakLink>
+          }
+        />
+      ) : null}
+
       {hadInvalidParams ? (
         <InlineAlert
           tone="warning"
@@ -130,6 +156,7 @@ export function ProEventsListClient({
                   buildProEventsListHref({
                     orgId: event.target.value,
                     pagina: 1,
+                    siguiente,
                   }),
                 );
               }}
@@ -150,6 +177,7 @@ export function ProEventsListClient({
                   orgId: activeOrganization.organizationId,
                   estado: nextStatus.length > 0 ? (nextStatus as ProEventStatus) : null,
                   pagina: 1,
+                  siguiente,
                 }),
               );
             }}
@@ -264,7 +292,14 @@ export function ProEventsListClient({
               <tbody>
                 {items.map((ev) => {
                   const statusBadge = formatEventStatusBadge(ev.status);
-                  const detailHref = buildProEventDetailHref(ev.id, "edicion");
+                  const detailHref = siguiente
+                    ? buildProEventSectionHref(ev.id, siguiente)
+                    : buildProEventDetailHref(ev.id, "edicion");
+                  const actionLabel = siguienteLabel
+                    ? `Abrir ${siguienteLabel}`
+                    : canCreate
+                      ? "Gestionar evento"
+                      : "Ver detalle";
                   return (
                     <tr
                       key={ev.id}
@@ -295,7 +330,7 @@ export function ProEventsListClient({
                       </td>
                       <td className="px-4 py-3.5 text-right">
                         <OakLink href={detailHref} variant="nav" surface="light">
-                          {canCreate ? "Gestionar evento" : "Ver detalle"}
+                          {actionLabel}
                         </OakLink>
                       </td>
                     </tr>
@@ -308,7 +343,14 @@ export function ProEventsListClient({
           <ul className="m-0 flex list-none flex-col gap-3 p-0 lg:hidden">
             {items.map((ev) => {
               const statusBadge = formatEventStatusBadge(ev.status);
-              const detailHref = buildProEventDetailHref(ev.id, "edicion");
+              const detailHref = siguiente
+                ? buildProEventSectionHref(ev.id, siguiente)
+                : buildProEventDetailHref(ev.id, "edicion");
+              const actionLabel = siguienteLabel
+                ? `Abrir ${siguienteLabel}`
+                : canCreate
+                  ? "Gestionar evento"
+                  : "Ver detalle";
               return (
                 <li
                   key={ev.id}
@@ -365,7 +407,7 @@ export function ProEventsListClient({
                     surface="light"
                     className="w-full justify-center border-2 border-[var(--oak-border-control-strong)]"
                   >
-                    {canCreate ? "Gestionar evento" : "Ver detalle"}
+                    {actionLabel}
                   </OakLink>
                 </li>
               );
@@ -388,6 +430,7 @@ export function ProEventsListClient({
                       orgId: activeOrganization.organizationId,
                       estado: activeStatus,
                       pagina: pagina - 1,
+                      siguiente,
                     })}
                     variant="nav"
                     surface="light"
@@ -403,6 +446,7 @@ export function ProEventsListClient({
                       orgId: activeOrganization.organizationId,
                       estado: activeStatus,
                       pagina: pagina + 1,
+                      siguiente,
                     })}
                     variant="nav"
                     surface="light"
